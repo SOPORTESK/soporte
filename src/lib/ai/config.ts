@@ -596,3 +596,403 @@ export async function generateText(
 
   return null;
 }
+
+export interface ToolDefinition {
+  type: "function";
+  function: {
+    name: string;
+    description: string;
+    parameters: Record<string, unknown>;
+  };
+}
+
+export interface ToolCall {
+  id: string;
+  type: "function";
+  function: {
+    name: string;
+    arguments: string;
+  };
+}
+
+export type ChatMessage =
+  | { role: "system" | "user"; content: string }
+  | { role: "assistant"; content: string | null; tool_calls?: ToolCall[] }
+  | { role: "tool"; tool_call_id: string; name: string; content: string };
+
+export interface ToolTurnOptions {
+  messages: ChatMessage[];
+  tools?: ToolDefinition[];
+  toolChoice?: "auto" | "none";
+  temperature?: number;
+  maxTokens?: number;
+  timeoutMs?: number;
+  preferredModelKey?: string;
+}
+
+export interface ToolTurnResult {
+  content: string;
+  toolCalls: ToolCall[];
+  modelo: string;
+  provider: string;
+  modelKey: string;
+  finishReason?: string;
+}
+
+const TOOL_CALLING_CANDIDATES: { provider: string; modelo: string }[] = [
+  { provider: "groq", modelo: "openai/gpt-oss-120b" },
+  { provider: "nvidia", modelo: "nvidia/nemotron-3.5-super-vl-120b-a12b" },
+  { provider: "67d3697263e070f885c00bb2aff07a0c", modelo: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { provider: "cloudflare", modelo: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { provider: "groq", modelo: "qwen/qwen3.8-27b" },
+  { provider: "67d3697263e070f885c00bb2aff07a0c", modelo: "@cf/mistralai/mistral-small-3.1-24b-instruct" },
+  { provider: "cloudflare", modelo: "@cf/mistralai/mistral-small-3.1-24b-instruct" },
+];
+
+export async function getToolCallingChain(): Promise<ResolvedModel[]> {
+  const provs = await getProviderConfigs();
+  const expanded: ResolvedModel[] = [];
+  const seen = new Set<string>();
+
+  for (const cand of TOOL_CALLING_CANDIDATES) {
+    const cfg = provs.get(cand.provider);
+    if (!cfg || !cfg.activo || cfg.keys.length === 0) continue;
+    cfg.keys.forEach((apiKey, keyIdx) => {
+      const dedupKey = `${cand.provider}#${keyIdx}/${cand.modelo}`;
+      if (seen.has(dedupKey)) return;
+      seen.add(dedupKey);
+      expanded.push({
+        provider: cand.provider,
+        modelo: cand.modelo,
+        apiKey,
+        baseUrl: cfg.baseUrl,
+        keyIdx,
+      });
+    });
+  }
+
+  return expanded;
+}
+
+function measureMessagesChars(messages: ChatMessage[]): number {
+  let total = 0;
+  for (const m of messages) {
+    total += typeof m.content === "string" ? m.content.length : 0;
+    if (m.role === "assistant" && Array.isArray(m.tool_calls)) {
+      total += JSON.stringify(m.tool_calls).length;
+    }
+  }
+  return total;
+}
+
+function toNineCharAlnumId(rawId: string, idxFallback: number): string {
+  const alnum = String(rawId || "").replace(/[^a-zA-Z0-9]/g, "");
+  if (alnum.length === 9) return alnum;
+  let hash = 5381 + idxFallback;
+  for (let i = 0; i < rawId.length; i++) {
+    hash = ((hash << 5) + hash + rawId.charCodeAt(i)) >>> 0;
+  }
+  const base36 = hash.toString(36).replace(/[^a-z0-9]/gi, "");
+  return `${alnum}${base36}call00000`.slice(0, 9);
+}
+
+function flattenToolHistoryForSynthesis(messages: ChatMessage[]): ChatMessage[] {
+  const hasToolHistory = messages.some((m) => m.role === "tool" || (m.role === "assistant" && m.tool_calls?.length));
+  if (!hasToolHistory) return messages;
+
+  const out: ChatMessage[] = [];
+  const toolBlocks: string[] = [];
+
+  for (const m of messages) {
+    if (m.role === "system" || m.role === "user") {
+      if (toolBlocks.length > 0) {
+        out.push({
+          role: "user",
+          content: `[EVIDENCIA RECOPILADA POR LAS HERRAMIENTAS]:\n\n${toolBlocks.join("\n\n---\n\n")}`,
+        });
+        toolBlocks.length = 0;
+      }
+      out.push(m);
+    } else if (m.role === "assistant") {
+      if (m.tool_calls && m.tool_calls.length > 0) {
+        continue;
+      }
+      if (m.content) out.push({ role: "assistant", content: m.content });
+    } else if (m.role === "tool") {
+      toolBlocks.push(`[Resultado ${m.name}]:\n${m.content}`);
+    }
+  }
+
+  if (toolBlocks.length > 0) {
+    out.push({
+      role: "user",
+      content: `[EVIDENCIA RECOPILADA POR LAS HERRAMIENTAS]:\n\n${toolBlocks.join("\n\n---\n\n")}\n\nCon base en esta evidencia verificada, redacta ahora la respuesta técnica final para el técnico. NO emitas llamadas a herramientas ni etiquetas XML.`,
+    });
+  }
+
+  return out;
+}
+
+export function trimMessagesForProvider(
+  messages: ChatMessage[],
+  maxChars: number,
+  forSynthesis = false
+): ChatMessage[] {
+  const source = forSynthesis ? flattenToolHistoryForSynthesis(messages) : messages;
+  const idMap = new Map<string, string>();
+  let idSeq = 0;
+  const mapId = (raw: string) => {
+    if (!idMap.has(raw)) idMap.set(raw, toNineCharAlnumId(raw, ++idSeq));
+    return idMap.get(raw)!;
+  };
+
+  const clone: ChatMessage[] = source.map((m) => {
+    if (m.role === "assistant") {
+      return {
+        role: "assistant",
+        content: typeof m.content === "string" ? m.content : "",
+        ...(Array.isArray(m.tool_calls) && m.tool_calls.length > 0
+          ? {
+              tool_calls: m.tool_calls.map((tc) => ({
+                ...tc,
+                id: mapId(tc.id),
+                function: { ...tc.function },
+              })),
+            }
+          : {}),
+      };
+    }
+    if (m.role === "tool") {
+      return {
+        ...m,
+        tool_call_id: mapId(m.tool_call_id),
+      };
+    }
+    return { ...m };
+  });
+
+  if (measureMessagesChars(clone) <= maxChars) return clone;
+
+  // Compact older tool results first (keep the newest 2 tool messages intact)
+  const toolIndices: number[] = [];
+  clone.forEach((m, i) => {
+    if (m.role === "tool") toolIndices.push(i);
+  });
+  for (const idx of toolIndices.slice(0, Math.max(0, toolIndices.length - 2))) {
+    const msg = clone[idx];
+    if (msg.role === "tool" && msg.content.length > 700) {
+      msg.content = `${msg.content.slice(0, 700).trimEnd()}\n[...resultado previo compactado...]`;
+    }
+  }
+  if (measureMessagesChars(clone) <= maxChars) return clone;
+
+  // Compress system prompt while preserving header + tail (case transcript)
+  const sysIdx = clone.findIndex((m) => m.role === "system");
+  if (sysIdx !== -1) {
+    const sys = clone[sysIdx];
+    if (sys.role === "system" && typeof sys.content === "string") {
+      const overflow = measureMessagesChars(clone) - maxChars;
+      const targetSys = Math.max(2500, sys.content.length - overflow - 300);
+      if (sys.content.length > targetSys) {
+        sys.content = compressSystemPrompt(sys.content, targetSys) || sys.content.slice(0, targetSys);
+      }
+    }
+  }
+  if (measureMessagesChars(clone) <= maxChars) return clone;
+
+  // Drop oldest middle turns (never drop system or the latest user/tool tail)
+  const lastUserIdx = (() => {
+    for (let i = clone.length - 1; i >= 0; i--) {
+      if (clone[i].role === "user") return i;
+    }
+    return clone.length - 1;
+  })();
+
+  const pruned: ChatMessage[] = [];
+  for (let i = 0; i < clone.length; i++) {
+    if (i === sysIdx || i >= lastUserIdx) {
+      pruned.push(clone[i]);
+    }
+  }
+  return pruned;
+}
+
+function parseXmlToolCallsFromText(text: string): { calls: ToolCall[]; remainingText: string } {
+  const calls: ToolCall[] = [];
+  const xmlRe = /<tool_call>\s*<function=([a-zA-Z0-9_]+)>([\s\S]*?)<\/function>\s*<\/tool_call>/gi;
+  let m: RegExpExecArray | null;
+  let idx = 0;
+  while ((m = xmlRe.exec(text)) !== null) {
+    const fnName = m[1].trim();
+    const inner = m[2];
+    const params: Record<string, unknown> = {};
+    const paramRe = /<parameter=([a-zA-Z0-9_]+)>([\s\S]*?)<\/parameter>/gi;
+    let pm: RegExpExecArray | null;
+    while ((pm = paramRe.exec(inner)) !== null) {
+      const k = pm[1].trim();
+      const vRaw = pm[2].trim();
+      try {
+        params[k] = vRaw.startsWith("[") || vRaw.startsWith("{") ? JSON.parse(vRaw) : vRaw;
+      } catch {
+        params[k] = vRaw;
+      }
+    }
+    calls.push({
+      id: toNineCharAlnumId(`xml_${Date.now()}_${++idx}`, idx),
+      type: "function",
+      function: { name: fnName, arguments: JSON.stringify(params) },
+    });
+  }
+  const remainingText = text
+    .replace(/<tool_call>[\s\S]*?<\/tool_call>/gi, "")
+    .replace(/<tool_call>[\s\S]*$/gi, "")
+    .trim();
+  return { calls, remainingText };
+}
+
+function normalizeToolCalls(rawCalls: any): ToolCall[] {
+  if (!Array.isArray(rawCalls)) return [];
+  const valid: ToolCall[] = [];
+  for (let i = 0; i < rawCalls.length; i++) {
+    const tc = rawCalls[i];
+    const name = String(tc?.function?.name || tc?.name || "").trim();
+    if (!name) continue;
+    const rawArgs = tc?.function?.arguments ?? tc?.arguments ?? "{}";
+    const argsStr =
+      typeof rawArgs === "string"
+        ? rawArgs.trim() || "{}"
+        : JSON.stringify(rawArgs || {});
+    valid.push({
+      id: toNineCharAlnumId(String(tc?.id || `call_${Date.now()}_${i}`), i),
+      type: "function",
+      function: {
+        name,
+        arguments: argsStr,
+      },
+    });
+  }
+  return valid;
+}
+
+/**
+ * Ejecuta un turno nativo con Tool Calling sobre proveedores gratuitos compatibles con OpenAI.
+ */
+export async function generateToolTurn(opts: ToolTurnOptions): Promise<ToolTurnResult | null> {
+  const rawChain = await getToolCallingChain();
+  if (rawChain.length === 0) return null;
+
+  const {
+    messages,
+    tools = [],
+    toolChoice = "auto",
+    temperature = 0.25,
+    maxTokens = 2600,
+    timeoutMs = 24_000,
+    preferredModelKey,
+  } = opts;
+
+  const cooldownKeyFor = (m: ResolvedModel) => `${m.provider}#${m.keyIdx ?? 0}/${m.modelo}`;
+  const healthy = rawChain.filter((m) => !isModelCooledDown(cooldownKeyFor(m)));
+  const cooled = rawChain.filter((m) => isModelCooledDown(cooldownKeyFor(m)));
+
+  let ordered = [...healthy, ...cooled];
+  if (preferredModelKey) {
+    const prefIdx = ordered.findIndex((m) => cooldownKeyFor(m) === preferredModelKey);
+    if (prefIdx > 0 && !isModelCooledDown(preferredModelKey)) {
+      const [pref] = ordered.splice(prefIdx, 1);
+      ordered = [pref, ...ordered];
+    }
+  }
+
+  const deadline = Date.now() + timeoutMs;
+  const safeMaxTokens = Math.min(Math.max(256, maxTokens), 4096);
+  const forSynthesis = toolChoice === "none" || tools.length === 0;
+
+  for (const m of ordered) {
+    const remaining = deadline - Date.now();
+    if (remaining < 2200) break;
+
+    const modelKey = cooldownKeyFor(m);
+    const isCloudflare =
+      m.provider === "67d3697263e070f885c00bb2aff07a0c" ||
+      m.provider === "cloudflare" ||
+      m.baseUrl.includes("api.cloudflare.com");
+    const charLimit = m.provider === "groq" ? 18_500 : isCloudflare ? 22_000 : 28_000;
+    const preparedMessages = trimMessagesForProvider(messages, charLimit, forSynthesis);
+
+    const payload: Record<string, unknown> = {
+      model: m.modelo,
+      messages: preparedMessages,
+      temperature,
+      max_tokens: safeMaxTokens,
+    };
+    if (tools.length > 0 && toolChoice !== "none") {
+      payload.tools = tools;
+      payload.tool_choice = "auto";
+    }
+    if (m.provider === "nvidia") {
+      payload.chat_template_kwargs = { enable_thinking: false };
+    }
+
+    const t0 = Date.now();
+    try {
+      const res = await fetch(`${m.baseUrl.replace(/\/+$/, "")}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${m.apiKey}`,
+        },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(Math.min(remaining, 13_000)),
+      });
+
+      if (!res.ok) {
+        const errTxt = await res.text().catch(() => "");
+        if (res.status !== 413) {
+          markModelFailure(modelKey, res.status);
+        }
+        console.warn(
+          `[ai-tools] ${modelKey} status ${res.status} (${Date.now() - t0}ms): ${errTxt.slice(0, 140)}`
+        );
+        continue;
+      }
+
+      const data = await res.json();
+      const choice = data?.choices?.[0];
+      const msg = choice?.message;
+      const rawContent = typeof msg?.content === "string" ? msg.content : "";
+      const noThink = rawContent.replace(/<think>[\s\S]*?<\/think>/gi, "").trim();
+      let toolCalls = normalizeToolCalls(msg?.tool_calls);
+      let cleanContent = noThink;
+
+      if (noThink.includes("<tool_call>")) {
+        const parsedXml = parseXmlToolCallsFromText(noThink);
+        cleanContent = parsedXml.remainingText;
+        if (!forSynthesis && toolCalls.length === 0 && parsedXml.calls.length > 0) {
+          toolCalls = parsedXml.calls;
+        }
+      }
+
+      if (toolCalls.length === 0 && !cleanContent) {
+        markModelFailure(modelKey);
+        console.warn(`[ai-tools] ${modelKey} devolvió respuesta vacía -> siguiente`);
+        continue;
+      }
+
+      markModelSuccess(modelKey);
+      return {
+        content: cleanContent,
+        toolCalls,
+        modelo: m.modelo,
+        provider: m.provider,
+        modelKey,
+        finishReason: choice?.finish_reason,
+      };
+    } catch (e: any) {
+      markModelFailure(modelKey);
+      console.warn(`[ai-tools] Excepción en ${modelKey} (${Date.now() - t0}ms): ${e?.message}`);
+    }
+  }
+
+  return null;
+}
