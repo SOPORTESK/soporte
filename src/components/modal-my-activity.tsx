@@ -102,22 +102,14 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName }: Prop
   // Filtro de Rango Temporal (Días, Semana, Mes, Personalizado)
   type RangeMode = "hoy" | "ayer" | "semana" | "mes" | "custom";
   const [rangeMode, setRangeMode] = useState<RangeMode>("hoy");
-  const [customDate, setCustomDate] = useState<string>(() => {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  });
+  const [customDate, setCustomDate] = useState<string>(() =>
+    new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" })
+  );
 
   // Formulario de Justificación con fecha y rango de horas
-  const [justDate, setJustDate] = useState<string>(() => {
-    const d = new Date();
-    const y = d.getFullYear();
-    const m = String(d.getMonth() + 1).padStart(2, "0");
-    const day = String(d.getDate()).padStart(2, "0");
-    return `${y}-${m}-${day}`;
-  });
+  const [justDate, setJustDate] = useState<string>(() =>
+    new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" })
+  );
   const [justStartTime, setJustStartTime] = useState("");
   const [justEndTime, setJustEndTime] = useState("");
   const [justTimeRange, setJustTimeRange] = useState("");
@@ -204,12 +196,8 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName }: Prop
 
   const getDateRange = (mode: RangeMode, cDate: string) => {
     const now = new Date();
-    const toYMD = (d: Date) => {
-      const y = d.getFullYear();
-      const m = String(d.getMonth() + 1).padStart(2, "0");
-      const day = String(d.getDate()).padStart(2, "0");
-      return `${y}-${m}-${day}`;
-    };
+    const toYMD = (d: Date) =>
+      d.toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
     const todayStr = toYMD(now);
 
     if (mode === "ayer") {
@@ -247,9 +235,25 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName }: Prop
 
       const data = await resTimeline.json();
       if (resTimeline.ok) {
-        setTimeline(data.timeline || []);
-        if (data.metrics) {
-          setServerMetrics(data.metrics);
+        const list = Array.isArray(data.timeline) ? data.timeline : [];
+        if (list.length === 0 && mode === "hoy" && agentEmail) {
+          // Reintentar una vez tras hipo transitorio de red/Supabase
+          const retryRes = await fetch(
+            `/api/activity/timeline?agent=${encodeURIComponent(agentEmail)}&date=${start}&endDate=${end}&force=true&_r=1`,
+            { cache: "no-store" }
+          );
+          if (retryRes.ok) {
+            const retryData = await retryRes.json();
+            setTimeline(retryData.timeline || []);
+            if (retryData.metrics) setServerMetrics(retryData.metrics);
+          } else {
+            setTimeline([]);
+          }
+        } else {
+          setTimeline(list);
+          if (data.metrics) {
+            setServerMetrics(data.metrics);
+          }
         }
       }
 

@@ -1,6 +1,7 @@
+import "@/lib/dns-boost";
 import { createServiceClient } from "@/lib/supabase/service";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cacheGetFresh, cacheSet, cacheDelete, cacheDeletePrefix } from "@/lib/supabase/cache";
+import { cacheGet, cacheGetFresh, cacheSet, cacheDelete, cacheDeletePrefix } from "@/lib/supabase/cache";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { broadcastAgentEvent } from "@/lib/realtime-broadcast";
 import { HolidayItem, normalizeHolidays, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
@@ -544,43 +545,73 @@ export async function insertActivityLog(entry: ActivityLog): Promise<void> {
 export async function getActivityTimeline(
   agentEmail?: string,
   date?: string,
-  endDate?: string
+  endDate?: string,
+  forceRefresh: boolean = false
 ): Promise<ActivityLog[]> {
-  const timelineCacheKey = `timeline_cache_${agentEmail || "all"}_${date || "all"}_${endDate || ""}`;
-  const cachedTimeline = cacheGetFresh(timelineCacheKey, 30000) as ActivityLog[] | undefined;
-  if (cachedTimeline) return cachedTimeline;
+  const normAgent = agentEmail ? agentEmail.trim().toLowerCase() : "";
+  const timelineCacheKey = `timeline_cache_${normAgent || "all"}_${date || "all"}_${endDate || ""}`;
+  if (!forceRefresh) {
+    const cachedTimeline = cacheGetFresh(timelineCacheKey, 30000) as ActivityLog[] | undefined;
+    if (cachedTimeline) return cachedTimeline;
+  }
 
   const supabase = getClient();
   const all: ActivityLog[] = [];
   let from = 0;
   const batchSize = 1000;
   const maxRecords = endDate && endDate !== date ? 60000 : 8000;
+  let hadError = false;
 
   while (from < maxRecords) {
-    let query = supabase
-      .from("activity_log")
-      .select("id, agent_email, agent_name, action, category, case_id, metadata, duration_ms, created_at")
-      .order("created_at", { ascending: false });
+    let batchData: ActivityLog[] | null = null;
+    let lastErr: any = null;
 
-    if (agentEmail) query = query.eq("agent_email", agentEmail);
-    if (date) {
-      const start = `${date}T00:00:00-06:00`;
-      const finalDate = endDate || date;
-      const end = `${finalDate}T23:59:59.999-06:00`;
-      query = query.gte("created_at", start).lte("created_at", end);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      let query = supabase
+        .from("activity_log")
+        .select("id, agent_email, agent_name, action, category, case_id, metadata, duration_ms, created_at")
+        .order("created_at", { ascending: false });
+
+      if (normAgent) query = query.ilike("agent_email", normAgent);
+      if (date) {
+        const start = `${date}T00:00:00-06:00`;
+        const finalDate = endDate || date;
+        const end = `${finalDate}T23:59:59.999-06:00`;
+        query = query.gte("created_at", start).lte("created_at", end);
+      }
+
+      const { data, error } = await query.range(from, from + batchSize - 1);
+      if (!error) {
+        batchData = (data || []) as ActivityLog[];
+        lastErr = null;
+        break;
+      }
+      lastErr = error;
+      if (attempt === 0) {
+        await new Promise((r) => setTimeout(r, 350));
+      }
     }
 
-    const { data, error } = await query.range(from, from + batchSize - 1);
-    if (error) {
-      console.error("[activity-db] timeline error:", error.message);
+    if (lastErr) {
+      hadError = true;
+      console.error("[activity-db] timeline error:", lastErr.message || lastErr);
       break;
     }
-    const batch = (data || []) as ActivityLog[];
+
+    const batch = batchData || [];
     all.push(...batch);
     if (batch.length < batchSize) {
       break;
     }
     from += batchSize;
+  }
+
+  if (hadError && all.length === 0) {
+    const stale = cacheGet(timelineCacheKey) as ActivityLog[] | undefined;
+    if (Array.isArray(stale) && stale.length > 0) {
+      return stale;
+    }
+    return [];
   }
 
   cacheSet(timelineCacheKey, all);
@@ -626,9 +657,14 @@ export async function getAppMappings(): Promise<Record<string, any>> {
   return {};
 }
 
-export async function getActivityMetrics(agentEmail: string, date: string, existingTimeline?: ActivityLog[]) {
+export async function getActivityMetrics(
+  agentEmail: string,
+  date: string,
+  existingTimeline?: ActivityLog[],
+  forceRefresh: boolean = false
+) {
   const [timeline, schedule, appMappings] = await Promise.all([
-    existingTimeline || getActivityTimeline(agentEmail, date),
+    existingTimeline || getActivityTimeline(agentEmail, date, undefined, forceRefresh),
     agentEmail ? getAgentSchedule(agentEmail) : getWorkSchedule(),
     getAppMappings(),
   ]);

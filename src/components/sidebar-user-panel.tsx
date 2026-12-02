@@ -1197,10 +1197,10 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
 
     // 4) Verificación autoritativa con el servidor (detecta si se finalizó en otra instancia)
     const checkServerTimeline = async () => {
-      if (!agent.email) return;
+      if (!safeAgent.email) return;
       try {
-        const today = new Date().toISOString().split("T")[0];
-        const res = await fetch(`/api/activity/timeline?agent=${encodeURIComponent(agent.email)}&date=${today}&lastMinutes=180&_t=${Date.now()}`);
+        const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+        const res = await fetch(`/api/activity/timeline?agent=${encodeURIComponent(safeAgent.email)}&date=${today}&lastMinutes=180&_t=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         if (data?.timeline && Array.isArray(data.timeline)) {
@@ -1281,10 +1281,14 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
     };
   }, [agent.email, supabase]);
 
-  const fetchActivity = useCallback(() => {
-    if (!agent.email) return;
-    fetch(`/api/activity/timeline?agent=${encodeURIComponent(agent.email)}&date=${new Date().toISOString().split("T")[0]}&metrics=only&_t=${Date.now()}`)
-      .then(r => r.json())
+  const fetchActivity = useCallback((force = false) => {
+    if (!safeAgent.email) return;
+    const todayCR = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+    fetch(`/api/activity/timeline?agent=${encodeURIComponent(safeAgent.email)}&date=${todayCR}&metrics=only${force ? "&force=true" : ""}&_t=${Date.now()}`, { cache: "no-store" })
+      .then(r => {
+        if (!r.ok) throw new Error("activity_http_err");
+        return r.json();
+      })
       .then(d => {
         const serverMetrics = d?.totalActiveTime !== undefined || d?.totalWorkdayTime !== undefined ? d : d?.metrics;
         const timeline = Array.isArray(d?.timeline) ? d.timeline : [];
@@ -1318,11 +1322,17 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
         }
       })
       .catch(() => {});
-  }, [agent.email, toleranceMin]);
+  }, [safeAgent.email, toleranceMin]);
+
+  // Precargar métricas de jornada en cuanto monta el panel para no mostrar 0% al abrir
+  useEffect(() => {
+    if (!hasActivityAccess || !safeAgent.email) return;
+    fetchActivity();
+  }, [hasActivityAccess, safeAgent.email, fetchActivity]);
 
   useEffect(() => {
     if (tab !== "activity" || !open) return;
-    fetchActivity();
+    fetchActivity(true);
     setLastUpdate(new Date());
     const interval = setInterval(() => {
       if (!isWorkHoursCR()) return;
@@ -1417,15 +1427,16 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
   const handleSync = async () => {
     setSyncing(true);
     try {
+      const todayCR = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
       const res = await fetch("/api/activity/process", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agent_email: agent.email, agent_name: fullName, date: new Date().toISOString().split("T")[0] }),
+        body: JSON.stringify({ agent_email: safeAgent.email, agent_name: fullName, date: todayCR }),
       });
       const data = await res.json();
       if (res.ok) {
         toast.success(`Sincronizado con ${data.provider || "IA"}`);
-        fetchActivity();
+        fetchActivity(true);
       } else {
         toast.error(data.error || "Error al sincronizar");
       }
@@ -2929,7 +2940,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       <ModalMyActivity
         isOpen={showActivityModal}
         onClose={() => setShowActivityModal(false)}
-        agentEmail={agent.email}
+        agentEmail={safeAgent.email}
         agentName={fullName}
       />
 

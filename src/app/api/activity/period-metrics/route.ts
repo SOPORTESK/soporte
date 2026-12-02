@@ -5,7 +5,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
-import { getAgentSchedule, getAppMappings, type ActivityLog } from "@/lib/activity-db";
+import { getAgentSchedule, getAppMappings, getTodayCostaRica, type ActivityLog } from "@/lib/activity-db";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -21,7 +21,7 @@ const CACHE_TTL_MS = 120000; // 2 minutos
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const startDate = searchParams.get("startDate") || searchParams.get("date") || new Date().toISOString().split("T")[0];
+    const startDate = searchParams.get("startDate") || searchParams.get("date") || getTodayCostaRica();
     const endDate = searchParams.get("endDate") || startDate;
     const agentEmail = searchParams.get("agent") || undefined;
     const forceRefresh = searchParams.get("force") === "true";

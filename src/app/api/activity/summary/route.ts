@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { getActivitySummaries } from "@/lib/activity-db";
+import { getActivitySummaries, getTodayCostaRica } from "@/lib/activity-db";
 
 export const runtime = "nodejs";
 
@@ -7,7 +7,7 @@ export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
     const agent = searchParams.get("agent") || undefined;
-    const date = searchParams.get("date") || new Date().toISOString().split("T")[0];
+    const date = searchParams.get("date") || getTodayCostaRica();
 
     const summaries = await getActivitySummaries(agent, date);
     return NextResponse.json({ summaries });

@@ -1,3 +1,4 @@
+import "@/lib/dns-boost";
 import { NextRequest, NextResponse } from "next/server";
 import { getActivityTimeline, getActivityMetrics, getTodayCostaRica } from "@/lib/activity-db";
 import { timelineCache, CACHE_TTL_MS } from "@/lib/timeline-cache";
@@ -8,13 +9,14 @@ export const revalidate = 0;
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const agent = searchParams.get("agent") || undefined;
+    const rawAgent = searchParams.get("agent");
+    const agent = rawAgent && rawAgent.trim() ? rawAgent.trim() : undefined;
     const date = searchParams.get("date") || getTodayCostaRica();
     const endDate = searchParams.get("endDate") || undefined;
     const metricsParam = searchParams.get("metrics");
     const lastMinutes = searchParams.get("lastMinutes");
 
-    const cacheKey = `${agent || "all"}_${date}_${endDate || ""}_${metricsParam || ""}_${lastMinutes || ""}`;
+    const cacheKey = `${(agent || "all").toLowerCase()}_${date}_${endDate || ""}_${metricsParam || ""}_${lastMinutes || ""}`;
     const forceRefresh = searchParams.get("force") === "true";
     const cached = !forceRefresh ? timelineCache.get(cacheKey) : null;
     if (cached && Date.now() < cached.expires) {
@@ -25,15 +27,16 @@ export async function GET(req: NextRequest) {
     }
 
     if (metricsParam === "only" && agent) {
-      const m = await getActivityMetrics(agent, date);
-      timelineCache.set(cacheKey, { data: m, expires: Date.now() + CACHE_TTL_MS });
+      const m = await getActivityMetrics(agent, date, undefined, forceRefresh);
+      if (m.totalEvents > 0 || date !== getTodayCostaRica()) {
+        timelineCache.set(cacheKey, { data: m, expires: Date.now() + CACHE_TTL_MS });
+      }
       const res = NextResponse.json(m);
       res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
       return res;
     }
 
     // Fast-path ultrarrápido para chequeos de sincronización de fondo (lastMinutes):
-    // Consulta directa de 100 registros con solo los campos necesarios en vez de 3500 filas pesadas
     if (lastMinutes) {
       const minutesAgo = parseInt(lastMinutes, 10);
       if (!isNaN(minutesAgo) && minutesAgo > 0) {
@@ -46,17 +49,19 @@ export async function GET(req: NextRequest) {
           .gte("created_at", cutoff)
           .order("created_at", { ascending: false })
           .limit(100);
-        if (agent) query = query.eq("agent_email", agent);
-        const { data } = await query;
+        if (agent) query = query.ilike("agent_email", agent);
+        const { data, error } = await query;
         const result = { timeline: data || [], metrics: null };
-        timelineCache.set(cacheKey, { data: result, expires: Date.now() + CACHE_TTL_MS });
+        if (!error) {
+          timelineCache.set(cacheKey, { data: result, expires: Date.now() + CACHE_TTL_MS });
+        }
         const res = NextResponse.json(result);
         res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
         return res;
       }
     }
 
-    let timeline = await getActivityTimeline(agent, date, endDate);
+    const timeline = await getActivityTimeline(agent, date, endDate, forceRefresh);
 
     let metricsData = null;
     const shouldComputeMetrics = metricsParam === "true" || metricsParam === "1";
@@ -69,7 +74,9 @@ export async function GET(req: NextRequest) {
     }
 
     const result = { timeline, metrics: metricsData };
-    timelineCache.set(cacheKey, { data: result, expires: Date.now() + CACHE_TTL_MS });
+    if (timeline.length > 0 || date !== getTodayCostaRica()) {
+      timelineCache.set(cacheKey, { data: result, expires: Date.now() + CACHE_TTL_MS });
+    }
     if (timelineCache.size > 200) {
       const oldestKey = timelineCache.keys().next().value;
       if (oldestKey) timelineCache.delete(oldestKey);
