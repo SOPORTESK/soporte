@@ -318,10 +318,14 @@ export function prefetchCaseHistory(supabase: any, baseCase: SekCase, force = fa
         const rawTel = baseCase.customer_phone || String(baseCase.id).replace("tel:", "");
         const phoneDigits = rawTel.replace(/[^0-9]/g, "");
         if (phoneDigits.length >= 8) {
-          const res = await supabase
+          let fallbackQ = supabase
             .from("sek_cases")
             .select("id,estado,canal,cliente,assigned_to,customer_phone,created_at,updated_at,last_message_at,last_message_preview,histcliente,histtecnico,marca,modelo,problema,resolucion,title")
-            .ilike("customer_phone", `%${phoneDigits.slice(-8)}%`)
+            .ilike("customer_phone", `%${phoneDigits.slice(-8)}%`);
+          if (baseCase.assigned_to) {
+            fallbackQ = fallbackQ.ilike("assigned_to", String(baseCase.assigned_to).trim());
+          }
+          const res = await fallbackQ
             .order("created_at", { ascending: false })
             .limit(5);
           data = res.data;
@@ -1256,12 +1260,25 @@ export function ChatView({
           ? ""
           : (lastGroupMetaHash || (sekCaseRef.current as any)?._groupMetaHash || "");
 
+        const baseEstado = String(
+          initialCaseRef.current._group?.targetEstado || initialCaseRef.current.estado || ""
+        ).toLowerCase();
+        const isViewingClosed = baseEstado === "cerrado" || baseEstado === "resuelto";
+        const ownerEmail = String(
+          initialCaseRef.current.assigned_to || sekCaseRef.current?.assigned_to || ""
+        ).trim();
+
         const params = new URLSearchParams({
           mode: "case",
           ids: allKnownGroupIds.join(","),
           force: forceFullFetch ? "1" : "0",
         });
-        if (curDigits.length >= 8) params.set("phone", curDigits.slice(-8));
+        if (isViewingClosed) {
+          params.set("includeOpenSiblings", "0");
+        } else {
+          if (curDigits.length >= 8) params.set("phone", curDigits.slice(-8));
+          if (ownerEmail) params.set("assignedTo", ownerEmail);
+        }
         if (prevHash) params.set("hash", prevHash);
 
         const syncRes = await fetch(`/api/cases/live-sync?${params.toString()}`, {
@@ -1408,8 +1425,15 @@ export function ChatView({
         if (!rowId) return;
         if (!groupIds.has(rowId)) {
           if (payload.eventType === "INSERT") {
-            const newPhone = String((payload.new as any)?.customer_phone || (payload.new as any)?.cliente?.telefono || "").replace(/[^0-9]/g, "");
             const curCase = sekCaseRef.current as any;
+            const curEstado = String(curCase?.estado || initialCaseRef.current?._group?.targetEstado || "").toLowerCase();
+            if (curEstado === "cerrado" || curEstado === "resuelto") return;
+
+            const newAssigned = String((payload.new as any)?.assigned_to || "").trim().toLowerCase();
+            const curAssigned = String(curCase?.assigned_to || "").trim().toLowerCase();
+            if (curAssigned && newAssigned && newAssigned !== curAssigned) return;
+
+            const newPhone = String((payload.new as any)?.customer_phone || (payload.new as any)?.cliente?.telefono || "").replace(/[^0-9]/g, "");
             const ownPhone = String(curCase?.customer_phone || curCase?.cliente?.telefono || "").replace(/[^0-9]/g, "");
             const sameCustomer = Boolean(
               newPhone && ownPhone &&

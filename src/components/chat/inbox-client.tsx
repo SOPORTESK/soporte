@@ -885,19 +885,23 @@ export function InboxClient({
               // Preservar caso seleccionado si está abierto
               const curSel = selectedIdRef.current;
               if (curSel) {
-                const currentSelected =
-                  nextAll.find(c => String(c.id) === curSel) ||
-                  nextAll.find(c => c._group?.caseIds?.some(cid => String(cid) === curSel)) ||
-                  (curSel.startsWith("tel:") ? nextAll.find(c => {
+                const isMyCasesTab =
+                  containerType === "mi-gestion" &&
+                  (!isUserAdminRef.current || adminFilterModeRef.current === "mine");
+                const findMatch = (list: SekCase[]) =>
+                  list.find(c => String(c.id) === curSel) ||
+                  list.find(c => c._group?.caseIds?.some(cid => String(cid) === curSel)) ||
+                  (curSel.startsWith("tel:") ? list.find(c => {
                     const tel = curSel.substring(4);
                     return c.customer_phone?.includes(tel) || (c.cliente as any)?.telefono?.includes(tel);
                   }) : null) ||
                   null;
-                const takenByOtherInSoporte =
-                  containerType === "soporte-avanzado" &&
-                  currentSelected?.assigned_to &&
-                  currentSelected.assigned_to.toLowerCase() !== (agentEmail || "").toLowerCase();
-                if (currentSelected && !takenByOtherInSoporte && !filteredNewCases.some(c => String(c.id) === String(currentSelected.id))) {
+                const currentSelected = findMatch(filteredNewCases) || findMatch(nextAll);
+                const takenByOther =
+                  (containerType === "soporte-avanzado" || isMyCasesTab) &&
+                  Boolean(currentSelected?.assigned_to) &&
+                  currentSelected!.assigned_to!.toLowerCase() !== (agentEmail || "").toLowerCase();
+                if (currentSelected && !takenByOther && !filteredNewCases.some(c => String(c.id) === String(currentSelected.id))) {
                   filteredNewCases = [currentSelected, ...filteredNewCases];
                 }
               }
@@ -1202,21 +1206,26 @@ export function InboxClient({
         setAllCases(newCases);
         const filteredNewCases = filterCasesByContainer(newCases, containerType, agentEmail, agentName, curIsAdmin, curFilterMode);
         const curSel = selectedIdRef.current;
-        const currentSelected = curSel ? (
-          newCases.find(c => String(c.id) === curSel) ||
-          newCases.find(c => c._group?.caseIds?.some(cid => String(cid) === curSel)) ||
-          (curSel.startsWith("tel:") ? newCases.find(c => {
+        const isMyCasesTab = containerType === "mi-gestion" && (!curIsAdmin || curFilterMode === "mine");
+        const findRefetchMatch = (list: SekCase[]) =>
+          list.find(c => String(c.id) === curSel) ||
+          list.find(c => c._group?.caseIds?.some(cid => String(cid) === curSel)) ||
+          (curSel && curSel.startsWith("tel:") ? list.find(c => {
             const tel = curSel.substring(4);
             return c.customer_phone?.includes(tel) || (c.cliente as any)?.telefono?.includes(tel);
           }) : null) ||
+          null;
+        const currentSelected = curSel ? (
+          findRefetchMatch(filteredNewCases) ||
+          findRefetchMatch(newCases) ||
           casesRef.current.find(c => String(c.id) === curSel) ||
           null
         ) : null;
-        const takenByOtherInSoporte =
-          containerType === "soporte-avanzado" &&
-          currentSelected?.assigned_to &&
-          currentSelected.assigned_to.toLowerCase() !== (agentEmail || "").toLowerCase();
-        if (currentSelected && !takenByOtherInSoporte && !filteredNewCases.some(c => String(c.id) === String(currentSelected.id))) {
+        const takenByOther =
+          (containerType === "soporte-avanzado" || isMyCasesTab) &&
+          Boolean(currentSelected?.assigned_to) &&
+          currentSelected!.assigned_to!.toLowerCase() !== (agentEmail || "").toLowerCase();
+        if (currentSelected && !takenByOther && !filteredNewCases.some(c => String(c.id) === String(currentSelected.id))) {
           filteredNewCases.unshift(currentSelected);
         }
         casesRef.current = filteredNewCases;

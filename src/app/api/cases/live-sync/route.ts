@@ -193,6 +193,8 @@ export async function GET(req: NextRequest) {
     if (mode === "case") {
       const rawIds = searchParams.get("ids") || "";
       const phoneDigits = String(searchParams.get("phone") || "").replace(/[^0-9]/g, "");
+      const includeOpenSiblings = searchParams.get("includeOpenSiblings") !== "0";
+      const assignedTo = (searchParams.get("assignedTo") || "").trim();
       const prevHash = searchParams.get("hash") || "";
 
       const idSet = new Set(
@@ -203,14 +205,18 @@ export async function GET(req: NextRequest) {
           .slice(0, 6)
       );
 
-      if (phoneDigits.length >= 8) {
-        const { data: siblings } = await serviceClient
+      if (includeOpenSiblings && phoneDigits.length >= 8) {
+        let sibQuery = serviceClient
           .from("sek_cases")
           .select("id")
           .ilike("customer_phone", `%${phoneDigits.slice(-8)}%`)
           .neq("canal", "simulator")
           .neq("es_test", true)
-          .not("estado", "in", "(cerrado,resuelto)")
+          .not("estado", "in", "(cerrado,resuelto)");
+        if (assignedTo) {
+          sibQuery = sibQuery.ilike("assigned_to", assignedTo);
+        }
+        const { data: siblings } = await sibQuery
           .order("created_at", { ascending: false })
           .limit(5);
         for (const s of siblings || []) {
