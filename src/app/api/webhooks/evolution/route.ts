@@ -8,7 +8,7 @@ import { enqueueWaOutbox, generateQueuedMessageId } from "@/lib/wa-outbox";
 import { broadcastCaseEvent, broadcastTypingPresence } from "@/lib/realtime-broadcast";
 import { isInvalidVendorStr } from "@/lib/utils";
 import { isContactBlocked } from "@/lib/blocked-contacts";
-import { getDateStrCR, findActiveHoliday, normalizeHolidays, HolidayItem } from "@/lib/cr-holidays";
+import { getDateStrCR, findActiveHoliday, normalizeHolidays, HolidayItem, DEFAULT_HOLIDAY_MESSAGE, formatHolidayMessage } from "@/lib/cr-holidays";
 
 async function preAnalyzeCaseAttachment(
   supabase: any,
@@ -97,11 +97,11 @@ const CONFIG_CACHE_TTL_MS = 60_000;
 let flowConfigCache: { settings?: { typingDelayMs?: number; betweenMessagesDelayMs?: number }; nodes: any[]; ts: number } | null = null;
 let modoNoAtendidoCache: { value: boolean; ts: number } | null = null;
 let afterHoursConfigCache: { enabled: boolean; message: string; ts: number } | null = null;
-let scheduleHolidaysCache: { holidays: HolidayItem[]; ts: number } | null = null;
+let scheduleHolidaysCache: { holidays: HolidayItem[]; holidayMessage: string; ts: number } | null = null;
 
-async function getScheduleHolidaysCached(supabase: any): Promise<HolidayItem[]> {
+async function getScheduleHolidaysCached(supabase: any): Promise<{ holidays: HolidayItem[]; holidayMessage: string }> {
   if (scheduleHolidaysCache && Date.now() - scheduleHolidaysCache.ts < CONFIG_CACHE_TTL_MS) {
-    return scheduleHolidaysCache.holidays;
+    return { holidays: scheduleHolidaysCache.holidays, holidayMessage: scheduleHolidaysCache.holidayMessage };
   }
   try {
     const { data: row } = await supabase
@@ -114,22 +114,27 @@ async function getScheduleHolidaysCached(supabase: any): Promise<HolidayItem[]> 
       ? (typeof row.value === "string" ? JSON.parse(row.value) : row.value)
       : null;
     const holidays = normalizeHolidays(parsed?.holidays);
-    scheduleHolidaysCache = { holidays, ts: Date.now() };
-    return holidays;
+    const holidayMessage = typeof parsed?.holidayMessage === "string" && parsed.holidayMessage.trim()
+      ? parsed.holidayMessage.trim()
+      : DEFAULT_HOLIDAY_MESSAGE;
+    scheduleHolidaysCache = { holidays, holidayMessage, ts: Date.now() };
+    return { holidays, holidayMessage };
   } catch (e: any) {
     console.warn("[evo-webhook] No se pudieron cargar días feriados:", e?.message);
-    return scheduleHolidaysCache?.holidays ?? normalizeHolidays(undefined);
+    return scheduleHolidaysCache
+      ? { holidays: scheduleHolidaysCache.holidays, holidayMessage: scheduleHolidaysCache.holidayMessage }
+      : { holidays: normalizeHolidays(undefined), holidayMessage: DEFAULT_HOLIDAY_MESSAGE };
   }
 }
 
-async function getOpenStatusCR(supabase: any): Promise<{ isOpen: boolean; holiday: HolidayItem | null }> {
+async function getOpenStatusCR(supabase: any): Promise<{ isOpen: boolean; holiday: HolidayItem | null; holidayMessage: string }> {
   const todayCR = getDateStrCR();
-  const holidays = await getScheduleHolidaysCached(supabase);
+  const { holidays, holidayMessage } = await getScheduleHolidaysCached(supabase);
   const holiday = findActiveHoliday(todayCR, holidays);
   if (holiday) {
-    return { isOpen: false, holiday };
+    return { isOpen: false, holiday, holidayMessage };
   }
-  return { isOpen: isOpenNowCR(), holiday: null };
+  return { isOpen: isOpenNowCR(), holiday: null, holidayMessage };
 }
 
 async function getFlowConfigCached(supabase: any): Promise<{ settings?: { typingDelayMs?: number; betweenMessagesDelayMs?: number }; nodes: any[] }> {
@@ -2841,7 +2846,9 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ ok: true, unattended: true, fueraHorario: true, reused: true });
           }
           if (!isHistoricalSync) {
-            const msgHorario = await getFueraHorarioMsg(supabase);
+            const msgHorario = openStatus.holiday
+              ? formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name)
+              : await getFueraHorarioMsg(supabase);
             const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
             const clientTimeMs = new Date(msgTime).getTime();
             await supabase.rpc("sek_append_hist", {
@@ -2880,7 +2887,9 @@ export async function POST(req: NextRequest) {
         }
 
         // Respaldo: función SQL no instalada.
-        const msgHorario = await getFueraHorarioMsg(supabase);
+        const msgHorario = openStatus.holiday
+          ? formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name)
+          : await getFueraHorarioMsg(supabase);
         const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
         const clientTimeMs = new Date(msgTime).getTime();
         const horarioEntry = {

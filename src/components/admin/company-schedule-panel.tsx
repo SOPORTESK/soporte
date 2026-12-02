@@ -1,10 +1,11 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Clock, CheckCircle2, Calendar, CalendarOff, ChevronDown, ShieldCheck, Sparkles, Briefcase, SlidersHorizontal, Plus, Trash2 } from "lucide-react";
+import { Clock, CheckCircle2, Calendar, CalendarOff, ChevronDown, ShieldCheck, Sparkles, Briefcase, SlidersHorizontal, Plus, Trash2, MessageSquare, RotateCcw } from "lucide-react";
 import { toast } from "sonner";
 import {
   HolidayItem,
+  DEFAULT_HOLIDAY_MESSAGE,
   getCostaRicaHolidays,
   normalizeHolidays,
   getCurrentYearCR,
@@ -29,7 +30,9 @@ export function CompanySchedulePanel() {
   const [targetDailyHours, setTargetDailyHours] = useState<number>(10);
   const [toleranceMinutes, setToleranceMinutes] = useState<number>(3);
   const [holidays, setHolidays] = useState<HolidayItem[]>(() => getCostaRicaHolidays(getCurrentYearCR()));
+  const [holidayMessage, setHolidayMessage] = useState<string>(DEFAULT_HOLIDAY_MESSAGE);
   const [holidaysOpen, setHolidaysOpen] = useState<boolean>(false);
+  const [showHolidayMsgEditor, setShowHolidayMsgEditor] = useState<boolean>(false);
   const [addingHoliday, setAddingHoliday] = useState<boolean>(false);
   const [newHolidayDate, setNewHolidayDate] = useState<string>("");
   const [newHolidayName, setNewHolidayName] = useState<string>("");
@@ -49,6 +52,7 @@ export function CompanySchedulePanel() {
           if (data.targetDailyHours) setTargetDailyHours(Number(data.targetDailyHours));
           if (data.toleranceMinutes) setToleranceMinutes(Number(data.toleranceMinutes));
           if (Array.isArray(data.holidays)) setHolidays(normalizeHolidays(data.holidays));
+          if (typeof data.holidayMessage === "string" && data.holidayMessage.trim()) setHolidayMessage(data.holidayMessage);
         }
       })
       .catch((err) => console.error("Error loading schedule:", err))
@@ -149,6 +153,7 @@ export function CompanySchedulePanel() {
           targetDailyHours,
           toleranceMinutes,
           holidays,
+          holidayMessage,
         }),
       });
 
@@ -461,6 +466,55 @@ export function CompanySchedulePanel() {
                             >
                               Cancelar
                             </button>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* MENSAJE AUTOMÁTICO EXCLUSIVO PARA DÍAS FERIADOS */}
+                      <div className="border-t border-border/40 bg-muted/10">
+                        <button
+                          type="button"
+                          onClick={() => setShowHolidayMsgEditor((v) => !v)}
+                          className="w-full flex items-center justify-between px-3.5 py-2 text-left text-xs font-semibold text-foreground hover:bg-muted/30 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <MessageSquare className="h-3.5 w-3.5 text-violet-400 shrink-0" />
+                            <span className="truncate">Mensaje automático en días feriados</span>
+                            <span className="text-[10px] text-muted-foreground font-normal shrink-0">
+                              ({holidayMessage.length} caracteres)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground shrink-0">
+                            <span>{showHolidayMsgEditor ? "Ocultar" : "Personalizar"}</span>
+                            <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${showHolidayMsgEditor ? "rotate-180" : ""}`} />
+                          </div>
+                        </button>
+
+                        {showHolidayMsgEditor && (
+                          <div className="px-3.5 pb-3 pt-1.5 border-t border-border/30 space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="text-[10px] text-muted-foreground font-semibold">
+                                Usá <code className="px-1 py-0.5 rounded bg-muted font-mono text-violet-400">{`{feriado}`}</code> para insertar automáticamente el nombre del día festivo.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setHolidayMessage(DEFAULT_HOLIDAY_MESSAGE);
+                                  toast.info("Mensaje de feriados restablecido");
+                                }}
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-muted-foreground hover:text-foreground px-2 py-0.5 rounded-md hover:bg-muted transition-colors cursor-pointer"
+                              >
+                                <RotateCcw className="h-2.5 w-2.5" />
+                                Restablecer
+                              </button>
+                            </div>
+                            <textarea
+                              value={holidayMessage}
+                              onChange={(e) => setHolidayMessage(e.target.value)}
+                              rows={4}
+                              className="w-full text-xs rounded-lg border border-border bg-card p-2.5 focus:outline-none focus:border-violet-500 resize-none leading-relaxed"
+                              placeholder="Escriba el mensaje para días feriados..."
+                            />
                           </div>
                         )}
                       </div>

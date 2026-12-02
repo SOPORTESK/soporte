@@ -3,7 +3,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cacheGetFresh, cacheSet, cacheDelete, cacheDeletePrefix } from "@/lib/supabase/cache";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { broadcastAgentEvent } from "@/lib/realtime-broadcast";
-import { HolidayItem, normalizeHolidays } from "@/lib/cr-holidays";
+import { HolidayItem, normalizeHolidays, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
 
 export interface ActivityLog {
   id?: number;
@@ -58,6 +58,7 @@ export interface WorkScheduleConfig {
   useMixedSchedule?: boolean;
   daySchedules?: Record<number, DayScheduleRule>;
   holidays?: HolidayItem[];
+  holidayMessage?: string;
   agentSchedules?: Record<string, AgentScheduleOverride>;
 }
 
@@ -102,6 +103,9 @@ export async function getWorkSchedule(): Promise<WorkScheduleConfig> {
         useMixedSchedule: Boolean(parsed.useMixedSchedule),
         daySchedules: parsed.daySchedules && typeof parsed.daySchedules === "object" ? parsed.daySchedules : undefined,
         holidays: normalizeHolidays(parsed.holidays),
+        holidayMessage: typeof parsed.holidayMessage === "string" && parsed.holidayMessage.trim()
+          ? parsed.holidayMessage.trim()
+          : DEFAULT_HOLIDAY_MESSAGE,
         agentSchedules: parsed.agentSchedules && typeof parsed.agentSchedules === "object" ? parsed.agentSchedules : {},
       };
       cacheSet("app_work_schedule", res);
@@ -111,7 +115,7 @@ export async function getWorkSchedule(): Promise<WorkScheduleConfig> {
     console.error("[getWorkSchedule] error:", err);
   }
 
-  const def: WorkScheduleConfig = { scheduleStart: "06:00", scheduleEnd: "18:00", scheduleEnabled: true, workDays: [1, 2, 3, 4, 5], targetDailyHours: 10, toleranceMinutes: 3, holidays: normalizeHolidays(undefined), agentSchedules: {} };
+  const def: WorkScheduleConfig = { scheduleStart: "06:00", scheduleEnd: "18:00", scheduleEnabled: true, workDays: [1, 2, 3, 4, 5], targetDailyHours: 10, toleranceMinutes: 3, holidays: normalizeHolidays(undefined), holidayMessage: DEFAULT_HOLIDAY_MESSAGE, agentSchedules: {} };
   cacheSet("app_work_schedule", def);
   return def;
 }
@@ -131,6 +135,7 @@ export async function getAgentSchedule(agentEmail: string): Promise<WorkSchedule
     useMixedSchedule: global.useMixedSchedule,
     daySchedules: global.daySchedules,
     holidays: global.holidays,
+    holidayMessage: global.holidayMessage,
   };
 
   if (custom && custom.custom) {
@@ -144,6 +149,7 @@ export async function getAgentSchedule(agentEmail: string): Promise<WorkSchedule
       useMixedSchedule: Boolean(custom.useMixedSchedule),
       daySchedules: custom.daySchedules || global.daySchedules,
       holidays: global.holidays,
+      holidayMessage: global.holidayMessage,
       isCustom: true,
       globalSchedule,
     };
@@ -152,6 +158,7 @@ export async function getAgentSchedule(agentEmail: string): Promise<WorkSchedule
   return {
     ...global,
     holidays: global.holidays,
+    holidayMessage: global.holidayMessage,
     toleranceMinutes: global.toleranceMinutes,
     isCustom: false,
     globalSchedule,
@@ -172,6 +179,9 @@ export async function saveWorkSchedule(config: WorkScheduleConfig): Promise<void
     useMixedSchedule: Boolean(config.useMixedSchedule),
     daySchedules: config.daySchedules || existing.daySchedules || undefined,
     holidays: normalizeHolidays(config.holidays !== undefined ? config.holidays : existing.holidays),
+    holidayMessage: typeof config.holidayMessage === "string" && config.holidayMessage.trim()
+      ? config.holidayMessage.trim()
+      : (existing.holidayMessage || DEFAULT_HOLIDAY_MESSAGE),
     agentSchedules: config.agentSchedules || existing.agentSchedules || {},
   });
 

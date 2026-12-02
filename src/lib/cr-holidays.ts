@@ -7,6 +7,14 @@ export interface HolidayItem {
   isCustom?: boolean;
 }
 
+export const DEFAULT_HOLIDAY_MESSAGE =
+  "Gracias por contactarnos.\n\nHoy nos encontramos cerrados por motivo del feriado ({feriado}).\n\nCon gusto le atenderemos en nuestro próximo día hábil, en horario regular de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+
+export function formatHolidayMessage(template: string | null | undefined, holidayName: string): string {
+  const raw = String(template || "").trim() || DEFAULT_HOLIDAY_MESSAGE;
+  return raw.replace(/\{feriado\}/gi, holidayName);
+}
+
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
 /**
