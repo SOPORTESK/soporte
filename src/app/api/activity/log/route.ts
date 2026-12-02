@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { insertActivityLog, hasActiveManualTask, getAgentSchedule } from "@/lib/activity-db";
 import { clearTimelineCache } from "@/lib/timeline-cache";
 import { createServiceClient } from "@/lib/supabase/service";
+import { getDateStrCR, isActiveHoliday } from "@/lib/cr-holidays";
 
 export const runtime = "nodejs";
 
@@ -91,9 +92,10 @@ export async function POST(req: NextRequest) {
 
         if (sched && sched.scheduleEnabled !== false) {
           const refDate = created_at ? new Date(created_at) : new Date();
+          const crDateStr = getDateStrCR(refDate);
           const crDate = new Date(refDate.toLocaleString("en-US", { timeZone: "America/Costa_Rica" }));
           const day = crDate.getDay();
-          if (Array.isArray(sched.workDays) && !sched.workDays.includes(day)) {
+          if ((Array.isArray(sched.workDays) && !sched.workDays.includes(day)) || isActiveHoliday(crDateStr, sched.holidays)) {
             withinSchedule = false;
           } else {
             let sStart = sched.scheduleStart || "08:00";

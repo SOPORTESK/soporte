@@ -8,6 +8,7 @@ import {
   type ActivityLog,
 } from "@/lib/activity-db";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
+import { isActiveHoliday } from "@/lib/cr-holidays";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -124,7 +125,8 @@ export async function GET(req: NextRequest) {
         timeZone: "UTC",
       });
       const isToday = dateStr === todayCR;
-      const isWorkDay = workDays.includes(dayOfWeek);
+      const isHoliday = isActiveHoliday(dateStr, schedule.holidays);
+      const isWorkDay = workDays.includes(dayOfWeek) && !isHoliday;
 
       let scheduledStart = schedule.scheduleStart || "08:00";
       let scheduledEnd = schedule.scheduleEnd || "17:00";

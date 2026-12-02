@@ -24,7 +24,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { agentEmail, custom, scheduleStart, scheduleEnd, scheduleEnabled, workDays, targetDailyHours, toleranceMinutes, useMixedSchedule, daySchedules } = body;
+    const { agentEmail, custom, scheduleStart, scheduleEnd, scheduleEnabled, workDays, targetDailyHours, toleranceMinutes, useMixedSchedule, daySchedules, holidays } = body;
 
     if (agentEmail) {
       await saveAgentSchedule(agentEmail, {
@@ -49,6 +49,7 @@ export async function POST(req: NextRequest) {
       toleranceMinutes: Math.max(1, Number(toleranceMinutes) || 3),
       useMixedSchedule: Boolean(useMixedSchedule),
       daySchedules: daySchedules && typeof daySchedules === "object" ? daySchedules : undefined,
+      holidays: Array.isArray(holidays) ? holidays : undefined,
     });
     return NextResponse.json({ success: true });
   } catch (err: any) {

@@ -8,6 +8,7 @@ import { enqueueWaOutbox, generateQueuedMessageId } from "@/lib/wa-outbox";
 import { broadcastCaseEvent, broadcastTypingPresence } from "@/lib/realtime-broadcast";
 import { isInvalidVendorStr } from "@/lib/utils";
 import { isContactBlocked } from "@/lib/blocked-contacts";
+import { getDateStrCR, findActiveHoliday, normalizeHolidays, HolidayItem } from "@/lib/cr-holidays";
 
 async function preAnalyzeCaseAttachment(
   supabase: any,
@@ -96,6 +97,40 @@ const CONFIG_CACHE_TTL_MS = 60_000;
 let flowConfigCache: { settings?: { typingDelayMs?: number; betweenMessagesDelayMs?: number }; nodes: any[]; ts: number } | null = null;
 let modoNoAtendidoCache: { value: boolean; ts: number } | null = null;
 let afterHoursConfigCache: { enabled: boolean; message: string; ts: number } | null = null;
+let scheduleHolidaysCache: { holidays: HolidayItem[]; ts: number } | null = null;
+
+async function getScheduleHolidaysCached(supabase: any): Promise<HolidayItem[]> {
+  if (scheduleHolidaysCache && Date.now() - scheduleHolidaysCache.ts < CONFIG_CACHE_TTL_MS) {
+    return scheduleHolidaysCache.holidays;
+  }
+  try {
+    const { data: row } = await supabase
+      .from("sek_app_settings")
+      .select("value")
+      .eq("key", "activity_work_schedule")
+      .maybeSingle();
+
+    const parsed = row?.value
+      ? (typeof row.value === "string" ? JSON.parse(row.value) : row.value)
+      : null;
+    const holidays = normalizeHolidays(parsed?.holidays);
+    scheduleHolidaysCache = { holidays, ts: Date.now() };
+    return holidays;
+  } catch (e: any) {
+    console.warn("[evo-webhook] No se pudieron cargar días feriados:", e?.message);
+    return scheduleHolidaysCache?.holidays ?? normalizeHolidays(undefined);
+  }
+}
+
+async function getOpenStatusCR(supabase: any): Promise<{ isOpen: boolean; holiday: HolidayItem | null }> {
+  const todayCR = getDateStrCR();
+  const holidays = await getScheduleHolidaysCached(supabase);
+  const holiday = findActiveHoliday(todayCR, holidays);
+  if (holiday) {
+    return { isOpen: false, holiday };
+  }
+  return { isOpen: isOpenNowCR(), holiday: null };
+}
 
 async function getFlowConfigCached(supabase: any): Promise<{ settings?: { typingDelayMs?: number; betweenMessagesDelayMs?: number }; nodes: any[] }> {
   if (flowConfigCache && Date.now() - flowConfigCache.ts < CONFIG_CACHE_TTL_MS) {
@@ -2699,9 +2734,13 @@ export async function POST(req: NextRequest) {
 
       const hasKnownData = !!(knownClient.nombre || knownClient.correo || knownClient.cuenta);
 
-      // ── Fuera de horario: configurable desde panel admin (after_hours_config) ──
+      // ── Fuera de horario o día feriado activo: configurable desde panel admin ──
       const afterHoursCfg = await getFueraHorarioConfig(supabase);
-      if ((afterHoursCfg.enabled || modoNoAtendido) && (!isOpenNowCR() || isHistoricalSync)) {
+      const openStatus = await getOpenStatusCR(supabase);
+      if ((afterHoursCfg.enabled || modoNoAtendido) && (!openStatus.isOpen || isHistoricalSync)) {
+        if (openStatus.holiday) {
+          console.log(`[evo-webhook] Día feriado activo (${openStatus.holiday.name} - ${openStatus.holiday.date}) — aplicando respuesta fuera de horario`);
+        }
         if (recentAfterHoursCaseId) {
           await supabase.rpc("sek_append_hist", {
             p_case_id: recentAfterHoursCaseId,
