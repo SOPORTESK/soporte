@@ -999,8 +999,11 @@ export function InternalChatView({
                           <span className="font-mono">{formatTime(m.createdAt)}</span>
                           {isMe && (
                             <CheckCheck
-                              className={`h-3 w-3 ${
-                                m.readBy && m.readBy.length > 1 ? "text-sky-300" : "text-white/70"
+                              strokeWidth={2.4}
+                              className={`h-3.5 w-3.5 ${
+                                m.readBy && m.readBy.length > 1
+                                  ? "text-[#34f59a] drop-shadow-[0_0_4px_rgba(52,245,154,0.55)]"
+                                  : "text-white/90"
                               }`}
                             />
                           )}
