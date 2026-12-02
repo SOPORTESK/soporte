@@ -101,7 +101,7 @@ const FAULT_DOMAINS: FaultDomainDef[] = [
   {
     id: "reset_credenciales",
     label: "Restablecimiento de Contraseña y Desvinculación",
-    webSearchHint: "restablecer contraseña reset archivo xml codigo qr desvincular sadp",
+    webSearchHint: "restablecer contraseña administrador reset fabrica desbloqueo",
     strongPhrases: [
       "restablecer la contraseña",
       "restablecer contraseña",
@@ -761,11 +761,12 @@ function extractValidHardwareModels(text: string): string[] {
     .replace(/\bfe\/\d{4}\/\d+\b/gi, " ")
     .replace(/\b\d{1,2}\/\d{1,2}\/\d{2,4}\b/g, " ")
     .replace(/\bv\d+\.\d+[\w.-]*\b/gi, " ")
+    .replace(/\b(?:s\/?n|s\.n\.|serial(?:\s+no\.?)?|n[úu]mero\s+de\s+serie|serie)\s*[:#-]?\s*[a-z0-9-]{5,}\b/gi, " ")
     .replace(/\b300\d{5,}(?:\/\d+)?\b/g, " ")
     .replace(/\b\d{6,}\b/g, " ");
   const rawMatches =
     cleanText.match(
-      /\b((?:hik-)?[a-z]{1,4}[-][a-z0-9\/-]+|[a-z]{1,4}\d{2,5}[a-z0-9\/-]*|ivms-?\d+|hikcentral|smartpss|biotime|zkbio|configtool|sadp)\b/gi
+      /\b((?:hik-)?[a-z]{1,4}[-][a-z0-9\/-]+|(?:speedface|proface|senseface|horus|uface|iface)[\s-]*[a-z0-9-]{1,10}|inbio[\s-]*\d+[a-z0-9-]*|mb\d{2,4}[a-z0-9-]*|c3-\d+|[a-z]{1,4}\d{2,5}[a-z0-9\/-]*|ivms-?\d+|hikcentral|smartpss|biotime|zkbio|configtool|sadp)\b/gi
     ) || [];
 
   const FALSE_POSITIVES = new Set([
@@ -795,9 +796,11 @@ function extractValidHardwareModels(text: string): string[] {
 
   const valid = new Set<string>();
   for (const m of rawMatches) {
-    let lower = m.trim().toLowerCase().replace(/[),.;:]+$/, "");
+    let lower = m.trim().toLowerCase().replace(/[),.;:]+$/, "").replace(/\s+/g, "-");
     if (lower.length < 4 || FALSE_POSITIVES.has(lower)) continue;
     if (/^m0000/i.test(lower)) continue;
+    // Filtrar números de serie alfanuméricos largos (ej. SYZ8241100210)
+    if (/^[a-z]{1,4}\d{7,}$/i.test(lower)) continue;
     if (/^\d+[-/]\d+/.test(lower)) continue;
     if (/^\d+(?:mp|mts?|mm|gb|tb|ch|hdd|hz|v|a|w)$/i.test(lower)) continue;
     if (["http", "https", "jpeg", "webm", "html", "case", "auto", "json", "hora", "nota", "para", "como", "este"].some((w) => lower.startsWith(w))) {
@@ -825,7 +828,7 @@ function extractValidHardwareModels(text: string): string[] {
 
   const modelPriority = (m: string): number => {
     if (/^(?:hik-)?(?:ids-|ds-2ce|ds-2cd|ds-7\d|xvr|nvr|dvr|dh-|dhi-|ipc-|ds-k|ax-|uap-|rb\d)/i.test(m)) return 100;
-    if (/^(?:ap\d{2,4}|eap\d{2,4}|u6-|u7-|rg-|ccr\d|hap|s\d{3,4})/i.test(m)) return 95;
+    if (/^(?:speedface|proface|senseface|horus|uface|iface|inbio|mb\d|c3-|ap\d{2,4}|eap\d{2,4}|u6-|u7-|rg-|ccr\d|hap|s\d{3,4})/i.test(m)) return 95;
     if (/^(?:ivms|hikcentral|smartpss|biotime|zkbio|configtool|sadp)/.test(m)) return 10;
     return 50;
   };
@@ -2143,6 +2146,36 @@ export async function POST(req: NextRequest) {
           .trim()
           .substring(0, 80);
 
+        const USER_TOPIC_STOPWORDS = new Set([
+          "un", "una", "unos", "unas", "el", "la", "los", "las", "lo", "de", "del", "al",
+          "con", "sin", "por", "para", "en", "sobre", "como", "cual", "que", "donde",
+          "crear", "hacer", "ver", "usar", "poner", "configurar", "tutorial", "video",
+          "videos", "guia", "manual", "pido", "dame", "pasame", "necesito", "quiero",
+          "favor", "ayuda", "revise", "revisa", "imagen", "imagenes", "nuevo", "nuevos",
+          "dispositivo", "equipo", "tiene", "ningun", "ninguna", "este", "esta", "ese", "esa",
+        ]);
+        const brandFold = primaryBrand ? foldAccents(primaryBrand.toLowerCase()) : "";
+        const userTopicWords = !isMetaMediaQuery
+          ? Array.from(
+              new Set(
+                cleanUserMsg
+                  .toLowerCase()
+                  .replace(/[^a-záéíóúñü0-9-\s]/gi, " ")
+                  .split(/\s+/)
+                  .map((w) => w.trim())
+                  .filter((w) => {
+                    const fw = foldAccents(w);
+                    if (fw.length < 3 || USER_TOPIC_STOPWORDS.has(fw)) return false;
+                    if (brandFold && fw === brandFold) return false;
+                    if (lowerCleanModels.has(w) || lowerCleanModels.has(fw)) return false;
+                    return true;
+                  })
+              )
+            )
+          : [];
+        const userTopicPhrase = userTopicWords.slice(0, 5).join(" ");
+        const hasExplicitUserTopic = !isMetaMediaQuery && userTopicWords.length >= 1;
+
         const visionHintMatch = `${techMediaAnalysis} ${substantiveOpenCaseText}`.match(
           /(?:error[:\s-]*\w+|puerto\s+(?:http|sdk|rtsp)?[:\s]*\d+|unsupported\s+stream|connection\s+failed|offline|hitools|sadp|ivms)/i
         );
@@ -2249,6 +2282,12 @@ export async function POST(req: NextRequest) {
             if (/\brs-?485\b/i.test(lower)) pushFeat("RS485");
             if (/\broaming\b/i.test(lower)) pushFeat("roaming");
             if (/\bfirmware\b|actualizar|actualizaci[oó]n/i.test(lower)) pushFeat("firmware");
+            if (/\b(?:auto[-\s]?switch|vistas?|carrusel|secuencia|rotaci[oó]n|custom\s+view)\b/i.test(lower)) {
+              pushFeat('"auto-switch" OR "custom view"');
+            }
+            if (/\b(?:admin|administrador|huella|bloquead[oa]|clear\s+admin)\b/i.test(lower)) {
+              pushFeat('"clear admin" OR "reset admin"');
+            }
             if (/\b(?:interfaz\s+web|web\s+interface|navegador|ethernet|rj45|cable\s+de\s+red)\b/i.test(lower)) {
               pushFeat("web interface ethernet specifications");
             }
@@ -2263,8 +2302,10 @@ export async function POST(req: NextRequest) {
           const enFeat = extractEnglishFeatureQuery(`${userQueryOnly} ${substantiveOpenCaseText} ${topFaultTerms}`);
           const officialSite = primaryBrand ? OFFICIAL_SUPPORT_SITES[primaryBrand.toLowerCase()] || "" : "";
           let officialFactQuery = "";
-          if (hardwareModelsForWeb.length > 0) {
-            const mUpper = hardwareModelsForWeb.map((m) => `"${m.toUpperCase()}"`);
+          const factModels =
+            hardwareModelsForWeb.length > 0 ? hardwareModelsForWeb : (primaryModel ? [primaryModel] : []);
+          if (factModels.length > 0) {
+            const mUpper = factModels.map((m) => `"${m.toUpperCase()}"`);
             const modelClause = mUpper.length > 1 ? `(${mUpper.join(" OR ")})` : mUpper[0];
             const cleanLine = productLine ? productLine.split("/")[0].trim() : "";
             const lineClause =
@@ -2277,7 +2318,9 @@ export async function POST(req: NextRequest) {
 
           const datasheetManualQuery =
             primaryBrand || hardwareModelForWeb
-              ? dedupeQueryWords(`${primaryBrand} ${hardwareModelForWeb} datasheet OR manual pdf`)
+              ? hasExplicitUserTopic
+                ? dedupeQueryWords(`${primaryBrand} ${hardwareModelForWeb} ${userTopicWords.slice(0, 2).join(" ")} manual OR guide pdf`)
+                : dedupeQueryWords(`${primaryBrand} ${hardwareModelForWeb} datasheet OR manual pdf`)
               : "";
           const secondaryDatasheetQuery =
             secondaryModelForWeb && (primaryBrand || secondaryModelForWeb)
@@ -2293,7 +2336,11 @@ export async function POST(req: NextRequest) {
             activeFaultDomain === "integracion_api_sdk"
               ? dedupeQueryWords(`${queryForWeb} ISAPI SDK`)
               : dedupeQueryWords(`${queryForWeb} solucion configuracion`);
-          const videoSubject = dedupeQueryWords(topFaultTerms || tokenHint || subject || "configuracion tutorial")
+          const videoSubject = dedupeQueryWords(
+            hasExplicitUserTopic
+              ? userTopicPhrase
+              : (topFaultTerms || tokenHint || subject || "configuracion tutorial")
+          )
             .split(/\s+/)
             .slice(0, 5)
             .join(" ");
@@ -2345,7 +2392,7 @@ export async function POST(req: NextRequest) {
             ),
             withTimeout(
               !isDraftAction
-                ? searchTechnicalVideos(videoQuery, 3, primaryBrand, multiModelHint)
+                ? searchTechnicalVideos(videoQuery, 3, primaryBrand, multiModelHint, userTopicWords)
                 : Promise.resolve([]),
               6000,
               []
@@ -2394,11 +2441,43 @@ export async function POST(req: NextRequest) {
             return true;
           };
 
+          const expandTopicTermsForScore = (terms: string[]): string[] => {
+            const expanded = new Set<string>();
+            for (const t of terms) {
+              const ft = foldAccents(t.toLowerCase());
+              expanded.add(ft);
+              if (/autoswitch|auto-switch/.test(ft)) {
+                ["autoswitch", "auto-switch", "auto switch", "carrusel", "secuencia", "vista", "view"].forEach((s) =>
+                  expanded.add(s)
+                );
+              }
+              if (/vistas?/.test(ft)) {
+                ["vista", "vistas", "view", "views", "autoswitch", "auto-switch"].forEach((s) => expanded.add(s));
+              }
+              if (/admin|reset|desbloque/.test(ft)) {
+                ["admin", "reset", "clear", "password", "contraseña", "fabrica", "factory"].forEach((s) => expanded.add(s));
+              }
+            }
+            return [...expanded];
+          };
+          const topicScoreTerms = hasExplicitUserTopic ? expandTopicTermsForScore(userTopicWords) : [];
+          const topicMatchScore = (r: { title: string; url: string; snippet: string }): number => {
+            if (!topicScoreTerms.length) return 0;
+            const hay = foldAccents(`${r.title} ${r.url} ${r.snippet}`.toLowerCase());
+            let pts = 0;
+            for (const term of topicScoreTerms) {
+              if (hay.includes(term)) pts += 1;
+            }
+            return pts;
+          };
+          const isGenericPortalPage = (r: { url: string }): boolean =>
+            /\/(?:tutorials|support\/download|how-to-videos)\/?(?:\?.*)?$/i.test(String(r.url || "").trim());
+
           // 0. Priorizar MÁXIMO la verificación oficial del fabricante en inglés (restricciones reales "not supported", EDOCs, especificaciones oficiales)
           const sortedFactRes = [...officialFactRes].sort((a, b) => {
             const scoreFact = (x: { title: string; url: string; snippet: string }) => {
               const s = `${x.title} ${x.url} ${x.snippet}`;
-              let pts = 0;
+              let pts = topicMatchScore(x) * 35;
               if (/not\s+support|do\s+not\s+support|does\s+not\s+support|unsupported/i.test(s)) pts += 100;
               if (/\b(?:edoc\d+|command|datasheet|specifications?)\b/i.test(s)) pts += 40;
               if (/supported/i.test(s)) pts += 20;
@@ -2409,16 +2488,43 @@ export async function POST(req: NextRequest) {
           let factAdded = 0;
           for (const fr of sortedFactRes) {
             if (factAdded >= 3) break;
+            if (hasExplicitUserTopic && isGenericPortalPage(fr) && sortedFactRes.some((x) => !isGenericPortalPage(x))) continue;
             if (pushCandidate(fr)) factAdded++;
           }
 
-          // 1. Priorizar PDFs de fichas técnicas y manuales de TODOS los modelos involucrados (1 por modelo hasta 2)
+          // 1. Videos y guías/tutoriales con coincidencia real al tema cuando el usuario preguntó algo puntual
+          const officialTopicSorted = hasExplicitUserTopic
+            ? [...officialRes].sort((a, b) => {
+                const diff = topicMatchScore(b) - topicMatchScore(a);
+                if (diff !== 0) return diff;
+                return (isGenericPortalPage(a) ? 1 : 0) - (isGenericPortalPage(b) ? 1 : 0);
+              })
+            : officialRes;
+
+          let videosAdded = 0;
+          if (hasExplicitUserTopic) {
+            let guidesPreAdded = 0;
+            for (const r of officialTopicSorted) {
+              if (guidesPreAdded >= 2) break;
+              if (topicMatchScore(r) > 0 && pushCandidate(r)) guidesPreAdded++;
+            }
+            for (const vr of videoRes) {
+              if (videosAdded >= 2) break;
+              if (pushCandidate(vr, "video")) videosAdded++;
+            }
+          }
+
+          // 2. PDFs de fichas técnicas y manuales (ordenados por relevancia al tema si hay consulta explícita)
           const sortByPdf = (arr: { title: string; url: string; snippet: string }[]) =>
-            [...arr].sort((a, b) => (/\.pdf($|\?)/i.test(b.url) ? 1 : 0) - (/\.pdf($|\?)/i.test(a.url) ? 1 : 0));
+            [...arr].sort((a, b) => {
+              const topicDiff = hasExplicitUserTopic ? topicMatchScore(b) - topicMatchScore(a) : 0;
+              if (topicDiff !== 0) return topicDiff;
+              return (/\.pdf($|\?)/i.test(b.url) ? 1 : 0) - (/\.pdf($|\?)/i.test(a.url) ? 1 : 0);
+            });
 
           const primaryDocsSorted = sortByPdf(datasheetRes);
           const secondaryDocsSorted = sortByPdf(secondaryDocRes);
-          const pdfAndManualAll = sortByPdf([...datasheetRes, ...secondaryDocRes, ...officialRes]);
+          const pdfAndManualAll = sortByPdf([...datasheetRes, ...secondaryDocRes, ...officialTopicSorted]);
 
           let docsAdded = 0;
           if (secondaryDocsSorted.length > 0 && primaryDocsSorted.length > 0) {
@@ -2429,20 +2535,20 @@ export async function POST(req: NextRequest) {
           }
           for (const r of pdfAndManualAll) {
             if (docsAdded >= 2) break;
+            if (hasExplicitUserTopic && isGenericPortalPage(r)) continue;
             const k = classifyWebSource(r.url, r.title, r.snippet);
             if (k === "datasheet" || k === "manual" || /\.pdf($|\?)/i.test(r.url)) {
               if (pushCandidate(r, k)) docsAdded++;
             }
           }
 
-          // 2. Videos tutoriales verificados (máx 2, solo chat privado)
-          let videosAdded = 0;
+          // 3. Videos tutoriales verificados (máx 2, solo chat privado) si no se agregaron antes
           for (const vr of videoRes) {
             if (videosAdded >= 2) break;
             if (pushCandidate(vr, "video")) videosAdded++;
           }
 
-          // 3. Tutoriales y foros técnicos (máx 2 inicialmente)
+          // 4. Tutoriales y foros técnicos (máx 2 inicialmente)
           let guidesAndForumsAdded = 0;
           for (const r of forumRes) {
             if (guidesAndForumsAdded >= 2) break;
@@ -2450,14 +2556,16 @@ export async function POST(req: NextRequest) {
               if (pushCandidate(r, "foro")) guidesAndForumsAdded++;
             }
           }
-          for (const r of officialRes) {
+          for (const r of officialTopicSorted) {
             if (guidesAndForumsAdded >= 2 && merged.length >= 7) break;
+            if (hasExplicitUserTopic && isGenericPortalPage(r) && merged.length >= 2) continue;
             if (pushCandidate(r)) guidesAndForumsAdded++;
           }
 
-          // 4. Completar hasta 8 candidatos totales para verificación en vivo
-          for (const r of [...sortedFactRes, ...pdfAndManualAll, ...forumRes, ...videoRes]) {
+          // 5. Completar hasta 8 candidatos totales para verificación en vivo
+          for (const r of [...sortedFactRes, ...officialTopicSorted, ...pdfAndManualAll, ...forumRes, ...videoRes]) {
             if (merged.length >= 8) break;
+            if (hasExplicitUserTopic && isGenericPortalPage(r) && merged.length >= 2) continue;
             pushCandidate(r);
           }
 
@@ -2752,9 +2860,10 @@ REGLAS DE ATENCIÓN TÉCNICA OBLIGATORIAS:
 0. REGLA SUPREMA DE AISLAMIENTO DE MARCA:
 La marca del caso abierto es: "${primaryBrand || "No especificada"}".
 Está TERMINANTEMENTE PROHIBIDO mezclar marcas o sugerir herramientas/procedimientos de otros fabricantes:
-- Si el equipo es ZKTeco, JAMÁS menciones SADP, HiTools ni Hikvision.
+- Si el equipo es ZKTeco (SpeedFace, ProFace, Horus, BioTime, ZKBioAccess, etc.), JAMÁS menciones SADP, SADP Tools, iVMS-4200, HiTools, Hik-Connect ni supuestas interfaces web admin/12345. En terminales ZKTeco bloqueados con Usuario 1 / administrador sin acceso al menú, el desbloqueo real se hace mediante "Clear Admin Privilege" (Borrar privilegio de administrador) desde el software oficial ZKTeco (BioTime / ZKBioAccess / ZKAccess si ya está en red) o el procedimiento oficial de contraseña temporal / botón reset interno en placa según modelo exacto.
 - Si el equipo es Simplex, JAMÁS menciones DSC, Paradox, Dahua ni Hikvision.
-- Si el equipo es Hikvision, JAMÁS menciones SmartPSS, DMSS ni ZKTeco.
+- Si el equipo es Hikvision, JAMÁS menciones SmartPSS, DMSS, BioTime ni ZKTeco.
+- EN iVMS-4200 (HIKVISION) PARA AUTO-SWITCH (VISTAS EN CARRUSEL): en el cliente de PC iVMS-4200, el Auto-Switch se configura dentro de "Main View" (Vista Principal): primero se crean las Vistas Personalizadas (Custom Views) o grupos de cámaras con su cuadrícula deseada y después se activa Auto-Switch desde el control de la barra inferior de Main View (o clic derecho sobre el grupo/vista → Start Auto-Switch / configuración del intervalo en segundos), NO inventes botones inexistentes de "barra superior → ventana de configuración del carrusel → marcar Enable".
 Toda recomendación técnica debe pertenecer con total exactitud a la marca del equipo del cliente. Si no tienes un procedimiento certero para esta marca, indícalo con honestidad en vez de inventar datos.
 
 0.1 PROHIBICIÓN ESTRICTA DE ASUMIR RADIOENLACES POR LA FRASE "PUNTO A PUNTO":
@@ -2840,6 +2949,28 @@ PAUTAS DE REDACCIÓN DE LA RESPUESTA PARA EL CLIENTE:
 
     // ── 7. Generar respuesta con IA (Multi-provider Fallback Chain + Rescate Compacto) ──
     let responseText = "";
+    let primaryModelUsed = "";
+    const detectCrossBrandContamination = (text: string, brand: string): string | null => {
+      const b = String(brand || "").toLowerCase().trim();
+      const s = String(text || "");
+      if (!b || !s) return null;
+      if (!/(hikvision|hilook|ivms|hikcentral|ezviz)/i.test(b)) {
+        const hikHit = s.match(/\b(?:sadp(?:\s+tools?)?|ivms-?4200|hik-?connect|hik-?partner\s+pro|hikcentral)\b/i);
+        if (hikHit) return hikHit[0];
+      } else {
+        const otherHit = s.match(/\b(?:smartpss|dmss|configtool|biotime|zkbioaccess|zkaccess)\b/i);
+        if (otherHit) return otherHit[0];
+      }
+      return null;
+    };
+    const modelQualityTier = (model: string): number => {
+      const m = String(model || "").toLowerCase();
+      if (/120b|gemini-3\.8|gemini-2\.5|gpt-4|claude/.test(m)) return 3;
+      if (/70b|gemini-3\.5|deepseek-r1|llama-3\.3/.test(m)) return 2;
+      if (m) return 1;
+      return 0;
+    };
+
     const POISONED_ASSISTANT_RE =
       /192\.168\.1\.100|v[ií]a\s+web\s*\(ip\s+del\s+panel\)|ax\s*home[^.]*interfaz\s+web|cable\s+ethernet|\bds-10a\b|\bds-11a\b|\bairengine\b/i;
     const sanitizedHistoryForGen =
@@ -2867,6 +2998,7 @@ PAUTAS DE REDACCIÓN DE LA RESPUESTA PARA EL CLIENTE:
 
       if (aiGen?.text) {
         responseText = cleanAiFormatting(aiGen.text);
+        primaryModelUsed = aiGen.modelo || "";
         console.log(`[tech-assistant] Respuesta generada exitosamente con ${aiGen.provider}/${aiGen.modelo}`);
       } else {
         // Reintento ultraligero con contexto reducido si la cadena completa agotó tiempo
@@ -2880,6 +3012,7 @@ PAUTAS DE REDACCIÓN DE LA RESPUESTA PARA EL CLIENTE:
         });
         if (retryGen?.text) {
           responseText = cleanAiFormatting(retryGen.text);
+          primaryModelUsed = retryGen.modelo || "";
           console.log(`[tech-assistant] Respuesta generada en reintento compacto con ${retryGen.provider}/${retryGen.modelo}`);
         }
       }
@@ -2932,7 +3065,10 @@ CRITERIOS OBLIGATORIOS DE AUDITORÍA (POLÍTICA DE 3 ESTADOS):
    - El panel de alarma inalámbrico Hikvision AX Home (DS-PA201PS-16WB) NO tiene interfaz web local por navegador, NO tiene puerto para cable de red Ethernet RJ45 integrado de fábrica (es Wi-Fi 2.4 GHz; la red cableada requiere un módulo opcional separado DS-PC201N) y NO tiene IP predeterminada 192.168.1.100 ni login web admin/admin. Tampoco permite subir un archivo de firmware manualmente desde un navegador web; se gestiona y actualiza exclusivamente por la nube (OTA) desde la app móvil Hik-Connect o Hik-Partner Pro. Si el borrador dice que AX Home tiene interfaz web, cable Ethernet o IP 192.168.1.100, REESCRÍBELO DE INMEDIATO desmintiéndolo con claridad.
    - Tampoco permitas inventar direcciones IP predeterminadas (192.168.1.100, 192.168.1.64, 192.168.0.1) ni credenciales por defecto (admin/admin) ni puertos físicos para ningún equipo si no constan en EVIDENCIA VERIFICADA.
 4. Modelos sin documentación: si algún modelo figura en "SIN DOCUMENTACIÓN VERIFICADA" y el borrador inventa sus especificaciones o compatibilidad (o inventa centrales inexistentes como DS-10A / DS-11A), reescribe aclarando con honestidad los datos verificados del caso.
-5. Cero enlaces, SDK o herramientas inexistentes: elimina URLs inventadas y nombres falsos como "developer.hikvision.com" o "Face SDK" (los oficiales Hikvision son ISAPI, Device Network SDK e ISUP).
+5. Aislamiento estricto de marca y cero enlaces o herramientas inexistentes:
+   - Marca real del caso: "${primaryBrand || "No especificada"}". JAMÁS aceptes ni inyectes herramientas de otra marca (ej. JAMÁS SADP Tools, iVMS-4200, Hik-Connect ni login web admin/12345 en equipos ZKTeco). Si el borrador mezcla herramientas de otra marca, elimínalas por completo.
+   - Elimina URLs inventadas y nombres falsos como "developer.hikvision.com" o "Face SDK" (los oficiales Hikvision son ISAPI, Device Network SDK e ISUP).
+   - En Hikvision iVMS-4200, Auto-Switch (carrusel de vistas) se activa dentro de Vista Principal (Main View) tras crear Vistas Personalizadas desde el control Auto-Switch en la barra inferior de Vista Principal (o clic derecho → Auto-Switch), NO inventes ventanas ficticias de "barra superior → Enable".
 6. Formato y destinatario: CERO asteriscos (*), CERO encabezados con #, viñetas con ("• ") y pasos numerados. ${
           isDraftAction
             ? "Es un BORRADOR PARA EL CLIENTE por WhatsApp: mantén tono amable y directo hacia el cliente, sin mencionar fuentes internas [W#]/[M#]/[C#] ni notas internas de taller."
@@ -2963,19 +3099,35 @@ REGLA DE RESPUESTA:
           timeoutMs: 10_000,
         });
 
+        const draftCrossBrand = detectCrossBrandContamination(responseText, primaryBrand);
         if (auditRes?.text) {
           const rawAudit = auditRes.text.trim();
+          const auditModelUsed = auditRes.modelo || "";
           if (/^VERIFIED_OK\b/i.test(rawAudit)) {
             console.log("[tech-assistant] ✅ Fact-check audit: VERIFIED_OK");
           } else {
             const cleanedAudit = cleanAiFormatting(
               rawAudit.replace(/^VERIFIED_OK\b[\s:.-]*/i, "").trim()
             );
-            if (cleanedAudit.length >= 50) {
+            const auditCrossBrand = detectCrossBrandContamination(cleanedAudit, primaryBrand);
+            const weakerAuditModel = modelQualityTier(auditModelUsed) < modelQualityTier(primaryModelUsed);
+
+            if (auditCrossBrand) {
+              console.warn(`[tech-assistant] 🛡️ Audit rewrite bloqueado por mezcla de marca (${auditCrossBrand} en ${primaryBrand})`);
+            } else if (weakerAuditModel && !draftCrossBrand) {
+              console.warn(`[tech-assistant] ⚠️ Audit rewrite ignorado (modelo auditor más débil: ${auditModelUsed} < ${primaryModelUsed})`);
+            } else if (cleanedAudit.length >= 50) {
               responseText = cleanedAudit;
-              console.log("[tech-assistant] 🛡️ Fact-check audit corrigió respuesta antes de entregarla");
+              console.log(`[tech-assistant] 🛡️ Fact-check audit (${auditModelUsed}) corrigió respuesta antes de entregarla`);
             }
           }
+        }
+        if (detectCrossBrandContamination(responseText, primaryBrand)) {
+          const badTool = detectCrossBrandContamination(responseText, primaryBrand);
+          responseText = responseText.replace(
+            new RegExp(`[^.\\n]*\\b${badTool?.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}\\b[^.\\n]*[.\\n]?`, "gi"),
+            ""
+          ).replace(/\n{3,}/g, "\n\n").trim();
         }
       } catch (auditErr: any) {
         console.warn("[tech-assistant] Audit check saltado por excepción:", auditErr?.message);
@@ -3382,7 +3534,8 @@ function isStrictlyRelevant(
     "facebook.com", "instagram.com", "tiktok.com",
     "twitter.com", "x.com", "lowyat.net", "answers.microsoft.com",
     "support.google.com", "wikipedia.org", "xvideos", "pornhub", "twitch.tv",
-    "spotify.com", "netflix.com", "github.io", "thestempedia.com", "unimart.com"
+    "spotify.com", "netflix.com", "github.io", "thestempedia.com", "unimart.com",
+    "scribd.com", "pdfcoffee.com", "dokumen.pub", "studocu.com", "coursehero.com", "slideshare.net"
   ];
   for (const jd of JUNK_DOMAINS) {
     if (urlLow.includes(jd)) return false;
@@ -3573,15 +3726,43 @@ async function searchTechnicalVideos(
   query: string,
   limit = 3,
   brandHint = "",
-  modelHint = ""
+  modelHint = "",
+  topicTerms: string[] = []
 ): Promise<{ title: string; url: string; snippet: string; image?: string | null; duration?: string | null; channel?: string | null }[]> {
   const cleanQ = String(query || "").trim();
   if (cleanQ.length < 3) return [];
-  const cacheKey = `vid|${cleanQ.toLowerCase()}|${brandHint}|${modelHint}|${limit}`;
+  const normTerms = topicTerms.map((t) => String(t || "").toLowerCase().trim()).filter((t) => t.length >= 3);
+  const cacheKey = `vid|${cleanQ.toLowerCase()}|${brandHint}|${modelHint}|${normTerms.join(",")}|${limit}`;
   const cached = videoSearchCache.get(cacheKey);
   if (cached && Date.now() - cached.at < WEB_SEARCH_CACHE_TTL_MS) {
     return cached.results;
   }
+
+  const expandedTopicTokens = new Set<string>();
+  const foldTopic = (s: string) => String(s || "").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
+  for (const t of normTerms) {
+    const ft = foldTopic(t);
+    expandedTopicTokens.add(ft);
+    if (/autoswitch|auto-switch/.test(ft)) {
+      ["autoswitch", "auto-switch", "auto switch", "carrusel", "secuencia", "vista", "views", "view"].forEach((s) =>
+        expandedTopicTokens.add(s)
+      );
+    }
+    if (/vistas?/.test(ft)) {
+      ["vista", "vistas", "view", "views", "autoswitch", "auto-switch"].forEach((s) => expandedTopicTokens.add(s));
+    }
+    if (/admin|reset|desbloque/.test(ft)) {
+      ["admin", "reset", "clear", "password", "contrasena", "desbloquear", "fabrica", "factory"].forEach((s) =>
+        expandedTopicTokens.add(s)
+      );
+    }
+  }
+  const expandedTopicList = [...expandedTopicTokens];
+  const matchesVideoTopic = (rawTitle: string, rawSnippet: string): boolean => {
+    if (expandedTopicList.length === 0) return true;
+    const hay = foldTopic(`${rawTitle} ${rawSnippet}`);
+    return expandedTopicList.some((tok) => hay.includes(tok));
+  };
 
   const results: { title: string; url: string; snippet: string; image?: string | null; duration?: string | null; channel?: string | null }[] = [];
   const seenUrls = new Set<string>();
@@ -3623,6 +3804,7 @@ async function searchTechnicalVideos(
               const rawSnippet = String(item?.snippet || "").replace(/<[^>]+>/g, "").trim();
               if (!rawUrl || !rawTitle) continue;
               if (!isStrictlyRelevant(rawTitle, rawUrl, rawSnippet, brandHint, modelHint, true)) continue;
+              if (!matchesVideoTopic(rawTitle, rawSnippet)) continue;
               const key = rawUrl.replace(/#.*$/, "").toLowerCase();
               if (seenUrls.has(key)) continue;
               seenUrls.add(key);
@@ -3662,6 +3844,7 @@ async function searchTechnicalVideos(
     );
     for (const r of webFallback) {
       if (results.length >= limit) break;
+      if (!matchesVideoTopic(r.title, r.snippet)) continue;
       const key = r.url.replace(/#.*$/, "").toLowerCase();
       if (seenUrls.has(key)) continue;
       seenUrls.add(key);
