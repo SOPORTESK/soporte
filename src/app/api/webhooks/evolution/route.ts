@@ -438,19 +438,22 @@ async function sendWhatsAppMessages(phone: string, reply: any | any[], evoCfg: a
 async function findCasesContainingMessageId(
   supabase: any,
   messageId: string,
-  cols: ("histtecnico" | "histcliente")[]
+  cols: ("histtecnico" | "histcliente")[],
+  includeClosed = false
 ): Promise<any[]> {
   const selectCols = ["id", ...cols].join(", ");
   const csFilter = JSON.stringify([{ messageId }]);
   try {
-    const queries = cols.map((col) =>
-      supabase
+    const queries = cols.map((col) => {
+      let q = supabase
         .from("sek_cases")
         .select(selectCols)
-        .contains(col, csFilter)
-        .not("estado", "in", '("cerrado","resuelto")')
-        .limit(3)
-    );
+        .contains(col, csFilter);
+      if (!includeClosed) {
+        q = q.not("estado", "in", '("cerrado","resuelto")');
+      }
+      return q.order("updated_at", { ascending: false }).limit(includeClosed ? 5 : 3);
+    });
     const results = await Promise.all(queries);
     const hasError = results.some((r: any) => Boolean(r?.error));
     if (!hasError) {
@@ -468,12 +471,15 @@ async function findCasesContainingMessageId(
     }
   } catch {}
 
-  const { data: fallbackCases } = await supabase
+  let fallbackQuery = supabase
     .from("sek_cases")
-    .select(selectCols)
-    .not("estado", "in", '("cerrado","resuelto")')
+    .select(selectCols);
+  if (!includeClosed) {
+    fallbackQuery = fallbackQuery.not("estado", "in", '("cerrado","resuelto")');
+  }
+  const { data: fallbackCases } = await fallbackQuery
     .order("updated_at", { ascending: false })
-    .limit(15);
+    .limit(includeClosed ? 25 : 15);
   return fallbackCases || [];
 }
 
@@ -558,6 +564,12 @@ async function processIncomingReaction(supabase: any, targetMessageId: string, e
   return false;
 }
 
+function isReadStatus(raw: unknown): boolean {
+  if (raw === 4 || raw === 5 || raw === "4" || raw === "5") return true;
+  const s = String(raw || "").trim().toUpperCase();
+  return s === "READ" || s === "PLAYED" || s === "READ_BY_ME";
+}
+
 // Procesar confirmación de lectura de mensajes (con caché en memoria para evitar consultas repetidas del mismo messageId)
 const processedReadReceipts = new Set<string>();
 async function processReadReceipt(supabase: any, messageId: string): Promise<boolean> {
@@ -569,24 +581,37 @@ async function processReadReceipt(supabase: any, messageId: string): Promise<boo
   }
   console.log("[evo-webhook] Procesando confirmación de lectura para mensaje:", messageId);
 
-  const openCases = await findCasesContainingMessageId(supabase, messageId, ["histtecnico"]);
-  if (!openCases || openCases.length === 0) return false;
+  const candidateCases = await findCasesContainingMessageId(supabase, messageId, ["histtecnico"], true);
+  if (!candidateCases || candidateCases.length === 0) return false;
 
   const now = new Date().toISOString();
 
-  for (const c of openCases) {
-    // Buscar en histtecnico (mensajes enviados por el agente)
+  for (const c of candidateCases) {
     const histTecnico = Array.isArray(c.histtecnico) ? c.histtecnico : [];
     const idxTecnico = histTecnico.findIndex((m: any) => m.messageId === messageId);
     if (idxTecnico >= 0) {
-      // Si ya tiene read_at, no actualizar
-      if (histTecnico[idxTecnico].read_at) {
+      const targetMsg = histTecnico[idxTecnico];
+      const targetTimeMs = targetMsg?.time ? new Date(String(targetMsg.time)).getTime() : NaN;
+      const targetTimeIso = targetMsg?.time ? String(targetMsg.time) : now;
+
+      let touched = false;
+      const updatedHistory = histTecnico.map((m: any, idx: number) => {
+        if (!m || m.read_at || m.queued) return m;
+        const mTimeMs = m.time ? new Date(String(m.time)).getTime() : NaN;
+        const isPriorOrSelf =
+          idx <= idxTecnico ||
+          (!isNaN(targetTimeMs) && !isNaN(mTimeMs) && mTimeMs <= targetTimeMs + 15000);
+        if (idx === idxTecnico || isPriorOrSelf) {
+          touched = true;
+          return { ...m, read_at: now };
+        }
+        return m;
+      });
+
+      if (!touched) {
         console.log("[evo-webhook] Mensaje ya estaba leído:", messageId);
         return true;
       }
-
-      const updatedHistory = [...histTecnico];
-      updatedHistory[idxTecnico] = { ...updatedHistory[idxTecnico], read_at: now };
 
       const { error } = await supabase
         .from("sek_cases")
@@ -601,13 +626,68 @@ async function processReadReceipt(supabase: any, messageId: string): Promise<boo
         eventType: "UPDATE",
         action: "meta",
         caseId: String(c.id),
-        new: { id: c.id, updated_at: now, readMessageId: messageId, readAt: now },
+        new: {
+          id: c.id,
+          updated_at: now,
+          readMessageId: messageId,
+          readUpToTime: targetTimeIso,
+          readAt: now,
+        },
       });
       console.log(`[evo-webhook] Confirmación de lectura actualizada para mensaje ${messageId} en caso ${c.id}`);
       return true;
     }
   }
   return false;
+}
+
+async function markPriorAgentMessagesReadOnReply(
+  supabase: any,
+  caseId: string,
+  cachedHistTecnico: any,
+  replyTimeIso: string
+): Promise<void> {
+  try {
+    const initialList = Array.isArray(cachedHistTecnico) ? cachedHistTecnico : [];
+    if (!initialList.some((m: any) => m && !m.read_at && !m.queued)) return;
+
+    const { data: row } = await supabase
+      .from("sek_cases")
+      .select("histtecnico")
+      .eq("id", caseId)
+      .maybeSingle();
+    const histTecnico = Array.isArray(row?.histtecnico) ? row.histtecnico : [];
+    if (histTecnico.length === 0) return;
+
+    const replyMs = new Date(replyTimeIso).getTime();
+    const now = new Date().toISOString();
+    let touched = false;
+    const updatedHistory = histTecnico.map((m: any) => {
+      if (!m || m.read_at || m.queued) return m;
+      const mMs = m.time ? new Date(String(m.time)).getTime() : NaN;
+      if (isNaN(replyMs) || isNaN(mMs) || mMs <= replyMs + 15000) {
+        touched = true;
+        return { ...m, read_at: now };
+      }
+      return m;
+    });
+    if (!touched) return;
+
+    const { error } = await supabase
+      .from("sek_cases")
+      .update({ histtecnico: updatedHistory })
+      .eq("id", caseId);
+    if (!error) {
+      await broadcastCaseEvent({
+        eventType: "UPDATE",
+        action: "meta",
+        caseId,
+        new: { id: caseId, updated_at: now, readUpToTime: replyTimeIso, readAt: now },
+      });
+    }
+  } catch (e: any) {
+    console.warn("[evo-webhook] markPriorAgentMessagesReadOnReply:", e?.message || e);
+  }
 }
 
 // Procesar revocación / eliminación de mensajes por parte del remitente (WhatsApp "Se eliminó este mensaje")
@@ -1469,7 +1549,7 @@ export async function POST(req: NextRequest) {
       return Boolean(
         targetMessageId &&
           ((Array.isArray(reactions) && reactions.length > 0) ||
-            (status === "READ" && isFromMe))
+            (isReadStatus(status) && isFromMe))
       );
     });
     if (actionable.length === 0) {
@@ -1489,7 +1569,7 @@ export async function POST(req: NextRequest) {
           await processIncomingReaction(supabase, targetMessageId, emoji, author);
         }
       }
-      if (targetMessageId && status === "READ" && (item.key?.fromMe || item.fromMe)) {
+      if (targetMessageId && isReadStatus(status) && (item.key?.fromMe || item.fromMe)) {
         await processReadReceipt(supabase, targetMessageId);
       }
     }
@@ -2393,6 +2473,12 @@ export async function POST(req: NextRequest) {
         }
         
         console.log("[evo-webhook] Paso 9 OK - mensaje guardado en histcliente");
+
+        // Si el cliente respondió después de mensajes enviados por el agente, marcarlos como leídos
+        // (respaldo indispensable cuando el cliente tiene desactivadas las confirmaciones de lectura en WhatsApp)
+        if (existing?.id) {
+          await markPriorAgentMessagesReadOnReply(supabase, String(existing.id), existing.histtecnico, msgTime);
+        }
 
         // Pre-analizar imagen o transcribir nota de voz en segundo plano inmediatamente al recibirla
         if (mediaUrl && existing?.id) {

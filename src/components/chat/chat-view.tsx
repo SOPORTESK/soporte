@@ -1517,18 +1517,26 @@ export function ChatView({
         const newData = (payload.new || {}) as any;
         const prevCase = sekCaseRef.current;
 
-        if (newData.readMessageId && newData.readAt) {
+        if ((newData.readMessageId || newData.readUpToTime) && newData.readAt) {
+          const upToMs = newData.readUpToTime ? new Date(String(newData.readUpToTime)).getTime() : NaN;
           setSekCase(prev => {
             const ht = Array.isArray(prev.histtecnico) ? prev.histtecnico : [];
             let touched = false;
             const nextHt = ht.map((m: any) => {
-              if (m && m.messageId === newData.readMessageId && !m.read_at) {
+              if (!m || m.read_at || m.queued) return m;
+              const matchById = Boolean(newData.readMessageId && m.messageId === newData.readMessageId);
+              const mTimeMs = m.time ? new Date(String(m.time)).getTime() : NaN;
+              const matchByTime = !isNaN(upToMs) && !isNaN(mTimeMs) && mTimeMs <= upToMs + 15000;
+              if (matchById || matchByTime) {
                 touched = true;
                 return { ...m, read_at: newData.readAt };
               }
               return m;
             });
-            return touched ? { ...prev, histtecnico: nextHt } : prev;
+            if (!touched) return prev;
+            const next = { ...prev, histtecnico: nextHt };
+            caseHistoryCache.set(cacheKey, { sekCase: next, timestamp: Date.now() });
+            return next;
           });
           return;
         }
@@ -2776,13 +2784,18 @@ export function ChatView({
     const phone = (sekCase as any).customer_phone || (sekCase.cliente as any)?.telefono || "";
 
     try {
-      // 1. Enviar el mensaje por WhatsApp
+      // 1. Enviar el mensaje por WhatsApp y conservar su messageId para tracking de lectura
+      let sentMsgId: string | null = null;
+      let sentQueued = false;
       if (isWhatsApp && phone) {
-        await fetch("/api/evolution/send", {
+        const sendRes = await fetch("/api/evolution/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ case_id: targetId, phone, text: msg }),
         });
+        const sendJson = await sendRes.json().catch(() => ({}));
+        sentMsgId = sendJson?.messageId || sendJson?.id || null;
+        sentQueued = Boolean(sendJson?.queued);
       }
 
       // 2. Registrar el mensaje en histtecnico
@@ -2793,6 +2806,8 @@ export function ChatView({
         time: nowIso,
         content: msg,
         fromMe: true,
+        ...(sentMsgId ? { messageId: sentMsgId } : {}),
+        ...(sentQueued ? { queued: true } : {}),
       };
 
       await supabase.rpc("sek_append_hist", {
@@ -5801,20 +5816,26 @@ const Bubble = React.memo(function Bubble({ m, showHeader = true, clienteName, o
           <span suppressHydrationWarning title={formatFullTime(m.time)}>{formatTime(m.time)}</span>
           {m.edited && <span className="italic opacity-60">· editado</span>}
           {isTecnico && m.status === "pending" && (
-            <span title="En cola de entrega (se enviará automáticamente)" className="inline-flex text-amber-300">
-              <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none"><path d="M13.5 4L6.5 11 3 7.5" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            <span title="En cola de entrega (se enviará automáticamente)" className="inline-flex items-center text-white/60">
+              <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none"><path d="M13.5 4L6.5 11 3 7.5" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </span>
           )}
           {isTecnico && m.status === "sent" && !m.read_at && (
-            <span title="Entregado" className="inline-flex text-white/90">
-              <svg className="h-4 w-4 -mr-2" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"/></svg>
-              <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="2.1" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            <span title="Entregado (sin leer aún)" className="inline-flex items-center text-white/65">
+              <svg className="h-3.5 w-3.5 -mr-1.5" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </span>
           )}
           {isTecnico && m.read_at && (
-            <span title="Leído por el cliente" className="inline-flex text-[#34f59a] drop-shadow-[0_0_4px_rgba(52,245,154,0.55)]">
-              <svg className="h-4 w-4 -mr-2" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
-              <svg className="h-4 w-4" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round"/></svg>
+            <span
+              title="Leído por el cliente"
+              className="inline-flex items-center gap-0.5 rounded-full bg-amber-300 text-slate-950 px-1.5 py-[1px] text-[9px] font-bold leading-none shadow-xs"
+            >
+              <span className="inline-flex items-center">
+                <svg className="h-3 w-3 -mr-1.5" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              </span>
+              <span>Leído</span>
             </span>
           )}
           {m.status === "error" && onRetrySend && (
