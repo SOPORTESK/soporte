@@ -2086,7 +2086,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                             title="Índice de productividad efectiva"
                           >
                             <span
-                              className={`w-1.5 h-1.5 rounded-full animate-pulse ${
+                              className={`w-1.5 h-1.5 rounded-full ${
                                 efficiencyScore >= 85
                                   ? "bg-emerald-400"
                                   : efficiencyScore >= 65
@@ -2192,7 +2192,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                           </div>
                           <div className="min-w-0">
                             <div className="flex items-center gap-1.5">
-                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 animate-ping" />
+                              <span className="w-1.5 h-1.5 rounded-full bg-emerald-400" />
                               <span className="text-[10px] font-bold text-violet-600 dark:text-violet-300 uppercase tracking-wider leading-none">
                                 En curso
                               </span>

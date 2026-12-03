@@ -114,7 +114,17 @@ function fetchWhatsAppProfilePic(rawPhone: string, forceRefresh = false): Promis
   return p;
 }
 
-export function Avatar({
+function resolveInitialAvatarSrc(src?: string | null, phone?: string | null): string | null {
+  if (isSafeAvatarSrc(src)) return src;
+  if (!phone || typeof window === "undefined") return null;
+  ensureSessionPicCache();
+  const cleanPhone = phone.replace(/\D/g, "");
+  if (cleanPhone.length < 8) return null;
+  const key = cleanPhone.length === 8 ? `506${cleanPhone}` : cleanPhone;
+  return clientProfilePicCache.get(key) ?? null;
+}
+
+export const Avatar = React.memo(function Avatar({
   src,
   name,
   phone,
@@ -134,34 +144,53 @@ export function Avatar({
   zoomOnClick?: boolean;
 }) {
   const safeInitialSrc = isSafeAvatarSrc(src) ? src : null;
-  const [resolvedSrc, setResolvedSrc] = React.useState<string | null>(safeInitialSrc);
+  const [resolvedSrc, setResolvedSrc] = React.useState<string | null>(() => resolveInitialAvatarSrc(src, phone));
   const [imgFailed, setImgFailed] = React.useState(false);
   const [retriedLive, setRetriedLive] = React.useState(false);
   const [zoomed, setZoomed] = React.useState(false);
 
   React.useEffect(() => {
-    setImgFailed(false);
-    setRetriedLive(false);
     if (safeInitialSrc) {
-      setResolvedSrc(safeInitialSrc);
+      setResolvedSrc(prev => {
+        if (prev !== safeInitialSrc) {
+          setImgFailed(false);
+          setRetriedLive(false);
+        }
+        return prev === safeInitialSrc ? prev : safeInitialSrc;
+      });
       return;
     }
     if (!phone) {
-      setResolvedSrc(null);
+      setResolvedSrc(prev => (prev === null ? prev : null));
       return;
     }
     ensureSessionPicCache();
     const cleanPhone = phone.replace(/\D/g, "");
     const key = cleanPhone.length === 8 ? `506${cleanPhone}` : cleanPhone;
     if (clientProfilePicCache.has(key)) {
-      setResolvedSrc(clientProfilePicCache.get(key) ?? null);
+      const cachedUrl = clientProfilePicCache.get(key) ?? null;
+      setResolvedSrc(prev => {
+        if (prev !== cachedUrl) {
+          setImgFailed(false);
+          setRetriedLive(false);
+        }
+        return prev === cachedUrl ? prev : cachedUrl;
+      });
       return;
     }
     let active = true;
     const timer = setTimeout(() => {
       if (!active) return;
       fetchWhatsAppProfilePic(phone).then((url) => {
-        if (active) setResolvedSrc(url);
+        if (active) {
+          setResolvedSrc(prev => {
+            if (prev !== url) {
+              setImgFailed(false);
+              setRetriedLive(false);
+            }
+            return prev === url ? prev : url;
+          });
+        }
       });
     }, 80);
     return () => {
@@ -296,7 +325,7 @@ export function Avatar({
         )}
     </>
   );
-}
+});
 
 export function Badge({ children, variant = "default", className }: { children: React.ReactNode; variant?: "default" | "success" | "warning" | "danger" | "muted"; className?: string }) {
   const variants: Record<string, string> = {

@@ -75,6 +75,16 @@ function chatGroupKey(c: SekCase): string {
   return tel ? `tel:${tel}` : `case:${c.id ?? Math.random().toString(36).slice(2)}`;
 }
 
+function getStableChatViewKey(c: SekCase): string {
+  const rawId = String(c.id || "");
+  if (rawId.startsWith("tel:")) return rawId;
+  const ci = clienteInfo(c.cliente);
+  const tel = (ci.telefono || c.customer_phone || "").trim().replace(/[^0-9]/g, "");
+  if (tel) return `tel:${tel}`;
+  const targetId = c._group?.targetCaseId ?? c.id;
+  return String(targetId || "").replace(/^case:/, "");
+}
+
 function mergeGroups(rawCases: SekCase[]): SekCase[] {
   const groups = new Map<string, SekCase[]>();
   for (const c of rawCases) {
@@ -1603,7 +1613,7 @@ export function InboxClient({
       <div className={`min-h-0 min-w-0 ${selected ? "flex" : "hidden md:flex"} flex-1 flex-col bg-background`}>
         {selected ? (
           <ChatView
-            key={selected.id}
+            key={getStableChatViewKey(selected)}
             sekCase={selected}
             onBack={() => setSelectedId(null)}
             containerType={containerType}

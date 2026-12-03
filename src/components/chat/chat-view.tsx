@@ -447,6 +447,8 @@ export function ChatView({
     const remaining = pendingOptimistic.filter((opt) => !isMatched(opt));
     return remaining.length > 0 ? [...unified, ...remaining] : unified;
   }, [sekCase, pendingOptimistic]);
+  const messagesRef = React.useRef<UnifiedMessage[]>(messages);
+  messagesRef.current = messages;
   const [draft, setDraft] = React.useState("");
   const [sending, setSending] = React.useState(false);
   const sendingRef = React.useRef(false);
@@ -542,7 +544,7 @@ export function ChatView({
     };
   }, [sekCase.id, sekCase.cliente, sekCase.title]);
 
-  const handleMessageUpdate = (
+  const handleMessageUpdate = React.useCallback((
     historyType: "histcliente" | "histtecnico",
     originalIndex: number,
     fieldsToUpdate: any
@@ -564,7 +566,7 @@ export function ChatView({
       caseHistoryCache.set(cacheKey, { sekCase: next, timestamp: Date.now() });
       return next;
     });
-  };
+  }, [cacheKey]);
 
   const [pinnedIndex, setPinnedIndex] = React.useState(0);
   const [pinnedCollapsed, setPinnedCollapsed] = React.useState(false);
@@ -579,7 +581,7 @@ export function ChatView({
     }
   }, [pinnedMessages.length, pinnedIndex]);
 
-  const scrollToMessage = (m?: UnifiedMessage) => {
+  const scrollToMessage = React.useCallback((m?: UnifiedMessage) => {
     if (!m) return;
     const el = document.getElementById(`msg-${m.id}`);
     if (el) {
@@ -589,21 +591,22 @@ export function ChatView({
         el.classList.remove("ring-4", "ring-amber-400", "scale-[1.02]");
       }, 1800);
     }
-  };
+  }, []);
 
-  const scrollToQuoted = (sourceMsg: UnifiedMessage) => {
+  const scrollToQuoted = React.useCallback((sourceMsg: UnifiedMessage) => {
     const rep = sourceMsg.replyTo;
     if (!rep) return;
+    const curMessages = messagesRef.current;
     let target: UnifiedMessage | undefined;
     if (rep.messageId) {
-      target = messages.find((x) => x.messageId && x.messageId === rep.messageId);
+      target = curMessages.find((x) => x.messageId && x.messageId === rep.messageId);
     }
     if (!target && rep.content) {
       const needle = rep.content.trim().toLowerCase();
-      const idx = messages.findIndex((x) => x.id === sourceMsg.id);
-      const limit = idx > 0 ? idx : messages.length;
+      const idx = curMessages.findIndex((x) => x.id === sourceMsg.id);
+      const limit = idx > 0 ? idx : curMessages.length;
       for (let i = limit - 1; i >= 0; i--) {
-        const cand = messages[i];
+        const cand = curMessages[i];
         const cText = (cand.content || "").trim().toLowerCase();
         const fName = (cand.fileName || "").trim().toLowerCase();
         if ((cText && (cText === needle || cText.includes(needle) || needle.includes(cText))) || (fName && (fName === needle || fName.includes(needle)))) {
@@ -618,7 +621,7 @@ export function ChatView({
       setHistoryQuote({ messageId: rep.messageId, content: rep.content });
       setShowHistory(true);
     }
-  };
+  }, [scrollToMessage]);
 
   const handleUnpinFromBanner = async (m: UnifiedMessage) => {
     if (!targetId || !m.historyType || m.originalIndex === undefined) return;
@@ -1709,10 +1712,22 @@ export function ChatView({
     };
   }, [targetId, supabase, isGrouped]);
 
-  React.useEffect(() => {
+  const prevScrollCacheKeyRef = React.useRef<string>("");
+  const prevMsgCountRef = React.useRef<number>(0);
+  React.useLayoutEffect(() => {
     const el = scrollerRef.current;
-    if (el) el.scrollTop = el.scrollHeight;
-  }, [messages.length]);
+    if (!el) return;
+    const caseChanged = prevScrollCacheKeyRef.current !== cacheKey;
+    const isInitialFill = prevMsgCountRef.current === 0 && messages.length > 0;
+    const distanceFromBottom = el.scrollHeight - el.scrollTop - el.clientHeight;
+    const lastMsg = messages[messages.length - 1];
+    const isOwnNewMessage = Boolean(lastMsg && (lastMsg.source === "tecnico" || lastMsg.status === "pending"));
+    if (caseChanged || isInitialFill || distanceFromBottom < 260 || isOwnNewMessage) {
+      el.scrollTop = el.scrollHeight;
+    }
+    prevScrollCacheKeyRef.current = cacheKey;
+    prevMsgCountRef.current = messages.length;
+  }, [messages.length, cacheKey]);
 
   /* Detectar cierre del MISMO caso → mostrar modal de calificación (ignorar cambios de targetId por reasignación) */
   const prevEstadoRef = React.useRef<string>("");
@@ -2099,9 +2114,12 @@ export function ChatView({
     }
   }
 
+  const tryLocalRelaySendRef = React.useRef(tryLocalRelaySend);
+  tryLocalRelaySendRef.current = tryLocalRelaySend;
+
   // Reintentar envío a WhatsApp de un mensaje que falló
-  async function retrySend(msg: UnifiedMessage) {
-    if (!sekCase) return;
+  const retrySend = React.useCallback(async (msg: UnifiedMessage) => {
+    if (!sekCaseRef.current) return;
     setPendingOptimistic(prev => prev.map(m => m.id === msg.id ? { ...m, status: "pending" } : m));
     try {
       const retryEntry = {
@@ -2131,7 +2149,7 @@ export function ChatView({
         let wasQueued = Boolean(data?.queued);
         let resolvedMsgId = data?.messageId || data?.id || null;
         if (wasQueued) {
-          const localDelivered = await tryLocalRelaySend({
+          const localDelivered = await tryLocalRelaySendRef.current({
             id: resolvedMsgId,
             case_id: targetId,
             to: data?.to,
@@ -2170,7 +2188,24 @@ export function ChatView({
       setPendingOptimistic(prev => prev.map(m => m.id === msg.id ? { ...m, status: "error" } : m));
       toast.error("Error de red al reintentar");
     }
-  }
+  }, [agentName, agentEmail, targetId, cacheKey]);
+
+  const handleHikvisionInspect = React.useCallback((url: string, name?: string) => {
+    setHikvisionInspector({
+      isOpen: true,
+      fileUrl: url,
+      fileName: name,
+    });
+  }, []);
+
+  const handleReplyMessage = React.useCallback((msg: UnifiedMessage) => {
+    setReplyTo(msg);
+    setMode("reply");
+    setTimeout(() => {
+      const ta = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje"]');
+      if (ta) ta.focus();
+    }, 50);
+  }, []);
 
   async function startRecording() {
     try {
@@ -3095,9 +3130,12 @@ export function ChatView({
     return list;
   }, [messages, ci.nombre]);
 
+  const chatMediaListRef = React.useRef(chatMediaList);
+  chatMediaListRef.current = chatMediaList;
+
   const handleOpenMedia = React.useCallback(
     (url: string, type?: string, name?: string) => {
-      const idx = chatMediaList.findIndex((item) => item.url === url);
+      const idx = chatMediaListRef.current.findIndex((item) => item.url === url);
       setPreviewMedia({
         url,
         type,
@@ -3105,7 +3143,7 @@ export function ChatView({
         initialIndex: idx >= 0 ? idx : 0,
       });
     },
-    [chatMediaList]
+    []
   );
 
   async function toggleAutoClosePaused() {
@@ -3517,7 +3555,7 @@ export function ChatView({
                 setPinnedCollapsed(false);
                 scrollToMessage(pinnedMessages[pinnedIndex]);
               }}
-              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-900 dark:text-amber-300 text-xs font-bold transition-all shadow-xs animate-pulse"
+              className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-500/30 text-amber-900 dark:text-amber-300 text-xs font-bold transition-colors shadow-xs"
               title="Ver mensajes fijados"
             >
               <Pin className="h-3.5 w-3.5 fill-amber-500 text-amber-500 shrink-0" />
@@ -4015,7 +4053,7 @@ export function ChatView({
             onClick={() => scrollToMessage(pinnedMessages[pinnedIndex])}
             className="flex items-center gap-2.5 flex-1 min-w-0 cursor-pointer group"
           >
-            <div className="h-7 w-7 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform animate-pulse">
+            <div className="h-7 w-7 rounded-lg bg-amber-500 text-white flex items-center justify-center shrink-0 shadow-xs group-hover:scale-105 transition-transform">
               <Pin className="h-3.5 w-3.5 fill-white" />
             </div>
             <div className="flex-1 min-w-0">
@@ -4159,10 +4197,8 @@ export function ChatView({
         )}
         {messages.map((m, i) => {
           const prev = messages[i - 1];
-          const next = messages[i + 1];
           const showDate = !prev || new Date(prev.time).toDateString() !== new Date(m.time).toDateString();
-          const isSameAuthorAsPrev = prev && prev.source === m.source;
-          const isSameAuthorAsNext = next && next.source === m.source;
+          const isSameAuthorAsPrev = Boolean(prev && prev.source === m.source);
           return (
             <React.Fragment key={m.id}>
               {showDate && (
@@ -4172,26 +4208,19 @@ export function ChatView({
                   <div className="flex-1 h-px bg-border" />
                 </div>
               )}
-              <div id={`msg-${m.id}`} className={cn("transition-opacity", isSameAuthorAsPrev ? "-mt-0.5" : "mt-2")}>
+              <div id={`msg-${m.id}`} className={isSameAuthorAsPrev ? "-mt-0.5" : "mt-2"}>
                 <Bubble
                   m={m}
-                  prev={prev}
-                  next={next}
+                  showHeader={!isSameAuthorAsPrev}
                   clienteName={ci.nombre}
                   onImageClick={handleOpenMedia}
-                  onHikvisionInspect={(url, name) => {
-                    setHikvisionInspector({
-                      isOpen: true,
-                      fileUrl: url,
-                      fileName: name,
-                    });
-                  }}
+                  onHikvisionInspect={handleHikvisionInspect}
                   agentEmail={agentEmail}
                   onMessageUpdate={handleMessageUpdate}
                   fallbackCaseId={targetId}
                   onRetrySend={retrySend}
                   onJumpToQuoted={scrollToQuoted}
-                  onReply={(msg) => { setReplyTo(msg); setMode("reply"); setTimeout(() => { const ta = document.querySelector<HTMLTextAreaElement>('textarea[aria-label="Mensaje"]'); if (ta) ta.focus(); }, 50); }}
+                  onReply={handleReplyMessage}
                 />
               </div>
             </React.Fragment>
@@ -4199,7 +4228,7 @@ export function ChatView({
         })}
         {/* Indicador cliente escribiendo */}
         {clienteTyping && (
-          <div className="flex justify-start animate-fade-in">
+          <div className="flex justify-start">
             <div className="bg-card border border-border rounded-2xl rounded-bl-sm px-4 py-2 shadow-sm">
               <div className="flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-muted-foreground animate-bounce" style={{animationDelay:"0ms"}} />
@@ -5269,10 +5298,9 @@ function MediaPreview({ url, type, name, onImageClick, onHikvisionInspect }: {
   );
 }
 
-function Bubble({ m, prev, next, clienteName, onImageClick, onHikvisionInspect, agentEmail, onMessageUpdate, onReply, onJumpToQuoted, fallbackCaseId, onRetrySend }: {
+const Bubble = React.memo(function Bubble({ m, showHeader = true, clienteName, onImageClick, onHikvisionInspect, agentEmail, onMessageUpdate, onReply, onJumpToQuoted, fallbackCaseId, onRetrySend }: {
   m: UnifiedMessage;
-  prev?: UnifiedMessage;
-  next?: UnifiedMessage;
+  showHeader?: boolean;
   clienteName: string;
   onImageClick?: (url: string, type?: string, name?: string) => void;
   onHikvisionInspect?: (url: string, name?: string) => void;
@@ -5572,13 +5600,10 @@ function Bubble({ m, prev, next, clienteName, onImageClick, onHikvisionInspect, 
     }
   };
 
-  const isSameAuthorAsPrev = prev && prev.source === m.source;
-  const showHeader = !isSameAuthorAsPrev;
-
   if (isDeletedForMe || isDeletedForEveryone) {
     // Mensaje eliminado - mostrar placeholder
     return (
-      <div className={cn("flex animate-fade-in", isCliente ? "justify-start" : "justify-end")}>
+      <div className={cn("flex", isCliente ? "justify-start" : "justify-end")}>
         <div className={cn(
           "max-w-[85%] sm:max-w-[78%] rounded-2xl px-3.5 sm:px-4 py-2 shadow-sm bg-muted/50 text-muted-foreground text-sm italic"
         )}>
@@ -5590,13 +5615,13 @@ function Bubble({ m, prev, next, clienteName, onImageClick, onHikvisionInspect, 
 
   if (isNota) {
     return (
-      <div id={`msg-${m.id}`} className="flex justify-center animate-fade-in group relative transition-all duration-300">
+      <div id={`msg-${m.id}`} className="flex justify-center group relative">
         <div className={cn(
-          "max-w-[85%] rounded-xl px-4 py-2 bg-amber-50 dark:bg-amber-900/20 border text-amber-800 dark:text-amber-200 relative transition-all",
+          "max-w-[85%] rounded-xl px-4 py-2 bg-amber-50 dark:bg-amber-900/20 border text-amber-800 dark:text-amber-200 relative",
           m.pinned ? "border-amber-400 ring-2 ring-amber-400/80 shadow-md shadow-amber-500/10" : "border-amber-200 dark:border-amber-800"
         )}>
           {m.pinned && (
-            <div className="absolute -top-2.5 right-3 flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full shadow-md z-10 bg-amber-500 text-white border border-amber-400 animate-pulse">
+            <div className="absolute -top-2.5 right-3 flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full shadow-md z-10 bg-amber-500 text-white border border-amber-400">
               <Pin className="h-2.5 w-2.5 fill-white" /> Fijado
             </div>
           )}
@@ -5620,9 +5645,9 @@ function Bubble({ m, prev, next, clienteName, onImageClick, onHikvisionInspect, 
   }
 
   return (
-    <div id={`msg-${m.id}`} className={cn("flex flex-wrap animate-fade-in group relative transition-all duration-300", isCliente ? "justify-start" : "justify-end")}>
+    <div id={`msg-${m.id}`} className={cn("flex flex-wrap group relative", isCliente ? "justify-start" : "justify-end")}>
       <div className={cn(
-        "max-w-[85%] sm:max-w-[78%] rounded-2xl px-3.5 sm:px-4 py-2 shadow-sm relative transition-all",
+        "max-w-[85%] sm:max-w-[78%] rounded-2xl px-3.5 sm:px-4 py-2 shadow-sm relative",
         isCliente && "bg-card border border-border rounded-bl-sm",
         isIA && "bg-gradient-to-br from-violet-500/95 to-violet-600/95 text-white rounded-br-sm",
         isTecnico && "bg-brand-700 text-white rounded-br-sm",
@@ -5630,7 +5655,7 @@ function Bubble({ m, prev, next, clienteName, onImageClick, onHikvisionInspect, 
       )}>
         {m.pinned && (
           <div className={cn(
-            "absolute -top-2.5 right-3 flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full shadow-md z-10 animate-pulse",
+            "absolute -top-2.5 right-3 flex items-center gap-1 text-[9px] font-bold px-2 py-0.5 rounded-full shadow-md z-10",
             "bg-amber-500 text-white border border-amber-400"
           )}>
             <Pin className="h-2.5 w-2.5 fill-white" /> Fijado
@@ -6044,7 +6069,7 @@ function Bubble({ m, prev, next, clienteName, onImageClick, onHikvisionInspect, 
 
     </div>
   );
-}
+});
 
 function ForwardModal({ message, agentEmail, onClose }: {
   message: UnifiedMessage;

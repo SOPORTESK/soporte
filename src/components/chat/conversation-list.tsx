@@ -719,7 +719,7 @@ export function ConversationList({
                     <div className="flex items-center gap-1.5 shrink-0">
                       {semaforo && (
                         <span className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 text-[10px] font-bold ${semaforo.text} bg-current/10`}>
-                          <span className={`h-1.5 w-1.5 rounded-full ${semaforo.color} animate-pulse`} />
+                          <span className={`h-1.5 w-1.5 rounded-full ${semaforo.color}`} />
                           <Clock className="h-2.5 w-2.5" />
                           {semaforo.label}
                         </span>
@@ -748,7 +748,7 @@ export function ConversationList({
                       <Badge variant="success" className="text-[10px]">Cerrado</Badge>
                     )}
                     {estadoLower === "escalado" && (
-                      <Badge variant="danger" className="text-[10px] animate-pulse">Esperando agente</Badge>
+                      <Badge variant="danger" className="text-[10px]">Esperando agente</Badge>
                     )}
                     {estadoLower === "ia_atendiendo" && (
                       <Badge variant="muted" className="text-[10px]">IA atendiendo</Badge>
