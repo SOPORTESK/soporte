@@ -1320,7 +1320,23 @@ export function InboxClient({
         if (!isMounted) return;
         allCasesRef.current = nextAll;
         setAllCases(nextAll);
-        const filtered = filterCasesByContainer(nextAll, containerType, agentEmail, agentName, isUserAdminRef.current, adminFilterModeRef.current);
+        let filtered = filterCasesByContainer(nextAll, containerType, agentEmail, agentName, isUserAdminRef.current, adminFilterModeRef.current);
+        const curSel = selectedIdRef.current;
+        if (curSel) {
+          const prevSel = casesRef.current.find(c =>
+            String(c.id) === curSel ||
+            c._group?.caseIds?.some(cid => String(cid) === curSel) ||
+            (curSel.startsWith("tel:") && (c.customer_phone?.includes(curSel.substring(4)) || (c.cliente as any)?.telefono?.includes(curSel.substring(4))))
+          );
+          if (
+            prevSel &&
+            prevSel.assigned_to &&
+            prevSel.assigned_to.toLowerCase() === (agentEmail || "").toLowerCase() &&
+            !filtered.some(c => String(c.id) === String(prevSel.id))
+          ) {
+            filtered = [prevSel, ...filtered];
+          }
+        }
         casesRef.current = filtered;
         setCases(filtered);
         prevCasesRef.current = filtered;
@@ -1411,16 +1427,34 @@ export function InboxClient({
     };
   }, [supabase, containerType, agentEmail, agentName, selectCase]);
 
+  const matchCaseBySel = (list: SekCase[], sel: string | null): SekCase | null => {
+    if (!sel) return null;
+    const direct =
+      list.find(c => String(c.id) === sel) ||
+      list.find(c => c._group?.caseIds?.some(cid => String(cid) === sel));
+    if (direct) return direct;
+    if (sel.startsWith("tel:")) {
+      const tel = sel.substring(4).replace(/[^0-9]/g, "");
+      if (tel.length >= 8) {
+        return (
+          list.find(c => {
+            const cp = String(c.customer_phone || (c.cliente as any)?.telefono || "").replace(/[^0-9]/g, "");
+            return cp === tel || cp.endsWith(tel.slice(-8)) || tel.endsWith(cp.slice(-8));
+          }) || null
+        );
+      }
+    }
+    return null;
+  };
+
   const selected =
     mergedCases.find(c => String(c.id) === selectedId)
     || mergedCases.find(c => c._group?.caseIds.some(cid => String(cid) === selectedId))
     || escaladosPendientes.find(c => String(c.id) === selectedId)
     || escaladosPendientes.find(c => c._group?.caseIds.some(cid => String(cid) === selectedId))
-    // Fallback: buscar en la lista cruda `cases` (incluye casos traídos de la BD por selectCase,
-    // aunque el filtro del contenedor los excluya — p.ej. un caso con closed_at pero estado no cerrado)
-    || (selectedId ? (cases.find(c => String(c.id) === selectedId) as any || null) : null)
-    // Fallback: buscar en allCases (sin filtrar) para casos salientes recién creados
-    || (selectedId ? (allCases.find(c => String(c.id) === selectedId) as any || null) : null);
+    // Fallback: buscar en la lista cruda `cases` o `allCases` (incluyendo claves `tel:`) para que ChatView nunca se desmonte en medio de Tomar Caso
+    || matchCaseBySel(cases, selectedId)
+    || matchCaseBySel(allCases, selectedId);
 
   /* Título dinámico de la pestaña:
      Cuando hay un chat abierto, ChatView se encarga activamente de mantener el nombre del perfil del contacto.

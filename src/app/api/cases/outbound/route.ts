@@ -72,15 +72,17 @@ export async function POST(req: NextRequest) {
     // Si ya tiene un caso ACTIVO y no se solicitó forzar uno nuevo, redirigir al activo
     if (isExistingActive && !forceNew) {
       if (!existing.assigned_to) {
+        const claimedAt = new Date().toISOString();
+        const nextEst = String(existing.estado || "").toLowerCase() === "escalado" ? "abierto" : existing.estado;
         await serviceClient
           .from("sek_cases")
-          .update({ assigned_to: agent.email })
+          .update({ assigned_to: agent.email, estado: nextEst, accepted_at: claimedAt, updated_at: claimedAt })
           .eq("id", existing.id);
         await broadcastCaseEvent({
           eventType: "UPDATE",
           action: "meta",
           caseId: String(existing.id),
-          new: { id: existing.id, assigned_to: agent.email, updated_at: new Date().toISOString() },
+          new: { id: existing.id, assigned_to: agent.email, estado: nextEst, accepted_at: claimedAt, updated_at: claimedAt },
           old: { assigned_to: null, estado: existing.estado },
         });
       }

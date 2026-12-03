@@ -1825,8 +1825,16 @@ export function ChatView({
         }
       }
 
-      if (targetCerrado && !isNota) {
-        setSekCase(prev => ({ ...prev, estado: "abierto", assigned_to: updates.assigned_to as string, tags: updates.tags as any ?? prev.tags }));
+      if (Object.keys(updates).length > 0) {
+        setSekCase(prev => ({
+          ...prev,
+          ...(updates.estado ? { estado: updates.estado as any } : {}),
+          ...(updates.assigned_to ? { assigned_to: updates.assigned_to as string } : {}),
+          ...(updates.accepted_at ? { accepted_at: updates.accepted_at as string } : {}),
+          ...(updates.tags ? { tags: updates.tags as any } : {}),
+        }));
+      }
+      if ((targetCerrado || containerType === "soporte-avanzado") && !isNota) {
         router.push(`/mi-gestion?c=${targetId}`);
       }
 
@@ -3045,277 +3053,118 @@ export function ChatView({
     if (accepting || !agentEmail) return;
     setAccepting(true);
     try {
-      const nowIso = new Date().toISOString();
       const groupIdsToClaim =
         sekCase._group?.caseIds && sekCase._group.caseIds.length > 0
           ? Array.from(new Set(sekCase._group.caseIds.map(String)))
           : [String(targetId)];
 
-      // Bloqueo atómico: solo actualizar si el caso sigue sin asignar o en estado escalado/pendiente/ia_atendiendo
-      const { data: updatedRows, error } = await supabase
-        .from("sek_cases")
-        .update({
-          estado: "abierto",
-          assigned_to: agentEmail,
-          accepted_at: nowIso,
-          updated_at: nowIso,
-        })
-        .in("id", groupIdsToClaim)
-        .or("assigned_to.is.null,estado.in.(escalado,pendiente,ia_atendiendo)")
-        .select("id, assigned_to");
+      // Endpoint atómico en servidor: reclama el caso, invalida cachés (incluyendo mi-gestion),
+      // envía la bienvenida oficial por WhatsApp y guarda en BD sin cancelarse aunque cambie la vista.
+      const res = await fetch("/api/cases/accept", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          case_id: String(targetId),
+          group_ids: groupIdsToClaim,
+        }),
+        keepalive: true,
+      });
 
-      if (error) throw error;
+      const data = await res.json().catch(() => ({}));
 
-      if (!updatedRows || updatedRows.length === 0) {
-        // El caso ya fue tomado por otro agente
-        const { data: freshCase } = await supabase
-          .from("sek_cases")
-          .select("assigned_to")
-          .eq("id", targetId)
-          .maybeSingle();
-        const otherAgent = freshCase?.assigned_to || "otro técnico";
+      if (!res.ok && !data?.alreadyTaken) {
+        throw new Error(data?.error || `Error HTTP ${res.status}`);
+      }
+
+      if (data?.alreadyTaken) {
+        const otherAgent = data.alreadyTakenBy || "otro técnico";
         toast.warning(`Este caso ya fue tomado por ${otherAgent}`);
-        setSekCase(prev => ({ ...prev, estado: "abierto", assigned_to: freshCase?.assigned_to || prev.assigned_to }));
-        emitCaseBroadcastClient({
-          eventType: "UPDATE",
-          action: "meta",
-          caseId: String(targetId),
-          new: { id: targetId, estado: "abierto", assigned_to: freshCase?.assigned_to || null, updated_at: nowIso },
-        });
+        setSekCase(prev => ({
+          ...prev,
+          estado: "abierto",
+          assigned_to: otherAgent,
+        }));
         setAccepting(false);
         return;
       }
 
-      // Resolver el nombre del agente de forma garantizada aunque el estado asíncrono aún no haya terminado de cargar
-      let effectiveAgentName = (agentName || "").trim();
-      if (!effectiveAgentName || effectiveAgentName.includes("@")) {
-        const fromCache = cachedAgentUser?.email?.toLowerCase() === agentEmail.toLowerCase() ? cachedAgentUser.name : "";
-        const fromAgents = (agents.length ? agents : (cachedAgentsList || [])).find(
-          (ag: any) => ag.email?.toLowerCase() === agentEmail.toLowerCase()
-        );
-        const listName = fromAgents ? [fromAgents.nombre, fromAgents.apellido].filter(Boolean).join(" ") : "";
-        if (fromCache && !fromCache.includes("@")) {
-          effectiveAgentName = fromCache;
-        } else if (listName) {
-          effectiveAgentName = listName;
-        } else {
-          try {
-            const { data: agRow } = await supabase
-              .from("sek_agent_config")
-              .select("nombre,apellido")
-              .ilike("email", agentEmail)
-              .maybeSingle();
-            const dbName = [agRow?.nombre, agRow?.apellido].filter(Boolean).join(" ");
-            if (dbName) effectiveAgentName = dbName;
-          } catch {}
-        }
-        if (!effectiveAgentName) {
-          effectiveAgentName = agentEmail.split("@")[0].replace(/[._]/g, " ").replace(/\b\w/g, l => l.toUpperCase());
-        }
-        setAgentName(effectiveAgentName);
+      const claimedId = String(data?.case_id || targetId);
+      const acceptedAt = String(data?.accepted_at || new Date().toISOString());
+      if (data?.agentName) {
+        setAgentName(data.agentName);
       }
 
-      setSekCase(prev => ({ ...prev, estado: "abierto", assigned_to: agentEmail, updated_at: nowIso }));
-      const claimedIds = updatedRows.map((r: any) => String(r.id));
-      const acceptBroadcastPromise = emitCaseBroadcastClient(
-        claimedIds.map((cid: string) => ({
-          eventType: "UPDATE",
-          action: "meta",
-          caseId: cid,
-          new: { id: cid, estado: "abierto", assigned_to: agentEmail, accepted_at: nowIso, updated_at: nowIso },
-        }))
-      );
-      toast.success("Caso aceptado");
-      logActivity({
-        agent_email: agentEmail,
-        agent_name: effectiveAgentName || agentEmail,
-        action: `Tomó el caso ${sekCase.customer_phone || targetId} del estado "escalado" y lo movió a "abierto"`,
-        category: "Gestión de casos",
-        case_id: targetId,
-        metadata: { previous_state: "escalado", new_state: "abierto", channel: sekCase.canal },
-      });
-      fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "busy" }) });
-
-      // Enviar mensaje de bienvenida automático para casos WhatsApp
-      const canalEffective = String(sekCase.canal || initialCase.canal || "").toLowerCase();
-      const isWhatsApp = canalEffective === "whatsapp" || (!canalEffective && Boolean(sekCase.customer_phone || (sekCase.cliente as any)?.telefono));
-      if (isWhatsApp && effectiveAgentName) {
-        const clientData = clienteInfo(sekCase.cliente || initialCase.cliente);
-        const rawName = (clientData.nombre || "").trim();
-        const isRawPhone = /^[+\d\s()-]{6,}$/.test(rawName);
-        const hasValidName = Boolean(rawName && !isRawPhone && rawName.toLowerCase() !== "cliente");
-
-        const rawEmail = (clientData.correo || "").trim();
-        const hasValidEmail = Boolean(rawEmail && rawEmail.includes("@") && !rawEmail.includes("(vacío)") && !rawEmail.toLowerCase().includes("sin correo"));
-
-        const rawCuenta = (clientData.cuenta || "").trim();
-        const hasValidCuenta = Boolean(rawCuenta && !/^(sin\s+cuenta|no\s+tengo|ninguna|cliente\s+final|\(vacío\)|null)$/i.test(rawCuenta));
-        const hasVendedor = Boolean((clientData.vendedor && !isInvalidVendorStr(clientData.vendedor)) || ((clientData as any).vendedor_asignado && !isInvalidVendorStr((clientData as any).vendedor_asignado)));
-
-        // Evaluar qué campos faltan estrictamente del bloque de datos
-        const missingFields: string[] = [];
-        if (!hasValidName) missingFields.push("Nombre completo");
-        if (!hasValidEmail) missingFields.push("Correo electrónico");
-        if (!hasValidCuenta) missingFields.push("Nombre de la cuenta afiliada a Sekunet");
-        if (!hasVendedor) missingFields.push("Nombre del vendedor encargado de su cuenta");
-
-        let welcomeMsg = "";
-        if (hasValidName && hasValidCuenta) {
-          // Cliente con datos personales esenciales completos: pasar directo al bloque técnico
-          if (hasVendedor) {
-            welcomeMsg = `Buen día. Gracias por contactarnos.\n\nMi nombre es ${effectiveAgentName} y con gusto le asistiré con su caso.\n\nPara el registro, por favor indíquenos:\n\n-Marca y modelo del equipo a consultar\n-Motivo de la consulta o solicitud\n\nCon esta información podremos brindarle una atención más precisa.`;
-          } else {
-            welcomeMsg = `Buen día. Gracias por contactarnos.\n\nMi nombre es ${effectiveAgentName} y con gusto le asistiré con su caso.\n\nPara el registro, por favor indíquenos:\n\n-Marca y modelo del equipo a consultar\n-Motivo de la consulta o solicitud\n-Nombre del vendedor encargado de su cuenta\n\nCon esta información podremos brindarle una atención más precisa.`;
-          }
-        } else if (missingFields.length > 0 && missingFields.length < 3) {
-          // Faltan solo 1 o 2 campos puntuales: pedir estrictamente lo que falta
-          welcomeMsg = `Buen día. Gracias por contactarnos.\n\nMi nombre es ${effectiveAgentName} y con gusto le asistiré con su caso.\n\nPara complementar el registro de su atención, por favor facilítenos:\n\n${missingFields.map(f => `-${f}`).join("\n")}\n\nQuedamos atentos. Gracias.`;
+      let finalWelcomeEntry = data?.welcomeEntry || null;
+      if (data?.welcomeQueued && finalWelcomeEntry?.content) {
+        const localDelivered = await tryLocalRelaySend({
+          id: finalWelcomeEntry.messageId || null,
+          case_id: claimedId,
+          to: data?.to || null,
+          text: finalWelcomeEntry.content,
+        });
+        if (localDelivered?.ok) {
+          finalWelcomeEntry = {
+            ...finalWelcomeEntry,
+            queued: false,
+            ...(localDelivered.messageId ? { messageId: localDelivered.messageId } : {}),
+          };
         } else {
-          // Cliente nuevo / sin datos personales: pedir ficha de registro completa
-          if (hasVendedor) {
-            welcomeMsg = `Buen día. Gracias por contactarnos.\n\nMi nombre es ${effectiveAgentName} y con gusto le asistiré con su caso.\n\nPara el registro, por favor facilítenos su:\n\nNombre completo\nCorreo electrónico\nNombre de la cuenta afiliada a Sekunet.\n\nQuedamos atentos. Gracias.`;
-          } else {
-            welcomeMsg = `Buen día. Gracias por contactarnos.\n\nMi nombre es ${effectiveAgentName} y con gusto le asistiré con su caso.\n\nPara el registro, por favor facilítenos su:\n\nNombre completo\nCorreo electrónico\nNombre de la cuenta afiliada a Sekunet.\nNombre del vendedor encargado de su cuenta\n\nQuedamos atentos. Gracias.`;
-          }
-        }
-
-        // El envío TIENE que completarse antes del router.push de más abajo:
-        // un fetch sin await se cancela cuando la navegación desmonta la
-        // página, y el mensaje quedaba guardado en la BD sin llegar nunca a
-        // WhatsApp. Se envía primero y /api/evolution/send lo persiste solo
-        // si WhatsApp confirma la entrega.
-        const welcomeEntry = {
-          role: "tecnico",
-          author: effectiveAgentName,
-          time: new Date().toISOString(),
-          content: welcomeMsg,
-        };
-        try {
-          let res = await fetch("/api/evolution/send", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ case_id: targetId, text: welcomeMsg, entry: welcomeEntry }),
+          toast.info("Bienvenida en cola de entrega WhatsApp", {
+            description: "Se entregará automáticamente al restablecer conexión local.",
           });
-          if (!res.ok) {
-            await new Promise(r => setTimeout(r, 800));
-            res = await fetch("/api/evolution/send", {
-              method: "POST",
-              headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ case_id: targetId, text: welcomeMsg, entry: welcomeEntry }),
-            });
-          }
-          if (!res.ok) {
-            const d = await res.json().catch(() => ({}));
-            const localDelivered = await tryLocalRelaySend({
-              case_id: targetId,
-              text: welcomeMsg,
-            });
-            if (localDelivered?.ok) {
-              const persistedLocal = {
-                ...welcomeEntry,
-                fromMe: true,
-                ...(localDelivered.messageId ? { messageId: localDelivered.messageId } : {}),
-              };
-              let { error: rpcErr } = await supabase.rpc("sek_append_hist", {
-                p_case_id: String(targetId),
-                p_entry: persistedLocal as any,
-                p_col: "histtecnico",
-                p_preview: welcomeMsg.slice(0, 200),
-              });
-              if (rpcErr) {
-                await new Promise(r => setTimeout(r, 300));
-                const retry = await supabase.rpc("sek_append_hist", {
-                  p_case_id: String(targetId),
-                  p_entry: persistedLocal as any,
-                  p_col: "histtecnico",
-                  p_preview: welcomeMsg.slice(0, 200),
-                });
-                rpcErr = retry.error;
-              }
-              if (rpcErr) {
-                console.error("[acceptCase] Error guardando bienvenida local en BD:", rpcErr);
-              }
-              emitCaseBroadcastClient({
-                eventType: "UPDATE",
-                action: "deltaEntry",
-                caseId: String(targetId),
-                new: {
-                  id: targetId,
-                  estado: "abierto",
-                  assigned_to: agentEmail,
-                  last_message_at: welcomeEntry.time,
-                  last_message_preview: welcomeMsg.slice(0, 200),
-                },
-                delta: { col: "histtecnico", entry: persistedLocal as any },
-              });
-              caseHistoryCache.delete(cacheKey);
-              caseHistoryCache.delete(String(targetId));
-              setSekCase(prev => {
-                const prevHt = Array.isArray(prev.histtecnico) ? prev.histtecnico : [];
-                return {
-                  ...prev,
-                  estado: "abierto",
-                  assigned_to: agentEmail,
-                  last_message_at: welcomeEntry.time,
-                  last_message_preview: welcomeMsg.slice(0, 200),
-                  histtecnico: [...prevHt, persistedLocal as any],
-                };
-              });
-            } else {
-              toast.error("No se entregó la bienvenida a WhatsApp", { description: d.error || `Error ${res.status}` });
-            }
-          } else {
-            const sentData = await res.json().catch(() => ({}));
-            let sentMsgId = sentData?.messageId || sentData?.id || null;
-            let wasQueued = Boolean(sentData?.queued);
-            if (wasQueued) {
-              const localDelivered = await tryLocalRelaySend({
-                id: sentMsgId,
-                case_id: targetId,
-                to: sentData?.to,
-                text: welcomeMsg,
-              });
-              if (localDelivered?.ok) {
-                wasQueued = false;
-                if (localDelivered.messageId) sentMsgId = localDelivered.messageId;
-              }
-            }
-            const persistedEntry = {
-              ...welcomeEntry,
-              fromMe: true,
-              ...(sentMsgId ? { messageId: sentMsgId } : {}),
-              ...(wasQueued ? { queued: true } : {}),
-            };
-            if (wasQueued) {
-              toast.info("Bienvenida en cola de entrega WhatsApp", {
-                description: "Se entregará automáticamente al restablecer conexión local.",
-              });
-            }
-            caseHistoryCache.delete(cacheKey);
-            caseHistoryCache.delete(String(targetId));
-            setSekCase(prev => {
-              const prevHt = Array.isArray(prev.histtecnico) ? prev.histtecnico : [];
-              return {
-                ...prev,
-                estado: "abierto",
-                assigned_to: agentEmail,
-                last_message_at: welcomeEntry.time,
-                last_message_preview: welcomeMsg.slice(0, 200),
-                histtecnico: [...prevHt, persistedEntry as any],
-              };
-            });
-          }
-        } catch {
-          toast.error("No se entregó la bienvenida a WhatsApp", { description: "Error de red" });
         }
-      } else {
-        caseHistoryCache.delete(cacheKey);
-        caseHistoryCache.delete(String(targetId));
+      } else if (data?.sendError) {
+        // Último respaldo vía relay local si el servidor no alcanzó Evolution
+        const fallbackMsg = `Buen día. Gracias por contactarnos.\n\nMi nombre es ${data?.agentName || agentName || agentEmail} y con gusto le asistiré con su caso.`;
+        const localDelivered = await tryLocalRelaySend({
+          case_id: claimedId,
+          text: fallbackMsg,
+        });
+        if (localDelivered?.ok) {
+          const persistedLocal = {
+            role: "tecnico",
+            author: data?.agentName || agentName || agentEmail,
+            time: new Date().toISOString(),
+            content: fallbackMsg,
+            fromMe: true,
+            ...(localDelivered.messageId ? { messageId: localDelivered.messageId } : {}),
+          };
+          await supabase.rpc("sek_append_hist", {
+            p_case_id: claimedId,
+            p_entry: persistedLocal as any,
+            p_col: "histtecnico",
+            p_preview: fallbackMsg.slice(0, 200),
+          });
+          finalWelcomeEntry = persistedLocal;
+        } else {
+          toast.error("No se entregó la bienvenida a WhatsApp", { description: data.sendError });
+        }
       }
 
-      // Prevent the ChatView from disappearing by navigating to Mi Gestión where the case is currently assigned.
-      await Promise.race([acceptBroadcastPromise, new Promise<void>(r => setTimeout(r, 350))]);
-      router.push(`/mi-gestion?c=${targetId}`);
+      toast.success("Caso aceptado");
+      caseHistoryCache.delete(cacheKey);
+      caseHistoryCache.delete(claimedId);
+
+      setSekCase(prev => {
+        const prevHt = Array.isArray(prev.histtecnico) ? prev.histtecnico : [];
+        return {
+          ...prev,
+          estado: "abierto",
+          assigned_to: data?.assigned_to || agentEmail,
+          accepted_at: acceptedAt,
+          updated_at: acceptedAt,
+          ...(finalWelcomeEntry
+            ? {
+                last_message_at: finalWelcomeEntry.time || acceptedAt,
+                last_message_preview: String(finalWelcomeEntry.content || "").slice(0, 200),
+                histtecnico: [...prevHt, finalWelcomeEntry as any],
+              }
+            : {}),
+        };
+      });
+
+      router.push(`/mi-gestion?c=${claimedId}`);
+      router.refresh();
     } catch (e: any) {
       toast.error("Error al aceptar", { description: e?.message });
     } finally {
@@ -4528,7 +4377,7 @@ export function ChatView({
       )}
 
       {/* ── Input bar ── */}
-      {!iaAtendiendo && (!isSupervisorViewing || canInterveneSupervised) && (canReplyMessages || canInternalNotes) && (
+      {!iaAtendiendo && !(isEscalado && !sekCase.assigned_to) && (!isSupervisorViewing || canInterveneSupervised) && (canReplyMessages || canInternalNotes) && (
       <div className="flex-shrink-0 border-t border-border bg-card px-safe pb-safe">
         {/* Modo: Responder / Nota interna */}
         <div className="flex items-center gap-1 px-3 pt-2">
