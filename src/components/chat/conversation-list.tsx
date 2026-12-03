@@ -14,6 +14,64 @@ let hoverPrefetchTimer: ReturnType<typeof setTimeout> | null = null;
 
 type ChannelFilter = "all" | "whatsapp" | "web";
 
+function normalizeSearchText(val: unknown): string {
+  return String(val ?? "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function scoreCaseSearchMatch(
+  c: SekCase,
+  tokens: string[],
+  qDigits: string
+): number {
+  const ci = clienteInfo(c.cliente);
+  const primaryText = normalizeSearchText(
+    [
+      ci.displayName,
+      ci.nombre,
+      ci.whatsapp_name,
+      ci.telefono,
+      c.customer_phone,
+      ci.cuenta,
+      ci.ticket,
+      asText(c.title),
+    ].join(" ")
+  );
+  const secondaryText = normalizeSearchText(
+    [
+      ci.correo,
+      ci.cedula,
+      ci.vendedor,
+      asText(c.last_message_preview),
+      (c as any).marca,
+      (c as any).modelo,
+      c.assigned_to,
+    ].join(" ")
+  );
+  const fullText = `${primaryText} ${secondaryText}`.trim();
+  const phoneDigits = `${ci.telefono || ""} ${c.customer_phone || ""}`.replace(/[^0-9]/g, "");
+
+  const matchesAll = tokens.every((tok) => {
+    if (fullText.includes(tok)) return true;
+    const tokDigits = tok.replace(/[^0-9]/g, "");
+    if (tokDigits.length >= 3 && phoneDigits.includes(tokDigits)) return true;
+    if (qDigits.length >= 3 && tok === qDigits && phoneDigits.includes(qDigits)) return true;
+    return false;
+  });
+  if (!matchesAll) return 0;
+
+  const displayNorm = normalizeSearchText(ci.displayName || ci.nombre || ci.whatsapp_name || "");
+  const fullQuery = tokens.join(" ");
+  if (displayNorm.startsWith(fullQuery)) return 4;
+  if (displayNorm.includes(fullQuery)) return 3;
+  if (tokens.every((t) => primaryText.includes(t) || (qDigits.length >= 3 && phoneDigits.includes(qDigits)))) return 2;
+  return 1;
+}
+
 function getChannelIcon(canal: string | null | undefined) {
   const c = String(canal || "").toLowerCase();
   if (c === "whatsapp") return <span className="text-green-400 text-xs">w</span>;
@@ -124,10 +182,53 @@ export function ConversationList({
 
   const [pinningId, setPinningId] = React.useState<string | null>(null);
   const [visibleLimit, setVisibleLimit] = React.useState(60);
+  const [remoteSearchCases, setRemoteSearchCases] = React.useState<SekCase[]>([]);
+  const [searchingRemote, setSearchingRemote] = React.useState(false);
 
   React.useEffect(() => {
     setVisibleLimit(60);
   }, [query, channelFilter]);
+
+  React.useEffect(() => {
+    const qNorm = normalizeSearchText(query);
+    if (qNorm.length < 2) {
+      setRemoteSearchCases([]);
+      setSearchingRemote(false);
+      return;
+    }
+
+    const controller = new AbortController();
+    const timer = setTimeout(async () => {
+      setSearchingRemote(true);
+      try {
+        const sp = new URLSearchParams({
+          q: query.trim(),
+          container: String(containerType || "inbox"),
+          adminFilterMode: String(adminFilterMode || "mine"),
+        });
+        const res = await fetch(`/api/cases/search?${sp.toString()}`, {
+          signal: controller.signal,
+          cache: "no-store",
+        });
+        if (!res.ok) return;
+        const data = await res.json().catch(() => null);
+        if (!controller.signal.aborted && Array.isArray(data?.cases)) {
+          setRemoteSearchCases(data.cases as SekCase[]);
+        }
+      } catch (err: any) {
+        if (err?.name !== "AbortError") {
+          console.warn("[conversation-list] remote search error:", err?.message || err);
+        }
+      } finally {
+        if (!controller.signal.aborted) setSearchingRemote(false);
+      }
+    }, 260);
+
+    return () => {
+      clearTimeout(timer);
+      controller.abort();
+    };
+  }, [query, containerType, adminFilterMode]);
 
   const handleScroll = (e: React.UIEvent<HTMLUListElement>) => {
     const el = e.currentTarget;
@@ -405,34 +506,77 @@ export function ConversationList({
     });
   };
 
+  const { queryFiltered, remoteOnlyIds } = React.useMemo(() => {
+    const qNorm = normalizeSearchText(query);
+    if (!qNorm) {
+      return { queryFiltered: cases, remoteOnlyIds: new Set<string>() };
+    }
+
+    const tokens = qNorm.split(" ").filter(Boolean);
+    const qDigits = qNorm.replace(/[^0-9]/g, "");
+
+    const localIds = new Set<string>();
+    const localPhones = new Set<string>();
+    for (const c of cases) {
+      localIds.add(String(c.id));
+      for (const cid of c._group?.caseIds || []) localIds.add(String(cid));
+      const p = String(c.customer_phone || clienteInfo(c.cliente).telefono || "").replace(/[^0-9]/g, "");
+      if (p.length >= 8) localPhones.add(p.slice(-8));
+    }
+
+    const combined: SekCase[] = [...cases];
+    const remoteSet = new Set<string>();
+    const seenRemotePhones = new Set<string>();
+
+    for (const rc of remoteSearchCases) {
+      const rcId = String(rc.id);
+      if (localIds.has(rcId)) continue;
+      const rcPhone = String(rc.customer_phone || clienteInfo(rc.cliente).telefono || "").replace(/[^0-9]/g, "");
+      const rcTail = rcPhone.length >= 8 ? rcPhone.slice(-8) : "";
+      if (rcTail && (localPhones.has(rcTail) || seenRemotePhones.has(rcTail))) continue;
+      if (rcTail) seenRemotePhones.add(rcTail);
+      remoteSet.add(rcId);
+      combined.push(rc);
+    }
+
+    const scored: Array<{ item: SekCase; score: number }> = [];
+    for (const c of combined) {
+      const score = scoreCaseSearchMatch(c, tokens, qDigits);
+      if (score > 0) scored.push({ item: c, score });
+    }
+
+    scored.sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      const isPinnedA = isCasePinnedInScope(a.item);
+      const isPinnedB = isCasePinnedInScope(b.item);
+      if (isPinnedA && !isPinnedB) return -1;
+      if (!isPinnedA && isPinnedB) return 1;
+      const ta = lastMessage(a.item)?.time || a.item.last_message_at || a.item.updated_at || a.item.created_at || "";
+      const tb = lastMessage(b.item)?.time || b.item.last_message_at || b.item.updated_at || b.item.created_at || "";
+      return new Date(tb).getTime() - new Date(ta).getTime();
+    });
+
+    return {
+      queryFiltered: scored.map((s) => s.item),
+      remoteOnlyIds: remoteSet,
+    };
+  }, [cases, remoteSearchCases, query, isCasePinnedInScope]);
+
   const filtered = React.useMemo(() => {
-    const list = cases.filter(c => {
-      // Filtro de búsqueda por texto
-      if (query.trim()) {
-        const q = query.toLowerCase();
-        const ci = clienteInfo(c.cliente);
-        const matchesSearch = ci.nombre.toLowerCase().includes(q)
-          || ci.telefono.toLowerCase().includes(q)
-          || ci.cuenta.toLowerCase().includes(q)
-          || ci.vendedor.toLowerCase().includes(q)
-          || ci.ticket.toLowerCase().includes(q)
-          || asText(c.title).toLowerCase().includes(q)
-          || asText(c.last_message_preview).toLowerCase().includes(q);
-        if (!matchesSearch) return false;
-      }
-      
-      // Filtro por canal
+    const qActive = normalizeSearchText(query).length > 0;
+    const list = queryFiltered.filter(c => {
       if (channelFilter !== "all") {
         const canal = String(c.canal || "").toLowerCase();
         if (channelFilter === "whatsapp" && canal !== "whatsapp") return false;
         if (channelFilter === "web" && canal !== "web" && canal !== "widget") return false;
       }
-      
       return true;
     });
-    
+
+    if (qActive) return list;
+
     /* Ordenar: CHATS FIJADOS (pinned en este ámbito) PRIMERO, luego escalado, luego más reciente */
-    return list.sort((a, b) => {
+    return [...list].sort((a, b) => {
       const isPinnedA = isCasePinnedInScope(a);
       const isPinnedB = isCasePinnedInScope(b);
       if (isPinnedA && !isPinnedB) return -1;
@@ -447,24 +591,26 @@ export function ConversationList({
       return new Date(tb).getTime() - new Date(ta).getTime();
     });
   // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [cases, query, channelFilter, tick, isCasePinnedInScope]);
+  }, [queryFiltered, query, channelFilter, tick, isCasePinnedInScope]);
 
 
   const emptyMsg = React.useMemo(() => {
+    if (searchingRemote) return "Buscando en el historial…";
     if (cases.length === 0) return "Aún no hay casos. Cuando un cliente escriba, aparecerá aquí.";
     return "Sin resultados con esos filtros.";
-  }, [cases.length]);
+  }, [cases.length, searchingRemote]);
 
   const counts = React.useMemo(() => {
+    const source = normalizeSearchText(query).length > 0 ? queryFiltered : cases;
     let whatsapp = 0;
     let web = 0;
-    for (const c of cases) {
+    for (const c of source) {
       const canal = String(c.canal || "").toLowerCase();
       if (canal === "whatsapp") whatsapp++;
       else if (canal === "web" || canal === "widget") web++;
     }
-    return { all: cases.length, whatsapp, web };
-  }, [cases]);
+    return { all: source.length, whatsapp, web };
+  }, [cases, queryFiltered, query]);
 
   const channelTabs: {
     key: ChannelFilter;
@@ -590,12 +736,31 @@ export function ConversationList({
         )}
 
         <div className="relative">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" aria-hidden />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" aria-hidden />
           <Input
-            value={query} onChange={e => setQuery(e.target.value)}
-            placeholder="Buscar por nombre, teléfono, cuenta…"
-            className="pl-10 h-9 sm:h-10 text-sm" aria-label="Buscar conversaciones"
+            value={query}
+            onChange={e => setQuery(e.target.value)}
+            placeholder="Buscar por nombre, teléfono, cuenta, vendedor…"
+            spellCheck={false}
+            autoComplete="off"
+            autoCorrect="off"
+            className="pl-10 pr-9 h-9 sm:h-10 text-sm"
+            aria-label="Buscar conversaciones"
           />
+          {searchingRemote && (
+            <Loader2 className="absolute right-8 top-1/2 -translate-y-1/2 h-3.5 w-3.5 animate-spin text-muted-foreground pointer-events-none" aria-hidden />
+          )}
+          {query && (
+            <button
+              type="button"
+              onClick={() => setQuery("")}
+              className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted/80 transition-colors"
+              aria-label="Limpiar búsqueda"
+              title="Limpiar búsqueda"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
         </div>
 
         {/* Filtros de Canal — control segmentado */}
@@ -678,7 +843,7 @@ export function ConversationList({
             >
               {/* Botón principal de selección - con overflow hidden para truncar texto */}
               <button
-                onClick={() => onSelect(id)}
+                onClick={() => onSelect(remoteOnlyIds.has(id) ? String(c._group?.targetCaseId || id) : id)}
                 onMouseDown={() => {
                   prefetchCaseHistory(supabase, c);
                 }}
