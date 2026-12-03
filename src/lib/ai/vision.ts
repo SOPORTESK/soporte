@@ -450,6 +450,7 @@ async function callOpenAiCompatibleVision(params: {
         ],
         temperature: 0.1,
         max_tokens: 1200,
+        ...(params.provider === "nvidia" ? { chat_template_kwargs: { enable_thinking: false } } : {}),
       }),
       signal,
     });
@@ -763,10 +764,10 @@ Responde EXCLUSIVAMENTE en español, directo al grano y sin preámbulos ni razon
 
     const nextUntried = (list: CandidateTask[]) => list.find((t) => !attempted.has(t.ck) && isVisionHealthy(t.ck));
 
-    // Ola 1 en paralelo: 1er sano de Cloudflare + 1er sano de Google + 1er sano de OpenRouter :free (sin modelos reasoning)
+    // Ola 1 en paralelo: 1er sano de NVIDIA NIM + 1er sano de Cloudflare + 1er sano de OpenRouter :free + Google
     const cloudRem1 = cloudDeadline - Date.now();
     if (cloudRem1 >= 2000) {
-      const wave1Candidates = [nextUntried(cfTasks), nextUntried(googleTasks), nextUntried(orTasks)].filter(
+      const wave1Candidates = [nextUntried(nvTasks), nextUntried(cfTasks), nextUntried(orTasks), nextUntried(googleTasks)].filter(
         (c): c is CandidateTask => Boolean(c)
       );
       wave1Candidates.forEach((c) => attempted.add(c.ck));

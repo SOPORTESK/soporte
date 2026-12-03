@@ -265,11 +265,14 @@ async function buildCaseTranscript(serviceClient: any, targetCase: any): Promise
     );
 
     if (changed && targetCase.id) {
-      await serviceClient
-        .from("sek_cases")
-        .update({ histcliente: histCliente, histtecnico: histTecnico })
-        .eq("id", targetCase.id)
-        .catch(() => {});
+      try {
+        await serviceClient
+          .from("sek_cases")
+          .update({ histcliente: histCliente, histtecnico: histTecnico })
+          .eq("id", targetCase.id);
+      } catch {
+        /* ignore */
+      }
     }
   }
 
