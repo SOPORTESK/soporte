@@ -550,10 +550,9 @@ export async function getActivityTimeline(
 ): Promise<ActivityLog[]> {
   const normAgent = agentEmail ? agentEmail.trim().toLowerCase() : "";
   const timelineCacheKey = `timeline_cache_${normAgent || "all"}_${date || "all"}_${endDate || ""}`;
-  if (!forceRefresh) {
-    const cachedTimeline = cacheGetFresh(timelineCacheKey, 30000) as ActivityLog[] | undefined;
-    if (cachedTimeline) return cachedTimeline;
-  }
+  const cacheTtlMs = forceRefresh ? 8000 : 45000;
+  const cachedTimeline = cacheGetFresh(timelineCacheKey, cacheTtlMs) as ActivityLog[] | undefined;
+  if (cachedTimeline) return cachedTimeline;
 
   const supabase = getClient();
   const all: ActivityLog[] = [];

@@ -69,7 +69,7 @@ export function ElectronGatekeeper({ requireElectron, userRole }: ElectronGateke
     checkLive();
     window.addEventListener("focus", checkLive);
     document.addEventListener("visibilitychange", handleVisibility);
-    const intervalId = setInterval(checkLive, 15000);
+    const intervalId = setInterval(checkLive, 60000);
 
     return () => {
       active = false;

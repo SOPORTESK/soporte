@@ -12,6 +12,50 @@ const CASE_LIST_FIELDS =
 const CASE_FULL_FIELDS =
   "id,estado,canal,cliente,assigned_to,customer_phone,created_at,updated_at,last_message_at,last_message_preview,unread_count,histcliente,histtecnico,marca,modelo,problema,resolucion,title";
 
+const CASE_WATERMARK_FIELDS = "id,updated_at,last_message_at,estado,assigned_to,unread_count,title,marca,modelo";
+
+const validAgentEmailCache = new Map<string, number>();
+const VALID_AGENT_TTL_MS = 5 * 60_000;
+
+let latestWatermarkCache: { maxUpdatedAt: string; at: number } | null = null;
+const LATEST_WM_TTL_MS = 2500;
+
+const listFullMetaCache = new Map<string, { cases: any[]; maxUpdatedAt: string; at: number }>();
+const LIST_FULL_TTL_MS = 12_000;
+
+const casePayloadCache = new Map<
+  string,
+  { watermark: string; hash: string; cases: any[]; at: number }
+>();
+const CASE_PAYLOAD_TTL_MS = 45_000;
+
+function computeWatermarkHash(rows: any[]): string {
+  const sorted = [...rows].sort((a, b) => String(a?.id || "").localeCompare(String(b?.id || "")));
+  return sorted
+    .map((r) =>
+      [
+        r?.id || "",
+        toEpochMs(r?.updated_at),
+        toEpochMs(r?.last_message_at),
+        r?.estado || "",
+        r?.assigned_to || "",
+        r?.unread_count ?? 0,
+        r?.title || "",
+        r?.marca || "",
+        r?.modelo || "",
+      ].join("|")
+    )
+    .join("||");
+}
+
+function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V, maxSize: number) {
+  if (map.size >= maxSize) {
+    const oldest = map.keys().next().value;
+    if (oldest !== undefined) map.delete(oldest);
+  }
+  map.set(key, val);
+}
+
 const NO_STORE_HEADERS = {
   "Cache-Control": "no-store, no-cache, must-revalidate, proxy-revalidate",
 };
@@ -111,13 +155,18 @@ export async function GET(req: NextRequest) {
     }
 
     const serviceClient = createServiceClient();
-    const { data: agentCfg } = await serviceClient
-      .from("sek_agent_config")
-      .select("email")
-      .ilike("email", user.email)
-      .maybeSingle();
-    if (!agentCfg) {
-      return NextResponse.json({ error: "Acceso denegado" }, { status: 403, headers: NO_STORE_HEADERS });
+    const userEmailLower = user.email.toLowerCase();
+    const cachedValidAt = validAgentEmailCache.get(userEmailLower);
+    if (!cachedValidAt || Date.now() - cachedValidAt >= VALID_AGENT_TTL_MS) {
+      const { data: agentCfg } = await serviceClient
+        .from("sek_agent_config")
+        .select("email")
+        .ilike("email", user.email)
+        .maybeSingle();
+      if (!agentCfg) {
+        return NextResponse.json({ error: "Acceso denegado" }, { status: 403, headers: NO_STORE_HEADERS });
+      }
+      setBoundedCache(validAgentEmailCache, userEmailLower, Date.now(), 100);
     }
 
     const { searchParams } = new URL(req.url);
@@ -129,16 +178,22 @@ export async function GET(req: NextRequest) {
       const agent = searchParams.get("agent") || undefined;
       const isAdmin = searchParams.get("isAdmin") === "1";
 
-      const { data: latestRow } = await serviceClient
-        .from("sek_cases")
-        .select("updated_at,last_message_at")
-        .neq("canal", "simulator")
-        .neq("es_test", true)
-        .order("updated_at", { ascending: false, nullsFirst: false })
-        .limit(1)
-        .maybeSingle();
+      let maxUpdatedAt = "";
+      if (!force && latestWatermarkCache && Date.now() - latestWatermarkCache.at < LATEST_WM_TTL_MS) {
+        maxUpdatedAt = latestWatermarkCache.maxUpdatedAt;
+      } else {
+        const { data: latestRow } = await serviceClient
+          .from("sek_cases")
+          .select("updated_at")
+          .neq("canal", "simulator")
+          .neq("es_test", true)
+          .order("updated_at", { ascending: false, nullsFirst: false })
+          .limit(1)
+          .maybeSingle();
+        maxUpdatedAt = String(latestRow?.updated_at || "");
+        latestWatermarkCache = { maxUpdatedAt, at: Date.now() };
+      }
 
-      const maxUpdatedAt = String(latestRow?.updated_at || "");
       const maxMs = toEpochMs(maxUpdatedAt);
       const sinceMs = toEpochMs(since);
 
@@ -151,6 +206,7 @@ export async function GET(req: NextRequest) {
 
       let isFull = false;
       let cases: any[] = [];
+      const fullCacheKey = `${agent || "all"}|${isAdmin ? "1" : "0"}`;
 
       if (!force && since && sinceMs > 0) {
         const sinceIso = new Date(Math.max(0, sinceMs - 10_000)).toISOString();
@@ -167,11 +223,23 @@ export async function GET(req: NextRequest) {
           cases = deltaRows;
         } else {
           isFull = true;
-          cases = await fetchFullMetaList(serviceClient, agent, isAdmin);
+          const cachedFull = listFullMetaCache.get(fullCacheKey);
+          if (cachedFull && Date.now() - cachedFull.at < LIST_FULL_TTL_MS && cachedFull.maxUpdatedAt === maxUpdatedAt) {
+            cases = cachedFull.cases;
+          } else {
+            cases = await fetchFullMetaList(serviceClient, agent, isAdmin);
+            setBoundedCache(listFullMetaCache, fullCacheKey, { cases, maxUpdatedAt, at: Date.now() }, 30);
+          }
         }
       } else {
         isFull = true;
-        cases = await fetchFullMetaList(serviceClient, agent, isAdmin);
+        const cachedFull = listFullMetaCache.get(fullCacheKey);
+        if (!force && cachedFull && Date.now() - cachedFull.at < LIST_FULL_TTL_MS && cachedFull.maxUpdatedAt === maxUpdatedAt) {
+          cases = cachedFull.cases;
+        } else {
+          cases = await fetchFullMetaList(serviceClient, agent, isAdmin);
+          setBoundedCache(listFullMetaCache, fullCacheKey, { cases, maxUpdatedAt, at: Date.now() }, 30);
+        }
       }
 
       let bestMaxUpdatedAt = maxUpdatedAt;
@@ -225,12 +293,43 @@ export async function GET(req: NextRequest) {
         }
       }
 
-      const targetIds = Array.from(idSet).slice(0, 6);
+      const targetIds = Array.from(idSet).sort().slice(0, 6);
       if (targetIds.length === 0) {
         return NextResponse.json(
           { ok: true, changed: false, hash: prevHash, cases: [] },
           { headers: NO_STORE_HEADERS }
         );
+      }
+
+      const cacheKey = targetIds.join(",");
+      const cachedCasePayload = casePayloadCache.get(cacheKey);
+
+      if (!force) {
+        // Chequeo ultraliviano de watermark (~250 bytes) antes de traer histcliente/histtecnico completos
+        const { data: wmRows, error: wmErr } = await serviceClient
+          .from("sek_cases")
+          .select(CASE_WATERMARK_FIELDS)
+          .in("id", targetIds);
+
+        if (!wmErr && Array.isArray(wmRows)) {
+          const watermark = computeWatermarkHash(wmRows);
+          if (
+            cachedCasePayload &&
+            cachedCasePayload.watermark === watermark &&
+            Date.now() - cachedCasePayload.at < CASE_PAYLOAD_TTL_MS
+          ) {
+            if (prevHash && prevHash === cachedCasePayload.hash) {
+              return NextResponse.json(
+                { ok: true, changed: false, hash: cachedCasePayload.hash },
+                { headers: NO_STORE_HEADERS }
+              );
+            }
+            return NextResponse.json(
+              { ok: true, changed: true, hash: cachedCasePayload.hash, cases: cachedCasePayload.cases },
+              { headers: NO_STORE_HEADERS }
+            );
+          }
+        }
       }
 
       const { data: rows, error } = await serviceClient
@@ -241,6 +340,9 @@ export async function GET(req: NextRequest) {
 
       const cases = rows || [];
       const contentHash = computeCasesHash(cases);
+      const watermark = computeWatermarkHash(cases);
+      setBoundedCache(casePayloadCache, cacheKey, { watermark, hash: contentHash, cases, at: Date.now() }, 150);
+
       if (!force && prevHash && prevHash === contentHash) {
         return NextResponse.json(
           { ok: true, changed: false, hash: contentHash },

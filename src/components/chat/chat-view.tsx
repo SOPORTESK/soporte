@@ -1438,6 +1438,7 @@ export function ChatView({
     };
 
 
+    let realtimeHealthy = false;
     const unsubscribeCaseBus = subscribeCasesRealtime(
       supabase,
       async (payload) => {
@@ -1644,8 +1645,10 @@ export function ChatView({
       (status) => {
         if (!mounted) return;
         if (status === "SUBSCRIBED") {
+          realtimeHealthy = true;
           doPoll(false);
         } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          realtimeHealthy = false;
           doPoll(false);
         }
       }
@@ -1662,11 +1665,13 @@ export function ChatView({
       .subscribe();
     presenceChannelRef.current = presenceCh;
 
-    /* Polling activo de respaldo vía servidor cada 3s mientras la pestaña está visible */
+    /* Polling adaptativo de respaldo: cada 25s si Realtime está activo, cada 8s si se desconecta */
     const poll = setInterval(() => {
       if (!isTabVisible()) return;
+      const minGap = realtimeHealthy ? 25000 : 8000;
+      if (Date.now() - lastPollAt < minGap) return;
       doPoll();
-    }, 3000);
+    }, 5000);
 
     /* Refetch al volver a la pestaña (pasa por el chequeo liviano de ~120 bytes) */
     const handleVisibility = () => {

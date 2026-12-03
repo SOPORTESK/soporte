@@ -1332,14 +1332,14 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
 
   useEffect(() => {
     if (tab !== "activity" || !open) return;
-    fetchActivity(true);
+    fetchActivity();
     setLastUpdate(new Date());
     const interval = setInterval(() => {
       if (!isWorkHoursCR()) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       fetchActivity();
       setLastUpdate(new Date());
-    }, 45000);
+    }, 90000);
     return () => { clearInterval(interval); };
   }, [tab, open, fetchActivity]);
 

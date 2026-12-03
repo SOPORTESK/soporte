@@ -543,10 +543,11 @@ async function processIncomingReaction(supabase: any, targetMessageId: string, e
     }
 
     if (updated) {
+      const reactNow = new Date().toISOString();
       console.log(`[evo-webhook] Reacción actualizada con éxito en DB (${historyType}) para caso:`, c.id);
       const { error } = await supabase
         .from("sek_cases")
-        .update({ [historyType]: updatedHistory })
+        .update({ [historyType]: updatedHistory, updated_at: reactNow })
         .eq("id", c.id);
       if (error) {
         console.error("[evo-webhook] Error actualizando caso con reacción:", error);
@@ -555,7 +556,7 @@ async function processIncomingReaction(supabase: any, targetMessageId: string, e
           eventType: "UPDATE",
           action: "refresh_history",
           caseId: String(c.id),
-          new: { id: c.id, updated_at: new Date().toISOString() },
+          new: { id: c.id, updated_at: reactNow },
         });
       }
       return true;
@@ -615,7 +616,7 @@ async function processReadReceipt(supabase: any, messageId: string): Promise<boo
 
       const { error } = await supabase
         .from("sek_cases")
-        .update({ histtecnico: updatedHistory })
+        .update({ histtecnico: updatedHistory, updated_at: now })
         .eq("id", c.id);
 
       if (error) {
@@ -675,7 +676,7 @@ async function markPriorAgentMessagesReadOnReply(
 
     const { error } = await supabase
       .from("sek_cases")
-      .update({ histtecnico: updatedHistory })
+      .update({ histtecnico: updatedHistory, updated_at: now })
       .eq("id", caseId);
     if (!error) {
       await broadcastCaseEvent({

@@ -736,6 +736,7 @@ export function InboxClient({
 
   React.useEffect(() => {
     let isMounted = true;
+    let realtimeHealthy = false;
     let debounceTimer: ReturnType<typeof setTimeout> | null = null;
     let pendingPayloads: any[] = [];
     const unsubscribeCasesBus = subscribeCasesRealtime(
@@ -1080,7 +1081,10 @@ export function InboxClient({
       },
       (status) => {
         if (!isMounted) return;
-        if (status === "CHANNEL_ERROR" || status === "TIMED_OUT") {
+        if (status === "SUBSCRIBED") {
+          realtimeHealthy = true;
+        } else if (status === "CHANNEL_ERROR" || status === "TIMED_OUT" || status === "CLOSED") {
+          realtimeHealthy = false;
           doRefetch(false);
         }
       }
@@ -1358,14 +1362,16 @@ export function InboxClient({
       ? setInterval(() => {
           if (!isTabVisible()) return;
           syncSoporteAvanzadoIds();
-        }, 8000)
+        }, 20000)
       : null;
 
-    /* Polling activo de respaldo vía servidor cada 4s mientras la pestaña esté visible */
+    /* Polling adaptativo de respaldo: cada 25s si Realtime está activo, cada 8s si falla */
     const poll = setInterval(() => {
       if (!isTabVisible()) return;
+      const minGap = realtimeHealthy ? 25000 : 8000;
+      if (Date.now() - lastRefetch < minGap) return;
       doRefetch(false);
-    }, 4000);
+    }, 5000);
 
     /* Refetch al volver a la ventana (pasa por el chequeo liviano de 60 bytes) */
     const handleFocus = () => {

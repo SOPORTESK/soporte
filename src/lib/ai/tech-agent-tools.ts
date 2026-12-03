@@ -274,7 +274,7 @@ function selectRelevantPassages(fullText: string, searchTerms: string[], maxChar
   return out.join("\n").trim();
 }
 
-// ── Caché ligero de casos resueltos del taller y manuales internos (15 min) ──
+// ── Caché ligero de casos resueltos del taller y manuales internos (2h en RAM para minimizar Egress) ──
 interface IndexedCase {
   id: string;
   shortId: string;
@@ -286,6 +286,8 @@ interface IndexedCase {
   problema: string;
   resolucion: string;
   techSteps: string;
+  techLoaded?: boolean;
+  abandoned?: boolean;
   corpus: string;
 }
 
@@ -295,7 +297,7 @@ interface IndexedDocChunk {
   corpus: string;
 }
 
-const WORKSHOP_CACHE_TTL_MS = 15 * 60_000;
+const WORKSHOP_CACHE_TTL_MS = 2 * 60 * 60_000;
 let workshopIndexCache: { at: number; cases: IndexedCase[]; chunks: IndexedDocChunk[] } | null = null;
 const ABANDONMENT_RE = /cerrad[oa]\s+por\s+(?:inactividad|falta\s+de\s+respuesta)|no\s+se\s+recibi[oó]\s+respuesta/i;
 
@@ -304,7 +306,8 @@ async function getWorkshopIndex(serviceClient: any): Promise<{ cases: IndexedCas
     return workshopIndexCache;
   }
 
-  const selectCols = "id, title, marca, modelo, problema, resolucion, assigned_to, histcliente, histtecnico, es_test";
+  // Solo columnas ligeras (~0.60 MB total en vez de ~12.18 MB con histcliente/histtecnico completos)
+  const selectCols = "id, title, marca, modelo, problema, resolucion, assigned_to, es_test";
   const [c1, c2, agentsRes, d1] = await Promise.all([
     serviceClient
       .from("sek_cases")
@@ -348,25 +351,17 @@ async function getWorkshopIndex(serviceClient: any): Promise<{ cases: IndexedCas
   for (const row of allRows) {
     if (!row?.id || seenIds.has(row.id) || row.es_test) continue;
     seenIds.add(row.id);
-    const ht: any[] = Array.isArray(row.histtecnico) ? row.histtecnico : [];
-    const lastTexts = ht.slice(-2).map((m) => String(m?.content || m?.text || ""));
-    if (lastTexts.some((t) => ABANDONMENT_RE.test(t))) continue;
 
     const resolucion = String(row.resolucion || "").trim();
-    const substantiveTech = ht
-      .filter((m) => m && m.role !== "ia" && typeof (m.content || m.text) === "string")
-      .map((m) => String(m.content || m.text).trim())
-      .filter((t) => t.length >= 25 && !/bienvenido al soporte|ha sido un placer|algo m[aá]s en lo que/i.test(t));
-
-    if (!resolucion && substantiveTech.length === 0) continue;
+    const problemaRaw = String(row.problema || row.title || "").replace(/\s+/g, " ").trim();
+    if (!resolucion && !problemaRaw && !row.marca && !row.modelo) continue;
 
     const resolverEmail = String(row.assigned_to || "").toLowerCase().trim();
     const resolverName = agentMap.get(resolverEmail) || (row.assigned_to ? String(row.assigned_to).split("@")[0] : "Taller Sekunet");
     const marca = String(row.marca || "").trim();
     const modelo = String(row.modelo || "").trim();
     const equipmentLabel = [marca, modelo].filter(Boolean).join(" ") || String(row.title || "Equipo").slice(0, 60);
-    const techSteps = substantiveTech.slice(-3).join(" | ").replace(/\s+/g, " ").slice(0, 420);
-    const problema = String(row.problema || row.title || "").replace(/\s+/g, " ").trim().slice(0, 220);
+    const problema = problemaRaw.slice(0, 220);
 
     cases.push({
       id: row.id,
@@ -378,8 +373,10 @@ async function getWorkshopIndex(serviceClient: any): Promise<{ cases: IndexedCas
       title: String(row.title || ""),
       problema,
       resolucion: resolucion.replace(/\s+/g, " ").slice(0, 320),
-      techSteps,
-      corpus: `${marca} ${modelo} ${row.title || ""} ${problema} ${resolucion} ${techSteps}`.toLowerCase(),
+      techSteps: "",
+      techLoaded: Boolean(resolucion),
+      abandoned: false,
+      corpus: `${marca} ${modelo} ${row.title || ""} ${problema} ${resolucion}`.toLowerCase(),
     });
   }
 
@@ -393,6 +390,33 @@ async function getWorkshopIndex(serviceClient: any): Promise<{ cases: IndexedCas
 
   workshopIndexCache = { at: Date.now(), cases, chunks };
   return workshopIndexCache;
+}
+
+async function hydrateMatchedWorkshopCases(serviceClient: any, items: IndexedCase[]): Promise<IndexedCase[]> {
+  const needIds = items.filter((c) => !c.techLoaded).map((c) => c.id);
+  if (needIds.length > 0) {
+    const { data: rows } = await serviceClient
+      .from("sek_cases")
+      .select("id, histtecnico")
+      .in("id", needIds);
+
+    const byId = new Map<string, any>((rows || []).map((r: any) => [String(r.id), r]));
+    for (const c of items) {
+      if (c.techLoaded) continue;
+      const row = byId.get(String(c.id));
+      const ht: any[] = Array.isArray(row?.histtecnico) ? row.histtecnico : [];
+      const lastTexts = ht.slice(-2).map((m) => String(m?.content || m?.text || ""));
+      c.abandoned = lastTexts.some((t) => ABANDONMENT_RE.test(t));
+      const substantiveTech = ht
+        .filter((m) => m && m.role !== "ia" && typeof (m.content || m.text) === "string")
+        .map((m) => String(m.content || m.text).trim())
+        .filter((t) => t.length >= 25 && !/bienvenido al soporte|ha sido un placer|algo m[aá]s en lo que/i.test(t));
+      c.techSteps = substantiveTech.slice(-3).join(" | ").replace(/\s+/g, " ").slice(0, 420);
+      if (c.techSteps) c.corpus = `${c.corpus} ${c.techSteps.toLowerCase()}`;
+      c.techLoaded = true;
+    }
+  }
+  return items.filter((c) => !c.abandoned && Boolean(c.resolucion || c.techSteps));
 }
 
 function tokenizeQuery(q: string): string[] {
@@ -901,7 +925,8 @@ export async function executeAgentTool(
 
       const minMatches = tokens.length >= 2 ? 2 : 1;
       const { cases } = await getWorkshopIndex(ctx.serviceClient);
-      const scored = cases
+      const candidates = cases
+        .filter((c) => !c.abandoned)
         .map((c) => {
           let score = 0;
           let matchedTokens = 0;
@@ -915,13 +940,17 @@ export async function executeAgentTool(
         })
         .filter((x) => x.matchedTokens >= minMatches && x.score >= 4)
         .sort((a, b) => b.score - a.score)
-        .slice(0, 5);
+        .slice(0, 12)
+        .map((x) => x.c);
+
+      const hydrated = await hydrateMatchedWorkshopCases(ctx.serviceClient, candidates);
+      const scored = hydrated.slice(0, 5);
 
       if (scored.length === 0) {
         return `No se encontraron casos cerrados realmente similares en Sekunet para "${q}".`;
       }
 
-      const lines = scored.map(({ c }) => {
+      const lines = scored.map((c) => {
         ctx.collector.matchedCases.set(c.id, {
           id: c.id,
           shortId: c.shortId,

@@ -817,7 +817,7 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
   const [searchFilter, setSearchFilter] = useState<string>("");
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
-  const [autoRefreshSec, setAutoRefreshSec] = useState<number>(60);
+  const [autoRefreshSec, setAutoRefreshSec] = useState<number>(120);
 
   // Estados para rangos de horarios laborales manuales
   const [scheduleEnabled, setScheduleEnabled] = useState<boolean>(() => {
