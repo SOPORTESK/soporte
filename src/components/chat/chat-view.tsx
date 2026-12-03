@@ -199,12 +199,68 @@ const toEpochMs = (v: unknown): number => {
 const openIdsSignature = (list?: Array<string | number>): string =>
   Array.isArray(list) ? list.map(String).sort().join(",") : "";
 
+function hasExistingAgentRating(cliente: unknown): boolean {
+  if (!cliente) return false;
+  let obj: any = cliente;
+  if (typeof cliente === "string") {
+    try {
+      obj = JSON.parse(cliente);
+    } catch {
+      return false;
+    }
+  }
+  if (!obj || typeof obj !== "object") return false;
+  const rating = Number(obj.calificacion_agente);
+  return (!isNaN(rating) && rating > 0) || Boolean(obj.fecha_calificacion);
+}
+
+function mergeClienteForGroup(baseCliente: unknown, targetCliente: unknown): any {
+  const parseObj = (val: unknown): Record<string, any> | null => {
+    if (!val) return null;
+    if (typeof val === "object") return val as Record<string, any>;
+    if (typeof val === "string") {
+      try {
+        const parsed = JSON.parse(val);
+        return parsed && typeof parsed === "object" ? parsed : null;
+      } catch {
+        return null;
+      }
+    }
+    return null;
+  };
+  const baseObj = parseObj(baseCliente);
+  const targetObj = parseObj(targetCliente);
+  if (!baseObj && !targetObj) return baseCliente ?? targetCliente;
+  if (!targetObj) return baseObj;
+  if (!baseObj) return targetObj;
+  return {
+    ...baseObj,
+    ...targetObj,
+    nombre: targetObj.nombre || baseObj.nombre,
+    correo: targetObj.correo || baseObj.correo,
+    cuenta: targetObj.cuenta || baseObj.cuenta,
+    cedula: targetObj.cedula || baseObj.cedula,
+    telefono: targetObj.telefono || baseObj.telefono,
+    telefono_real: targetObj.telefono_real || baseObj.telefono_real,
+  };
+}
+
 function isCaseCacheFresh(
   cached: { sekCase: SekCase; timestamp: number } | undefined,
   baseCase: SekCase
 ): cached is { sekCase: SekCase; timestamp: number } {
   if (!cached) return false;
   if (Date.now() - cached.timestamp >= CASE_CACHE_TTL_MS) return false;
+  if (
+    baseCase.estado &&
+    cached.sekCase.estado &&
+    String(cached.sekCase.estado).toLowerCase() !== String(baseCase.estado).toLowerCase()
+  ) {
+    return false;
+  }
+  if (hasExistingAgentRating(baseCase.cliente) && !hasExistingAgentRating(cached.sekCase.cliente)) {
+    return false;
+  }
   if (toEpochMs(cached.sekCase.last_message_at) < toEpochMs(baseCase.last_message_at)) return false;
   if (toEpochMs((cached.sekCase as any).updated_at) < toEpochMs((baseCase as any).updated_at)) return false;
   if (
@@ -267,7 +323,7 @@ function buildMergedCaseStatic(baseCase: SekCase, casesData: SekCase[]): SekCase
   return {
     ...target,
     id: baseCase.id,
-    cliente: baseCase.cliente ?? target.cliente,
+    cliente: mergeClienteForGroup(baseCase.cliente, target.cliente),
     marca: target.marca || baseCase.marca || (target.cliente as any)?.marca || (baseCase.cliente as any)?.marca || null,
     modelo: target.modelo || baseCase.modelo || (target.cliente as any)?.modelo || (baseCase.cliente as any)?.modelo || null,
     problema: target.problema || baseCase.problema || (target.cliente as any)?.tipo_consulta || null,
@@ -1681,18 +1737,19 @@ export function ChatView({
     );
 
     // prev === "" → carga inicial, no disparar
-    // Solo disparar si el MISMO caso cambió de un estado no-final a final y sigue asignado a este agente
+    // Solo disparar si el MISMO caso cambió de un estado no-final a final, sigue asignado a este agente y aún no fue calificado
+    const alreadyRated =
+      hasExistingAgentRating(sekCase.cliente) ||
+      hasExistingAgentRating(initialCaseRef.current?.cliente);
     if (prev !== "" && !isFinal(prev) && isFinal(curr) && !modalShownRef.current && !isAssignedToOther) {
-      if (agentRatingConfigRef.current.enabled) {
+      if (agentRatingConfigRef.current.enabled && !alreadyRated) {
         modalShownRef.current = true;
-        const prevRating = (sekCase.cliente as any)?.calificacion_agente;
-        if (prevRating) setClientRating(Number(prevRating) || 5);
         setShowRatingModal(true);
       } else {
         modalShownRef.current = true;
       }
     }
-    // Si el caso se reabrió, resetear para que pueda volver a dispararse
+    // Si el caso se reabrió, resetear para que pueda volver a dispararse (solo si aún no está calificado)
     if (!isFinal(curr)) modalShownRef.current = false;
     prevEstadoRef.current = curr;
   }, [sekCase.estado, targetId, sekCase.assigned_to, agentEmail]);
@@ -2605,22 +2662,30 @@ export function ChatView({
     }
   }
 
+  const syncCaseStateAndCache = React.useCallback((updater: (prev: SekCase) => SekCase) => {
+    setSekCase((prev) => {
+      const next = updater(prev);
+      caseHistoryCache.set(cacheKey, { sekCase: next, timestamp: Date.now() });
+      return next;
+    });
+  }, [cacheKey]);
+
   async function toggleCaso() {
     const newEstado = cerrado ? "abierto" : "cerrado";
+    const alreadyRated =
+      hasExistingAgentRating(sekCase.cliente) ||
+      hasExistingAgentRating(initialCaseRef.current?.cliente);
     
-    // Mostrar modal de calificación al cerrar solo si está habilitado en configuración
-    // EXCEPTO en modo no atendido: cerrar directamente sin modal
-    // Modal de evaluación del cliente: 100% independiente de cualquier otro flujo o modo
+    // Mostrar modal de calificación al cerrar solo si está habilitado y aún no tiene calificación
     if (newEstado === "cerrado") {
-      if (agentRatingConfigRef.current.enabled) {
-        const prevRating = (sekCase.cliente as any)?.calificacion_agente;
-        if (prevRating) setClientRating(Number(prevRating) || 5);
+      if (agentRatingConfigRef.current.enabled && !alreadyRated) {
         modalShownRef.current = true;
         setShowRatingModal(true);
         setShowActions(false);
         return;
       }
       setShowActions(false);
+      modalShownRef.current = true;
       await confirmCloseWithRating(true);
       return;
     }
@@ -2655,7 +2720,7 @@ export function ChatView({
       }),
       new Promise<void>(r => setTimeout(r, 350)),
     ]);
-    setSekCase(prev => ({ ...prev, estado: newEstado, tags: reopenTags as any, assigned_to: reopenUpdates.assigned_to as string }));
+    syncCaseStateAndCache(prev => ({ ...prev, estado: newEstado, tags: reopenTags as any, assigned_to: reopenUpdates.assigned_to as string }));
     toast.success(`Caso reabierto`, { description: "El caso se movió a Mi Gestión. Auto-close pausado." });
     setShowActions(false);
     router.push(`/mi-gestion?c=${targetId}`);
@@ -2731,16 +2796,16 @@ export function ChatView({
         .then(r => r.json())
         .catch(e => console.warn("[cerrarCasoConMensaje] auto-extract:", e));
 
-      // 5. Actualizar estado local y mostrar modal de evaluación si está activo
-      setSekCase(prev => ({ ...prev, estado: "cerrado" }));
+      // 5. Actualizar estado local + caché y mostrar modal de evaluación solo si aún no está calificado
+      const alreadyRated =
+        hasExistingAgentRating(sekCase.cliente) ||
+        hasExistingAgentRating(initialCaseRef.current?.cliente);
+      prevEstadoRef.current = "cerrado";
+      modalShownRef.current = true;
+      syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado" }));
       toast.success(tipo === "despedida" ? "Caso cerrado con despedida" : "Caso cerrado por inactividad");
-      if (agentRatingConfigRef.current.enabled) {
-        const prevRating = (sekCase.cliente as any)?.calificacion_agente;
-        if (prevRating) setClientRating(Number(prevRating) || 5);
-        modalShownRef.current = true;
+      if (agentRatingConfigRef.current.enabled && !alreadyRated) {
         setShowRatingModal(true);
-      } else {
-        prevEstadoRef.current = "cerrado";
       }
 
       if (agentEmail) {
@@ -2793,9 +2858,13 @@ export function ChatView({
       const autoProblema = (sekCase as any).problema || null;
 
       const isWhatsApp = String(sekCase.canal || "").toLowerCase() === "whatsapp";
-      const alreadySurveying = String(sekCase.estado || "").toLowerCase() === "calificacion_pendiente";
+      const estadoCurr = String(sekCase.estado || "").toLowerCase();
+      const alreadyClosedOrSurveying =
+        estadoCurr === "calificacion_pendiente" ||
+        estadoCurr === "cerrado" ||
+        estadoCurr === "resuelto";
 
-      if (isWhatsApp && !alreadySurveying) {
+      if (isWhatsApp && !alreadyClosedOrSurveying) {
         // WhatsApp manual close: guardar calificación del agente, luego iniciar encuesta
         const { error } = await supabase
           .from("sek_cases")
@@ -2842,7 +2911,7 @@ export function ChatView({
         if (surveyData?.skipped === "unattended_mode" || surveyData?.skipped === "survey_disabled") {
           modalShownRef.current = true;
           prevEstadoRef.current = "cerrado";
-          setSekCase(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
+          syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
           toast.success("Caso cerrado");
           setShowRatingModal(false);
           fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) });
@@ -2855,7 +2924,7 @@ export function ChatView({
 
         modalShownRef.current = true;
         prevEstadoRef.current = "calificacion_pendiente";
-        setSekCase(prev => ({ ...prev, estado: "calificacion_pendiente", cliente: updatedCliente }));
+        syncCaseStateAndCache(prev => ({ ...prev, estado: "calificacion_pendiente", cliente: updatedCliente }));
         toast.success("Encuesta enviada al cliente por WhatsApp");
         setShowRatingModal(false);
         fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) });
@@ -2876,8 +2945,8 @@ export function ChatView({
             }).catch(() => {});
           }
         }
-      } else if (isWhatsApp && alreadySurveying) {
-        // Caso ya en calificacion_pendiente (auto-close/ia-agent): solo guardar calificación del agente
+      } else if (isWhatsApp && alreadyClosedOrSurveying) {
+        // Caso ya cerrado o en calificacion_pendiente (despedida/inactividad/auto-close/ia-agent): solo guardar calificación del agente
         const { error } = await supabase
           .from("sek_cases")
           .update({
@@ -2896,7 +2965,8 @@ export function ChatView({
         });
 
         modalShownRef.current = true;
-        setSekCase(prev => ({ ...prev, cliente: updatedCliente }));
+        prevEstadoRef.current = estadoCurr || "cerrado";
+        syncCaseStateAndCache(prev => ({ ...prev, cliente: updatedCliente }));
         toast.success("Calificación del agente guardada");
         fetch(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) })
           .catch(e => console.warn("[confirmClose] auto-extract:", e));
@@ -2904,18 +2974,26 @@ export function ChatView({
         fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) });
       } else {
         // No-WhatsApp: cierre directo como antes
+        const closedAtIso = new Date().toISOString();
         const { error } = await supabase
           .from("sek_cases")
           .update({
             estado: "cerrado",
             cliente: updatedCliente,
-            closed_at: new Date().toISOString(),
+            closed_at: closedAtIso,
             ...(autoProblema ? { problema: autoProblema } : {}),
             ...(autoResolucion ? { resolucion: autoResolucion } : {}),
           })
           .eq("id", targetId);
 
         if (error) throw error;
+
+        emitCaseBroadcastClient({
+          eventType: "UPDATE",
+          action: "meta",
+          caseId: String(targetId),
+          new: { id: targetId, estado: "cerrado", closed_at: closedAtIso, cliente: updatedCliente },
+        });
 
         // Auto-extract: extraer datos del cliente de la conversación y actualizar estado local
         try {
@@ -2934,7 +3012,7 @@ export function ChatView({
 
         modalShownRef.current = true;
         prevEstadoRef.current = "cerrado";
-        setSekCase(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
+        syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
         toast.success("Caso cerrado y cliente calificado");
         setShowRatingModal(false);
         fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) });
