@@ -8,6 +8,8 @@ import {
   type ActivityLog,
   type OvertimeRequest,
 } from "@/lib/activity-db";
+import { createServiceClient } from "@/lib/supabase/service";
+import { getHrLeavesForAgent } from "@/lib/hr-personal-db";
 import {
   computePeriodCalendarStatus,
   evaluateAgentAttendancePeriod,
@@ -58,12 +60,29 @@ export async function GET(req: NextRequest) {
       }
     }
 
-    const [logs, schedule, appMappings, overtimeList] = await Promise.all([
+    const supabase = createServiceClient();
+    const [logs, schedule, appMappings, overtimeList, agentCfgRes] = await Promise.all([
       getActivityTimeline(agentEmail, startDate, endDate, forceRefresh),
       getAgentSchedule(agentEmail),
       getAppMappings(),
       getOvertimeRequests(undefined, agentEmail),
+      supabase
+        .from("sek_agent_config")
+        .select("nombre, apellido")
+        .ilike("email", normEmail)
+        .maybeSingle(),
     ]);
+
+    const resolvedAgentName =
+      [agentCfgRes.data?.nombre, agentCfgRes.data?.apellido].filter(Boolean).join(" ").trim() ||
+      (logs?.[0]?.agent_name as string | undefined) ||
+      null;
+
+    const hrLeaves = await getHrLeavesForAgent({
+      agentEmail: normEmail,
+      agentName: resolvedAgentName,
+      forceRefresh,
+    });
 
     const logsByDate = new Map<string, ActivityLog[]>();
     for (const l of logs || []) {
@@ -90,12 +109,14 @@ export async function GET(req: NextRequest) {
       dayLogsMap: logsByDate,
       overtimeByDate,
       appMappings,
+      hrLeaves,
     });
 
     const periodCalendar = computePeriodCalendarStatus({
       schedule,
       referenceDateCR: endDate,
       todayCR,
+      hrLeaves,
     });
 
     const payload = {
@@ -114,6 +135,7 @@ export async function GET(req: NextRequest) {
       summary,
       insights,
       periodCalendar,
+      hrLeaves: hrLeaves.filter((lv) => lv.fechaHasta >= startDate || lv.fechaRige >= startDate.slice(0, 4)),
       records,
     };
 

@@ -12,6 +12,7 @@ import {
 } from "@/lib/activity-db";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { findActiveHoliday, getCostaRicaHolidays } from "@/lib/cr-holidays";
+import type { HrLeaveAction, HrLeaveKind } from "@/lib/hr-personal-db";
 
 export type AttendanceStatus =
   | "en_curso"
@@ -20,6 +21,8 @@ export type AttendanceStatus =
   | "tardia"
   | "salida_anticipada"
   | "justificado"
+  | "vacaciones"
+  | "permiso"
   | "ausente"
   | "dia_libre"
   | "extra_dia_libre";
@@ -70,6 +73,15 @@ export interface AttendanceDayRecord {
   overtimeRequestId: string | null;
   overtimeNotes: string | null;
   overtimeReviewedBy: string | null;
+  leaveInfo?: {
+    id: number;
+    kind: HrLeaveKind;
+    tipoAccion: string;
+    status: "approved" | "pending" | "rejected";
+    estadoRaw: string;
+    totalDias: number;
+    approvedBy: string | null;
+  } | null;
   status: AttendanceStatus;
 }
 
@@ -99,6 +111,7 @@ export interface AttendanceSummary {
   totalRestBreakMinutes: number;
   totalSanitaryMinutes: number;
   totalJustifiedMinutes: number;
+  approvedLeaveDaysCount?: number;
 }
 
 export interface ResolvedShift {
@@ -163,6 +176,7 @@ export interface PeriodCalendarStatus {
   remainingRestDaysInMonth: number;
   holidaysInMonth: HolidayCountdownItem[];
   remainingHolidaysInMonth: HolidayCountdownItem[];
+  approvedLeaveDaysRemaining?: number;
   nextHoliday: HolidayCountdownItem | null;
 }
 
@@ -178,7 +192,8 @@ export interface ScheduleVariationLog {
     | "early_leave"
     | "overtime"
     | "holiday_work"
-    | "manual_justification";
+    | "manual_justification"
+    | "hr_leave";
   scheduledWindow: string;
   actualWindow: string;
   deltaMinutes: number;
@@ -495,6 +510,7 @@ export function evaluateAgentAttendancePeriod(params: {
   dayLogsMap: Map<string, ActivityLog[]>;
   overtimeByDate: Map<string, OvertimeRequest>;
   appMappings: Record<string, any>;
+  hrLeaves?: HrLeaveAction[];
 }): {
   records: AttendanceDayRecord[];
   summary: AttendanceSummary;
@@ -509,7 +525,20 @@ export function evaluateAgentAttendancePeriod(params: {
     dayLogsMap,
     overtimeByDate,
     appMappings,
+    hrLeaves = [],
   } = params;
+
+  const findLeaveForDate = (dStr: string): HrLeaveAction | null => {
+    const approved = hrLeaves.find(
+      (lv) => lv.status === "approved" && lv.fechaRige <= dStr && lv.fechaHasta >= dStr
+    );
+    if (approved) return approved;
+    return (
+      hrLeaves.find(
+        (lv) => lv.status === "pending" && lv.fechaRige <= dStr && lv.fechaHasta >= dStr
+      ) || null
+    );
+  };
 
   const dates = buildDateRangeCR(startDate, endDate);
   const nowMinutesCR = getCurrentCRMinutesOfDay(new Date(nowMs));
@@ -522,15 +551,38 @@ export function evaluateAgentAttendancePeriod(params: {
       (a, b) => new Date(a.created_at || "").getTime() - new Date(b.created_at || "").getTime()
     );
     const otReq = overtimeByDate.get(dateStr);
+    const hrLeave = findLeaveForDate(dateStr);
+    const isApprovedLeave = Boolean(hrLeave && hrLeave.status === "approved");
+    const leaveInfoPayload = hrLeave
+      ? {
+          id: hrLeave.id,
+          kind: hrLeave.kind,
+          tipoAccion: hrLeave.tipoAccion,
+          status: hrLeave.status,
+          estadoRaw: hrLeave.estadoRaw,
+          totalDias: hrLeave.totalDias,
+          approvedBy: hrLeave.approvedBy,
+        }
+      : null;
 
     if (dayLogs.length === 0) {
+      const leaveStatus: AttendanceStatus = !shift.isWorkDay
+        ? otReq
+          ? "extra_dia_libre"
+          : "dia_libre"
+        : isApprovedLeave
+        ? hrLeave!.kind === "vacaciones"
+          ? "vacaciones"
+          : "permiso"
+        : "ausente";
+
       records.push({
         date: dateStr,
         dayOfWeek: shift.dayOfWeek,
         dayLabel: shift.dayLabel,
         dateFormatted: shift.dateFormatted,
         isToday,
-        isWorkDay: shift.isWorkDay,
+        isWorkDay: shift.isWorkDay && !isApprovedLeave,
         isHoliday: shift.isHoliday,
         holidayName: shift.holidayName,
         scheduledStart: shift.scheduledStart,
@@ -545,7 +597,9 @@ export function evaluateAgentAttendancePeriod(params: {
         rawLateMinutes: 0,
         compensatedLateMinutes: 0,
         netLateMinutes: 0,
-        compensationDetail: null,
+        compensationDetail: isApprovedLeave
+          ? `${hrLeave!.tipoAccion}${hrLeave!.approvedBy ? ` · ${hrLeave!.approvedBy}` : ""}`
+          : null,
         earlyLeaveMinutes: 0,
         activeMinutes: 0,
         workdayMinutes: 0,
@@ -555,14 +609,14 @@ export function evaluateAgentAttendancePeriod(params: {
         sanitaryMinutes: 0,
         justifiedMinutes: 0,
         expectedBreakMinutes: shift.expectedBreakMinutes,
-        requiredDailyMinutes: shift.isWorkDay ? shift.targetDailyMinutes : 0,
-        remainingDailyMinutes: shift.isWorkDay ? shift.targetDailyMinutes : 0,
-        dailyBalanceMinutes: shift.isWorkDay ? -shift.targetDailyMinutes : 0,
+        requiredDailyMinutes: shift.isWorkDay && !isApprovedLeave ? shift.targetDailyMinutes : 0,
+        remainingDailyMinutes: shift.isWorkDay && !isApprovedLeave ? shift.targetDailyMinutes : 0,
+        dailyBalanceMinutes: shift.isWorkDay && !isApprovedLeave ? -shift.targetDailyMinutes : 0,
         scheduleChangeDetected: false,
         entryDeltaMinutes: 0,
         dynamicTargetEndHHMM: null,
         projectedEndHHMM: null,
-        compliancePercent: 0,
+        compliancePercent: isApprovedLeave ? 100 : 0,
         overtimeMinutes: otReq ? otReq.overtime_minutes : 0,
         outsideWindowMinutes: 0,
         overTargetMinutes: 0,
@@ -570,7 +624,8 @@ export function evaluateAgentAttendancePeriod(params: {
         overtimeRequestId: otReq ? otReq.id : null,
         overtimeNotes: otReq ? otReq.notes || null : null,
         overtimeReviewedBy: otReq ? otReq.reviewed_by || null : null,
-        status: !shift.isWorkDay ? (otReq ? "extra_dia_libre" : "dia_libre") : "ausente",
+        leaveInfo: leaveInfoPayload,
+        status: leaveStatus,
       });
       continue;
     }
@@ -840,11 +895,15 @@ export function evaluateAgentAttendancePeriod(params: {
       overtimeRequestId: otReq ? otReq.id : null,
       overtimeNotes: otReq ? otReq.notes || null : null,
       overtimeReviewedBy: otReq ? otReq.reviewed_by || null : null,
+      leaveInfo: leaveInfoPayload,
       status,
     });
   }
 
   // Resumen ejecutivo del período
+  const approvedLeaveDaysCount = records.filter(
+    (r) => r.status === "vacaciones" || r.status === "permiso" || r.leaveInfo?.status === "approved"
+  ).length;
   const workDayRecords = records.filter((r) => r.isWorkDay);
   const attendedDays = workDayRecords.filter((r) => r.activeMinutes > 0 || r.justifiedMinutes > 0).length;
   const punctualDays = workDayRecords.filter(
@@ -922,6 +981,7 @@ export function evaluateAgentAttendancePeriod(params: {
     totalRestBreakMinutes,
     totalSanitaryMinutes,
     totalJustifiedMinutes,
+    approvedLeaveDaysCount,
   };
 
   // Inteligencia de patrones, sugerencia de turno y alertas accionables
@@ -942,8 +1002,9 @@ export function computePeriodCalendarStatus(params: {
   schedule: WorkScheduleConfig;
   referenceDateCR?: string;
   todayCR?: string;
+  hrLeaves?: HrLeaveAction[];
 }): PeriodCalendarStatus {
-  const { schedule, todayCR = getTodayCostaRica(), referenceDateCR } = params;
+  const { schedule, todayCR = getTodayCostaRica(), referenceDateCR, hrLeaves = [] } = params;
   const refDate = referenceDateCR || todayCR;
   const [yr, mo] = refDate.split("-").map(Number);
   const year = yr || parseInt(todayCR.slice(0, 4), 10);
@@ -972,6 +1033,7 @@ export function computePeriodCalendarStatus(params: {
   let remainingWorkDaysInMonth = 0;
   let remainingCalendarDaysInMonth = 0;
   let remainingRestDaysInMonth = 0;
+  let approvedLeaveDaysRemaining = 0;
   const holidaysInMonth: HolidayCountdownItem[] = [];
   const remainingHolidaysInMonth: HolidayCountdownItem[] = [];
 
@@ -982,6 +1044,9 @@ export function computePeriodCalendarStatus(params: {
     const daysUntil = Math.round((utcMs - todayUtc) / 86400000);
     const holiday = findActiveHoliday(dStr, schedule.holidays);
     const isConfiguredWorkDay = workDays.includes(dow);
+    const hasApprovedLeave = hrLeaves.some(
+      (lv) => lv.status === "approved" && lv.fechaRige <= dStr && lv.fechaHasta >= dStr
+    );
 
     if (holiday) {
       const item: HolidayCountdownItem = {
@@ -997,7 +1062,7 @@ export function computePeriodCalendarStatus(params: {
       }
     }
 
-    const isEffectiveWorkDay = isConfiguredWorkDay && !holiday;
+    const isEffectiveWorkDay = isConfiguredWorkDay && !holiday && !hasApprovedLeave;
     if (isEffectiveWorkDay) {
       totalWorkDaysInMonth++;
       if (dStr <= todayCR) elapsedWorkDaysInMonth++;
@@ -1005,7 +1070,9 @@ export function computePeriodCalendarStatus(params: {
 
     if (dStr > todayCR) {
       remainingCalendarDaysInMonth++;
-      if (isEffectiveWorkDay) {
+      if (isConfiguredWorkDay && !holiday && hasApprovedLeave) {
+        approvedLeaveDaysRemaining++;
+      } else if (isEffectiveWorkDay) {
         remainingWorkDaysInMonth++;
       } else if (!holiday) {
         remainingRestDaysInMonth++;
@@ -1047,6 +1114,7 @@ export function computePeriodCalendarStatus(params: {
     remainingRestDaysInMonth,
     holidaysInMonth,
     remainingHolidaysInMonth,
+    approvedLeaveDaysRemaining,
     nextHoliday,
   };
 }
@@ -1225,6 +1293,25 @@ export function buildAgentSmartInsights(
     const actualWin = r.firstLoginHHMM
       ? `${r.firstLoginHHMM} - ${r.isToday && r.isShiftActive ? "En curso" : r.lastLogoutHHMM || "—"}`
       : "Sin registro";
+
+    if (r.leaveInfo) {
+      variationLogs.push({
+        id: `var-hr-${r.leaveInfo.id}-${r.date}`,
+        date: r.date,
+        dateFormatted: r.dateFormatted,
+        dayLabel: r.dayLabel,
+        category: "hr_leave",
+        scheduledWindow: schedWin,
+        actualWindow: r.firstLoginHHMM ? actualWin : r.leaveInfo.tipoAccion,
+        deltaMinutes: 0,
+        summary: `${r.leaveInfo.tipoAccion} (${r.leaveInfo.estadoRaw})`,
+        justification:
+          r.leaveInfo.status === "approved"
+            ? `Aprobado en Acción de Personal${r.leaveInfo.approvedBy ? ` (${r.leaveInfo.approvedBy})` : ""}. Descontado de jornada obligatoria.`
+            : `Solicitud pendiente en Acción de Personal (${r.leaveInfo.estadoRaw}).`,
+        statusLabel: r.leaveInfo.status === "approved" ? "Aprobado HR" : "Pendiente HR",
+      });
+    }
 
     if (r.scheduleChangeDetected && r.isWorkDay && r.firstLoginHHMM) {
       const d = r.entryDeltaMinutes || 0;

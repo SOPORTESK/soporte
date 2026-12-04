@@ -356,6 +356,11 @@ export function AgentActivityPerformancePanel({
                 </div>
 
                 <div className="flex items-center gap-2 flex-wrap">
+                  {(periodCalendar.approvedLeaveDaysRemaining ?? 0) > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-teal-500/12 border border-teal-500/25 text-teal-700 dark:text-teal-300 text-[10px] font-bold">
+                      {periodCalendar.approvedLeaveDaysRemaining} día(s) vacaciones/permiso HR
+                    </span>
+                  )}
                   {periodCalendar.remainingHolidaysInMonth.length > 0 && (
                     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
                       {periodCalendar.remainingHolidaysInMonth.length === 1
@@ -705,7 +710,15 @@ export function AgentActivityPerformancePanel({
                               {fmtMin(r.sanitaryMinutes ?? 0)}
                             </td>
                             <td className="py-2 px-3 text-right whitespace-nowrap">
-                              {r.status === "compensado" ? (
+                              {r.status === "vacaciones" ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10px] font-bold">
+                                  Vacaciones
+                                </span>
+                              ) : r.status === "permiso" ? (
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-indigo-500/15 text-indigo-700 dark:text-indigo-300 text-[10px] font-bold">
+                                  Permiso HR
+                                </span>
+                              ) : r.status === "compensado" ? (
                                 <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10px] font-bold">
                                   <CheckCircle2 className="h-2.5 w-2.5" /> Repuso
                                 </span>

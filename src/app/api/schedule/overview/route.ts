@@ -22,6 +22,7 @@ import {
   type PeriodCalendarStatus,
 } from "@/lib/schedule-engine";
 import { findActiveHoliday } from "@/lib/cr-holidays";
+import { getHrLeavesMappedForAgents } from "@/lib/hr-personal-db";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -99,6 +100,15 @@ export async function GET(req: NextRequest) {
     if (agentsRes.error) throw agentsRes.error;
     const rawAgents = agentsRes.data || [];
 
+    const { byEmail: hrLeavesByEmail, configured: hrIntegrationEnabled } =
+      await getHrLeavesMappedForAgents(
+        rawAgents.map((a) => ({
+          email: (a.email || "").toLowerCase().trim(),
+          name: [a.nombre, a.apellido].filter(Boolean).join(" ").trim() || a.email || "",
+        })),
+        forceRefresh
+      );
+
     // Agrupar logs en memoria por email -> fecha CR
     const logsByAgentAndDate = new Map<string, Map<string, ActivityLog[]>>();
     for (const log of allLogs || []) {
@@ -161,6 +171,7 @@ export async function GET(req: NextRequest) {
         dayLogsMap,
         overtimeByDate,
         appMappings,
+        hrLeaves: hrLeavesByEmail.get(email) || [],
       });
 
       const todayRecord = records.find((r) => r.isToday) || insights.todayRecord || null;
@@ -268,6 +279,7 @@ export async function GET(req: NextRequest) {
       startDate,
       endDate,
       todayCR,
+      hrIntegrationEnabled,
       generatedAt: new Date(nowMs).toISOString(),
       monthCalendar,
       globalSchedule: {

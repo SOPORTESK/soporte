@@ -188,7 +188,7 @@ export default async function AdminEquipoPage() {
       if (isNaN(start.getTime()) || isNaN(end.getTime())) return 0;
       return Math.round((end.getTime() - start.getTime()) / 60000);
     })
-    .filter(t => t >= 0);
+    .filter(t => t >= 0 && t < 10080);
   const getCal = (c: any): number | null => {
     const cl = typeof c.cliente === "object" && c.cliente ? c.cliente as any : null;
     const v = cl?.calificacion_cliente;
@@ -225,107 +225,91 @@ export default async function AdminEquipoPage() {
   const nowStr = new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "long", timeStyle: "short" });
 
   return (
-    <div className="max-w-[1400px] mx-auto p-6 lg:p-8 space-y-8">
-
-      {/* ── HEADER ──────────────────────────────────────────────────────── */}
-      <header className="relative">
-        <div className="absolute -top-16 -left-16 w-72 h-72 bg-brand-500/5 rounded-full blur-3xl pointer-events-none" />
-        <div className="absolute -top-8 right-0 w-48 h-48 bg-violet-500/5 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <div className="h-6 w-6 rounded-lg bg-brand-500/10 text-brand-500 grid place-items-center">
-                <Crown className="h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-black uppercase tracking-[0.25em] text-brand-600 dark:text-brand-400">Centro de Operaciones</p>
+    <div className="max-w-6xl mx-auto w-full p-4 sm:p-6 space-y-5">
+      {/* ── CABECERA EJECUTIVA COMPACTA ─────────────────────────────────── */}
+      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-4">
+        <div className="min-w-0">
+          <div className="flex items-center gap-2.5 flex-wrap">
+            <div className="h-8 w-8 rounded-xl bg-brand-500/12 border border-brand-500/25 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+              <Crown className="h-4 w-4" />
             </div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-4xl lg:text-5xl font-black tracking-tight">Equipo & Rendimiento</h1>
-              <DataAuditBadge
-                label="Base de Datos 100% Auditada"
-                totalEsperado={globalStats.totalCasos}
-                totalCalculado={(globalStats.totalIA ?? 0) + (globalStats.casosHumanos ?? 0)}
-                detalle="Comprobación matemática cruzada en tiempo real: Casos IA (330) + Casos Humanos (982) = Total de Casos (1,312)."
-                size="md"
-              />
-            </div>
-            <p className="text-muted-foreground mt-2 text-sm">{nowStr} · {totalAgents} agentes activos · {globalStats.totalCasos} casos gestionados</p>
+            <h1 className="text-2xl font-black tracking-tight text-foreground">
+              Equipo &amp; Rendimiento
+            </h1>
+            <DataAuditBadge
+              label="Auditado"
+              totalEsperado={globalStats.totalCasos}
+              totalCalculado={(globalStats.totalIA ?? 0) + (globalStats.casosHumanos ?? 0)}
+              detalle={`Casos IA (${globalStats.totalIA ?? 0}) + Casos Humanos (${globalStats.casosHumanos ?? 0}) = Total (${globalStats.totalCasos}).`}
+              size="xs"
+            />
           </div>
-          <Link href="/admin/estadisticas/atencion"
-            className="flex items-center gap-2 px-5 py-3 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-sm font-bold transition-all shadow-lg shadow-brand-600/25 shrink-0 group">
-            <BarChart3 className="h-4 w-4" /> Estadísticas Detalladas
-            <ArrowUpRight className="h-3.5 w-3.5 opacity-60 group-hover:opacity-100 transition-opacity" />
+          <p className="text-xs text-muted-foreground mt-1">
+            {nowStr} · {totalAgents} colaboradores ({superadmins} SA · {admins} Adm · {soporteAvanzado} Técnicos) · {globalStats.totalCasos} casos gestionados
+          </p>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <Link
+            href="/admin/horario"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition-colors"
+          >
+            <Users className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
+            Control de Horario
+          </Link>
+          <Link
+            href="/admin/estadisticas/atencion"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold transition-colors"
+          >
+            <BarChart3 className="h-3.5 w-3.5" />
+            Estadísticas
+            <ArrowUpRight className="h-3.5 w-3.5 opacity-80" />
           </Link>
         </div>
       </header>
 
-      {/* ── TEAM KPIs (roles breakdown) ────────────────────────────────── */}
-      <section className="grid gap-3 grid-cols-2 lg:grid-cols-4">
-        {[
-          { label: "Total Agentes",   value: totalAgents,     icon: Users,      color: "text-brand-500",   ring: "ring-brand-500/20",   bg: "bg-brand-500/10",   gradient: "from-brand-500/10 to-transparent", badge: <DataAuditBadge label="Roles" totalEsperado={totalAgents} totalCalculado={superadmins + admins + soporteAvanzado} size="xs" /> },
-          { label: "Superadmins",     value: superadmins,     icon: Lock,       color: "text-rose-500",    ring: "ring-rose-500/20",    bg: "bg-rose-500/10",    gradient: "from-rose-500/10 to-transparent"  },
-          { label: "Admins",          value: admins,           icon: UserCheck,  color: "text-amber-500",   ring: "ring-amber-500/20",   bg: "bg-amber-500/10",   gradient: "from-amber-500/10 to-transparent" },
-          { label: "Soporte Avanzado",value: soporteAvanzado, icon: Wrench,     color: "text-emerald-500", ring: "ring-emerald-500/20", bg: "bg-emerald-500/10", gradient: "from-emerald-500/10 to-transparent"},
-        ].map(k => (
-          <div key={k.label} className={`relative rounded-2xl border border-border bg-gradient-to-br ${k.gradient} p-4 ring-1 ${k.ring} overflow-hidden hover:shadow-xl hover:-translate-y-0.5 transition-all`}>
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex items-center gap-3">
-                <div className={`h-10 w-10 rounded-xl ${k.bg} ${k.color} grid place-items-center shrink-0`}>
-                  <k.icon className="h-4.5 w-4.5" />
-                </div>
-                <div>
-                  <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{k.label}</p>
-                  <p className={`text-3xl font-black tracking-tight tabular-nums ${k.color}`}>{k.value}</p>
-                </div>
-              </div>
-              {k.badge}
-            </div>
-          </div>
-        ))}
-      </section>
-
-      {/* ── Agente IA ──────────────────────────────────────────────────── */}
+      {/* ── ASISTENTE VIRTUAL COMPACTO (SIN DUMP DEL PROMPT) ───────────── */}
       {sekaAgent && (
-        <section className="relative rounded-2xl border border-violet-500/30 bg-card overflow-hidden">
-          <div className="absolute inset-0 bg-gradient-to-br from-violet-500/5 via-transparent to-transparent pointer-events-none" />
-          <div className="absolute -top-12 -right-12 w-64 h-64 bg-violet-500/5 rounded-full blur-3xl pointer-events-none" />
-          <div className="relative p-6 flex flex-col sm:flex-row sm:items-center gap-6">
-            <div className="relative shrink-0">
-              <div className="h-16 w-16 rounded-2xl bg-gradient-to-br from-violet-500 to-violet-700 text-white grid place-items-center shadow-xl shadow-violet-500/30">
-                <Brain className="h-8 w-8" />
-              </div>
-              <span className="absolute -bottom-1 -right-1 flex h-4 w-4 items-center justify-center rounded-full bg-emerald-500 ring-2 ring-card">
-                <span className="h-1.5 w-1.5 rounded-full bg-white animate-pulse" />
-              </span>
+        <section className="rounded-2xl border border-border bg-card px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
+          <div className="flex items-center gap-3 min-w-0">
+            <div className="relative h-10 w-10 rounded-xl bg-violet-600 text-white grid place-items-center shrink-0">
+              <Brain className="h-5 w-5" />
+              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-card" />
             </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex flex-wrap items-center gap-2 mb-1">
-                <h2 className="text-xl font-black">Asistente Virtual</h2>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-500 border border-violet-500/20">Sistema</span>
-                <span className="text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-2 py-0.5 rounded-full flex items-center gap-1">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> EN LÍNEA
+            <div className="min-w-0">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="text-sm font-bold text-foreground">Asistente Virtual</span>
+                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-500/12 text-violet-600 dark:text-violet-300 border border-violet-500/20">
+                  Sistema
+                </span>
+                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/12 px-2 py-0.5 rounded-full">
+                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> En línea
+                </span>
+                <span className="text-[11px] text-muted-foreground truncate hidden sm:inline">
+                  · {sekaAgent.email}
                 </span>
               </div>
-              <p className="text-sm text-muted-foreground mb-3">{sekaAgent.email}</p>
-              <div className="flex flex-wrap gap-2 mb-3">
-                {["Gemini 3.1 Flash-Lite", "Gemini 3.1 Vision", "RAG Manuales", "Búsqueda Web"].map(tag => (
-                  <span key={tag} className="text-[11px] font-semibold px-2.5 py-1 rounded-lg bg-muted/60 border border-border text-muted-foreground">
+              <div className="flex items-center gap-1.5 flex-wrap mt-1">
+                {["Gemini 3.1 Flash-Lite", "Vision", "RAG Manuales", "Web"].map((tag) => (
+                  <span
+                    key={tag}
+                    className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-muted text-muted-foreground"
+                  >
                     {tag}
                   </span>
                 ))}
               </div>
-              {sekaAgent.system_prompt && (
-                <div className="p-3 rounded-xl bg-zinc-950/60 border border-zinc-800/80 text-zinc-400 text-[11px] font-mono line-clamp-2 leading-relaxed">
-                  {sekaAgent.system_prompt.substring(0, 200)}…
-                </div>
-              )}
             </div>
-            <Link href="/admin/agente-ia"
-              className="shrink-0 flex items-center gap-2 px-5 py-3 rounded-xl bg-violet-500/10 text-violet-500 text-sm font-bold hover:bg-violet-500/20 transition-colors border border-violet-500/20 shadow-lg shadow-violet-500/10">
-              <Zap className="h-4 w-4" /> Gestionar Asistente Virtual
-              <ArrowUpRight className="h-3.5 w-3.5 opacity-60" />
-            </Link>
           </div>
+
+          <Link
+            href="/admin/agente-ia"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 hover:bg-violet-500/15 text-violet-700 dark:text-violet-300 text-xs font-bold transition-colors shrink-0 self-start md:self-center"
+          >
+            <Zap className="h-3.5 w-3.5" />
+            Gestionar IA
+            <ArrowUpRight className="h-3 w-3 opacity-70" />
+          </Link>
         </section>
       )}
 
@@ -336,29 +320,35 @@ export default async function AdminEquipoPage() {
         globalStats={globalStats}
       />
 
-      {/* ── JERARQUÍA DE ROLES ──────────────────────────────────────────── */}
-      <section className="rounded-2xl border border-border bg-card p-6">
-        <div className="flex items-center gap-2 mb-6">
-          <Shield className="h-4 w-4 text-muted-foreground" />
-          <h2 className="font-bold text-sm uppercase tracking-widest text-muted-foreground">Jerarquía de Roles</h2>
+      {/* ── JERARQUÍA DE ROLES COMPACTA ────────────────────────────────── */}
+      <section className="rounded-2xl border border-border bg-card p-4">
+        <div className="flex items-center gap-2 mb-3">
+          <Shield className="h-3.5 w-3.5 text-muted-foreground" />
+          <h2 className="font-bold text-[11px] uppercase tracking-wider text-muted-foreground">
+            Jerarquía de Roles
+          </h2>
         </div>
-        <div className="grid gap-4 sm:grid-cols-3">
+        <div className="grid gap-3 sm:grid-cols-3">
           {[
-            { role: "Superadmin",       icon: Lock,       color: "text-rose-500",    bg: "bg-rose-500/10",    border: "border-rose-500/20",    ring: "ring-rose-500/10",    desc: "Acceso total. Centro de Operaciones, entrenamiento IA, configuración global y gestión de agentes." },
-            { role: "Admin",            icon: UserCheck,  color: "text-amber-500",   bg: "bg-amber-500/10",   border: "border-amber-500/20",   ring: "ring-amber-500/10",   desc: "Gestión de equipo, inventario y manuales. Acceso completo al panel administrativo." },
-            { role: "Soporte Avanzado", icon: Activity,   color: "text-emerald-500", bg: "bg-emerald-500/10", border: "border-emerald-500/20", ring: "ring-emerald-500/10", desc: "Técnicos N2. Acceso al inbox para atender casos escalados por la IA." },
-          ].map(r => (
-            <div key={r.role} className={`p-5 rounded-2xl border ${r.border} ring-1 ${r.ring} bg-card hover:-translate-y-0.5 hover:shadow-lg transition-all`}>
-              <div className={`inline-flex items-center justify-center h-10 w-10 rounded-xl ${r.bg} ${r.color} mb-4`}>
-                <r.icon className="h-5 w-5" />
+            { role: "Superadmin", count: superadmins, icon: Lock, color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10", desc: "Control total, configuración global, IA y gestión del equipo." },
+            { role: "Admin", count: admins, icon: UserCheck, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10", desc: "Supervisión de equipo, horarios, inventario y manuales." },
+            { role: "Soporte Avanzado", count: soporteAvanzado, icon: Activity, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10", desc: "Técnicos de atención de casos y escalamientos." },
+          ].map((r) => (
+            <div key={r.role} className="rounded-xl border border-border/80 bg-background/50 p-3.5 flex items-start gap-3">
+              <div className={`h-8 w-8 rounded-lg ${r.bg} ${r.color} grid place-items-center shrink-0`}>
+                <r.icon className="h-4 w-4" />
               </div>
-              <p className={`font-black text-base ${r.color}`}>{r.role}</p>
-              <p className="text-xs text-muted-foreground mt-2 leading-relaxed">{r.desc}</p>
+              <div className="min-w-0">
+                <div className="flex items-center gap-2">
+                  <p className={`font-bold text-xs ${r.color}`}>{r.role}</p>
+                  <span className="text-[10px] font-mono font-bold text-muted-foreground">({r.count})</span>
+                </div>
+                <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{r.desc}</p>
+              </div>
             </div>
           ))}
         </div>
       </section>
-
     </div>
   );
 }

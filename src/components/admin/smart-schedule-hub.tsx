@@ -33,6 +33,7 @@ interface OverviewResponse {
   startDate: string;
   endDate: string;
   todayCR: string;
+  hrIntegrationEnabled?: boolean;
   generatedAt: string;
   monthCalendar?: PeriodCalendarStatus;
   globalSchedule: {
@@ -212,6 +213,11 @@ export function SmartScheduleHub({
               <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                 <Sparkles className="h-3 w-3" /> Motor Único Inteligente
               </span>
+              {data?.hrIntegrationEnabled && (
+                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/12 text-teal-600 dark:text-teal-300 border border-teal-500/25">
+                  <CheckCircle2 className="h-3 w-3" /> Acción de Personal HR
+                </span>
+              )}
             </div>
             <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
               Detecta cambios de entrada, compensa tardías con ahorro en almuerzo o extensión de salida y calcula el cumplimiento de horas diarias apoyado en el Activity Tracker.
@@ -637,6 +643,11 @@ export function SmartScheduleHub({
                                   </span>
                                 )}
                               </div>
+                            ) : today?.status === "vacaciones" || today?.status === "permiso" ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-teal-500/15 text-teal-600 dark:text-teal-300 border border-teal-500/30">
+                                <CheckCircle2 className="h-2.5 w-2.5" />
+                                {today.status === "vacaciones" ? "Vacaciones HR" : "Permiso Aprobado"}
+                              </span>
                             ) : (
                               <span className="text-[11px] text-muted-foreground">Sin entrada aún</span>
                             )}

@@ -986,6 +986,22 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
 
                           {/* 7. Estado General */}
                           <td className="py-4 px-5 text-right whitespace-nowrap">
+                            {row.status === "vacaciones" && (
+                              <span
+                                title={row.compensationDetail || "Vacaciones aprobadas en Acción de Personal"}
+                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-teal-500/15 text-teal-600 dark:text-teal-300 border border-teal-500/30"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Vacaciones (HR)
+                              </span>
+                            )}
+                            {row.status === "permiso" && (
+                              <span
+                                title={row.compensationDetail || "Permiso aprobado en Acción de Personal"}
+                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30"
+                              >
+                                <CheckCircle2 className="h-3.5 w-3.5" /> Permiso Aprobado
+                              </span>
+                            )}
                             {row.status === "compensado" && (
                               <div className="inline-flex flex-col items-end gap-0.5">
                                 <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-teal-500/15 text-teal-400 border border-teal-500/30">

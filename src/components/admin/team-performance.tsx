@@ -197,19 +197,14 @@ export function TeamPerformance({ agents, isSuperadmin, globalStats }: TeamPerfo
 
   return (
     <>
-      {/* ── TEAM PERFORMANCE OVERVIEW ─────────────────────── */}
-      <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Score del equipo */}
-        <div className="relative rounded-2xl border border-brand-500/20 bg-gradient-to-br from-brand-500/5 to-transparent p-5 overflow-hidden ring-1 ring-brand-500/10">
-          <div className="absolute -top-8 -right-8 h-28 w-28 rounded-full bg-brand-500/10 blur-2xl" />
-          <div className="relative">
-            <div className="flex items-center justify-between mb-3">
-              <div className="flex items-center gap-2">
-                <div className="h-9 w-9 rounded-xl bg-brand-500/10 text-brand-500 grid place-items-center">
-                  <Target className="h-4 w-4" />
-                </div>
-                <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Score Equipo</span>
-              </div>
+      {/* ── KPIs GLOBALES COMPACTOS Y BARRA IA INTEGRADA ─────────────────── */}
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-3">
+          <div>
+            <div className="flex items-center gap-1.5">
+              <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                Resolución Global
+              </span>
               <DataAuditBadge
                 label="Resolución"
                 totalEsperado={globalStats.totalCasos}
@@ -218,143 +213,124 @@ export function TeamPerformance({ agents, isSuperadmin, globalStats }: TeamPerfo
                 size="xs"
               />
             </div>
-            <p className="text-5xl font-black tracking-tight text-brand-500 tabular-nums">{globalStats.tasaResolucion}%</p>
-            <p className="text-[11px] text-muted-foreground mt-1">Tasa de resolución global</p>
-          </div>
-        </div>
-
-        {/* SLA Promedio */}
-        <div className="relative rounded-2xl border border-sky-500/20 bg-gradient-to-br from-sky-500/5 to-transparent p-5 overflow-hidden ring-1 ring-sky-500/10">
-          <div className="absolute -top-8 -right-8 h-28 w-28 rounded-full bg-sky-500/10 blur-2xl" />
-          <div className="relative">
-            <div className="flex items-center gap-2 mb-3">
-              <div className="h-9 w-9 rounded-xl bg-sky-500/10 text-sky-500 grid place-items-center">
-                <Clock className="h-4 w-4" />
-              </div>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Tiempo de resolución</span>
-            </div>
-            <p className="text-5xl font-black tracking-tight text-sky-500 tabular-nums">{formatSLA(globalStats.avgSLA)}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">IA + humanos · global</p>
-          </div>
-        </div>
-
-        {/* Satisfacción */}
-        <div className="relative rounded-2xl border border-amber-500/20 bg-gradient-to-br from-amber-500/5 to-transparent p-5 overflow-hidden ring-1 ring-amber-500/10">
-          <div className="absolute -top-8 -right-8 h-28 w-28 rounded-full bg-amber-500/10 blur-2xl" />
-          <div className="relative">
-            <div className="flex items-center gap-2 mb-3">
-              <div className="h-9 w-9 rounded-xl bg-amber-500/10 text-amber-500 grid place-items-center">
-                <Star className="h-4 w-4" />
-              </div>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Calif. cliente</span>
-            </div>
-            <p className="text-5xl font-black tracking-tight text-amber-500 tabular-nums">
-              {globalStats.avgCalificacionClienteGlobal !== "N/A" ? globalStats.avgCalificacionClienteGlobal : "—"}
+            <p className="text-2xl font-black tracking-tight text-brand-600 dark:text-brand-400 tabular-nums mt-1">
+              {globalStats.tasaResolucion}%
             </p>
-            <p className="text-[11px] text-muted-foreground mt-1">
-              {globalStats.avgCalificacionClienteGlobal !== "N/A" ? "de 5.0 · promedio global del cliente" : `Muestra insuficiente (${globalStats.calsCount ?? 0}/${globalStats.minCalsGlobal ?? 20})`}
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              {globalStats.totalResueltos} de {globalStats.totalCasos} · {globalStats.pctIA ?? 0}% resuelto por IA
             </p>
           </div>
+          <div className="h-8 w-8 rounded-lg bg-brand-500/12 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+            <Target className="h-4 w-4" />
+          </div>
         </div>
 
-        {/* Actividad Hoy */}
-        <div className="relative rounded-2xl border border-emerald-500/20 bg-gradient-to-br from-emerald-500/5 to-transparent p-5 overflow-hidden ring-1 ring-emerald-500/10">
-          <div className="absolute -top-8 -right-8 h-28 w-28 rounded-full bg-emerald-500/10 blur-2xl" />
-          <div className="relative">
-            <div className="flex items-center gap-2 mb-3">
-              <div className="h-9 w-9 rounded-xl bg-emerald-500/10 text-emerald-500 grid place-items-center">
-                <Zap className="h-4 w-4" />
-              </div>
-              <span className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Hoy</span>
-            </div>
-            <p className="text-5xl font-black tracking-tight text-emerald-500 tabular-nums">{globalStats.casosHoy}</p>
-            <p className="text-[11px] text-muted-foreground mt-1">{globalStats.casosEstaSemana} esta semana</p>
+        <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              Tiempo de Resolución
+            </span>
+            <p className="text-2xl font-black tracking-tight text-sky-600 dark:text-sky-400 tabular-nums mt-1">
+              {formatSLA(globalStats.avgSLA)}
+            </p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">SLA promedio IA + humanos</p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-sky-500/12 text-sky-600 dark:text-sky-400 grid place-items-center shrink-0">
+            <Clock className="h-4 w-4" />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              Calif. Cliente
+            </span>
+            <p className="text-2xl font-black tracking-tight text-amber-500 dark:text-amber-400 tabular-nums mt-1">
+              {globalStats.avgCalificacionClienteGlobal !== "N/A"
+                ? `${globalStats.avgCalificacionClienteGlobal}/5`
+                : "—"}
+            </p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              {globalStats.avgCalificacionClienteGlobal !== "N/A"
+                ? "Promedio global"
+                : `Muestra ${globalStats.calsCount ?? 0}/${globalStats.minCalsGlobal ?? 20}`}
+            </p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-amber-500/12 text-amber-500 dark:text-amber-400 grid place-items-center shrink-0">
+            <Star className="h-4 w-4" />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-3">
+          <div>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+              Volumen Hoy
+            </span>
+            <p className="text-2xl font-black tracking-tight text-emerald-600 dark:text-emerald-400 tabular-nums mt-1">
+              {globalStats.casosHoy}
+            </p>
+            <p className="text-[11px] text-muted-foreground mt-0.5">
+              {globalStats.casosEstaSemana} esta semana · {globalStats.casosHumanos ?? 0} humanos
+            </p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 grid place-items-center shrink-0">
+            <Zap className="h-4 w-4" />
           </div>
         </div>
       </div>
 
-      {/* ── AUTOMATIZACIÓN IA — banner compacto ─────────────── */}
-      <div className="relative rounded-2xl border border-cyan-500/20 bg-gradient-to-br from-cyan-500/5 via-transparent to-cyan-500/[0.02] p-5 overflow-hidden ring-1 ring-cyan-500/10">
-        <div className="absolute -top-10 -right-10 h-36 w-36 rounded-full bg-cyan-500/10 blur-3xl" />
-        <div className="relative flex flex-col sm:flex-row sm:items-center gap-4">
-          <div className="flex items-center gap-3 shrink-0">
-            <div className="h-12 w-12 rounded-xl bg-cyan-500/10 text-cyan-500 grid place-items-center">
-              <Bot className="h-5 w-5" />
-            </div>
-            <div>
-              <div className="flex items-center gap-2">
-                <p className="text-[10px] font-bold uppercase tracking-widest text-muted-foreground">Automatización IA</p>
-                <DataAuditBadge
-                  label="Casos Auditados"
-                  totalEsperado={globalStats.totalCasos}
-                  totalCalculado={(globalStats.totalIA ?? 0) + (globalStats.casosHumanos ?? 0)}
-                  detalle="Comprobación matemática: Casos IA + Casos Humanos = Total de Casos gestionados."
-                  size="xs"
-                />
-              </div>
-              <p className="text-3xl font-black tracking-tight text-cyan-500 tabular-nums">{globalStats.pctIA ?? 0}%</p>
-            </div>
-          </div>
-          <div className="flex-1 space-y-2">
-            <div className="h-2 w-full bg-muted rounded-full overflow-hidden">
-              <div className="h-full bg-gradient-to-r from-cyan-600 to-cyan-400 rounded-full transition-all" style={{ width: `${globalStats.pctIA ?? 0}%` }} />
-            </div>
-            <div className="flex justify-between text-[11px] text-muted-foreground">
-              <span><span className="font-bold text-cyan-500">{globalStats.totalIA ?? 0}</span> resueltos por IA</span>
-              <span><span className="font-bold text-foreground">{globalStats.casosHumanos ?? 0}</span> atendidos por humanos</span>
-            </div>
-          </div>
-        </div>
-      </div>
-
-      {/* ── AGENT PERFORMANCE CARDS ────────────────────────── */}
+      {/* ── AGENT PERFORMANCE CARDS ───────────────────────────────────────── */}
       <div className="rounded-2xl border border-border bg-card overflow-hidden">
-        {/* Header con Pestañas */}
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-6 py-4 border-b border-border bg-gradient-to-r from-muted/20 to-transparent">
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="inline-flex p-1 rounded-xl bg-muted/60 border border-border/50 gap-1">
-              <button
-                type="button"
-                onClick={() => setActiveView("rendimiento")}
-                className={cn(
-                  "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
-                  activeView === "rendimiento"
-                    ? "bg-brand-600 text-white shadow-sm"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                )}
-              >
-                <BarChart3 className="h-3.5 w-3.5" />
-                <span>Rendimiento por Agente</span>
-              </button>
+        {/* Header limpio con Tabs de línea */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-5 pt-1 pb-0 border-b border-border">
+          <div className="flex items-center gap-6">
+            <button
+              type="button"
+              onClick={() => setActiveView("rendimiento")}
+              className={cn(
+                "relative py-3 text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer",
+                activeView === "rendimiento"
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <BarChart3 className={cn("h-3.5 w-3.5", activeView === "rendimiento" ? "text-brand-600 dark:text-brand-400" : "")} />
+              <span>Rendimiento por Agente</span>
+              {activeView === "rendimiento" && (
+                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-600 dark:bg-brand-400" />
+              )}
+            </button>
 
-              <button
-                type="button"
-                onClick={() => setActiveView("permisos")}
-                className={cn(
-                  "flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-bold transition-all",
-                  activeView === "permisos"
-                    ? "bg-brand-600 text-white shadow-sm"
-                    : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
-                )}
-              >
-                <Shield className="h-3.5 w-3.5" />
-                <span>Permisos y Grupos</span>
-                <span className="px-1.5 py-0.2 rounded-full text-[9px] bg-sky-500/20 text-sky-400 font-black">
-                  Nuevo
-                </span>
-              </button>
+            <button
+              type="button"
+              onClick={() => setActiveView("permisos")}
+              className={cn(
+                "relative py-3 text-xs font-bold inline-flex items-center gap-2 transition-colors cursor-pointer",
+                activeView === "permisos"
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <Shield className={cn("h-3.5 w-3.5", activeView === "permisos" ? "text-brand-600 dark:text-brand-400" : "")} />
+              <span>Permisos y Grupos</span>
+              {activeView === "permisos" && (
+                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-600 dark:bg-brand-400" />
+              )}
+            </button>
+
+            <div className="hidden md:block">
+              <DataAuditBadge
+                label="Casos Asignados"
+                totalEsperado={globalStats.casosHumanos ?? 0}
+                totalCalculado={agents.reduce((acc, a) => acc + a.totalAtendidos, 0)}
+                detalle="Comprobación matemática: Suma de casos asignados en la tabla de técnicos."
+                size="xs"
+              />
             </div>
-            <DataAuditBadge
-              label="Casos Asignados"
-              totalEsperado={globalStats.casosHumanos ?? 0}
-              totalCalculado={agents.reduce((acc, a) => acc + a.totalAtendidos, 0)}
-              detalle="Comprobación matemática: Suma de casos asignados en la tabla de técnicos."
-              size="xs"
-            />
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 pb-2 sm:pb-0">
             {/* Sort buttons */}
-            <div className="flex items-center bg-muted/40 rounded-lg p-0.5 border border-border">
+            <div className="flex items-center bg-muted/50 rounded-lg p-0.5 border border-border/80">
               {([
                 { key: "resueltos", label: "Resueltos" },
                 { key: "calificacion", label: "Calif. cliente" },
@@ -364,9 +340,9 @@ export function TeamPerformance({ agents, isSuperadmin, globalStats }: TeamPerfo
                 <button
                   key={s.key}
                   onClick={() => setSortBy(s.key)}
-                  className={`px-3 py-1.5 rounded-md text-[11px] font-bold transition-all ${
+                  className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
                     sortBy === s.key
-                      ? "bg-brand-600 text-white shadow-sm"
+                      ? "bg-card text-foreground shadow-xs border border-border/60"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -377,7 +353,7 @@ export function TeamPerformance({ agents, isSuperadmin, globalStats }: TeamPerfo
             {isSuperadmin && (
               <button
                 onClick={() => { setIsInviting(true); setFormData({ rol: "tecnico" }); }}
-                className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg text-[11px] font-bold transition-all shadow-lg shadow-brand-600/20"
+                className="flex items-center gap-1.5 px-3 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded-lg text-[11px] font-bold transition-colors cursor-pointer"
               >
                 <UserPlus className="h-3.5 w-3.5" /> Agregar
               </button>
