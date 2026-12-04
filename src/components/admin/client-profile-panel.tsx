@@ -210,26 +210,142 @@ export function ClientProfilePanel({ perfiles }: { perfiles: PerfilClienteDTO[] 
             </button>
           ))}
           <div className="flex-1" />
-          <div className="relative">
-            <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3 w-3 text-muted-foreground/40" />
+          <div className="relative w-full sm:w-auto">
+            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground/60" />
             <input
               type="text"
               placeholder="Buscar cliente..."
               value={search}
               onChange={e => setSearch(e.target.value)}
-              className="pl-7 pr-7 py-1.5 text-xs bg-muted/30 border border-border/30 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-500/40 w-48"
+              className="pl-8 pr-8 py-2 sm:py-1.5 text-base sm:text-xs bg-muted/30 border border-border/30 rounded-lg focus:outline-none focus:ring-1 focus:ring-brand-500/40 w-full sm:w-52"
             />
             {search && (
-              <button onClick={() => setSearch("")} className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
-                <X className="h-3 w-3" />
+              <button onClick={() => setSearch("")} className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground">
+                <X className="h-3.5 w-3.5" />
               </button>
             )}
           </div>
         </div>
       </div>
 
+      {/* Mobile Cards */}
+      <div className="md:hidden divide-y divide-border/30">
+        {visible.length === 0 ? (
+          <div className="py-12 px-4 text-center text-sm text-muted-foreground">
+            {perfiles.length === 0 ? "Sin datos de clientes." : "No hay clientes con estos filtros."}
+          </div>
+        ) : visible.map((p, i) => {
+          const sc = saludConfig[p.salud];
+          const tc = tipoConfig[p.tipo];
+          const initials = (p.nombre || "Cliente").split(" ").filter(Boolean).map(n => n[0]).join("").substring(0, 2).toUpperCase() || "CL";
+          const sinContactoColor = p.diasSinContacto > 90 ? "text-rose-500" : p.diasSinContacto > 30 ? "text-amber-400" : "text-muted-foreground";
+          const isExpanded = expandedIdx === i;
+
+          return (
+            <div key={`m-${p.cedula || p.telefono}-${i}`} className="p-3.5 space-y-2.5">
+              <div
+                onClick={() => setExpandedIdx(isExpanded ? null : i)}
+                className="cursor-pointer space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <div className="h-9 w-9 rounded-lg bg-gradient-to-br from-brand-500/15 to-brand-600/15 text-brand-500 text-xs font-black grid place-items-center shrink-0 ring-1 ring-brand-500/10 relative">
+                      {p.esEmpresa ? <Building2 className="h-4 w-4 text-sky-500" /> : initials}
+                      <span className={`absolute -top-0.5 -right-0.5 h-2 w-2 rounded-full ${sc.dot} ring-2 ring-card`} />
+                    </div>
+                    <div className="min-w-0">
+                      <p className="font-bold text-sm truncate">{p.nombre}</p>
+                      <p className="text-[11px] text-muted-foreground truncate">
+                        {p.telefono} {p.esEmpresa ? "• Empresa" : ""}
+                      </p>
+                    </div>
+                  </div>
+                  <div className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-lg shrink-0 ${sc.bg}`}>
+                    <span className={`text-xs font-black tabular-nums ${sc.color}`}>{p.healthScore}</span>
+                    <span className={`text-[9px] font-black uppercase ${sc.color}`}>{sc.label}</span>
+                  </div>
+                </div>
+
+                <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase border ${tc.badge}`}>
+                      {p.tipo}
+                    </span>
+                    <span className={`text-[10px] font-black px-2 py-0.5 rounded-full uppercase ${canalBadge[p.canalPreferido] || "bg-muted text-muted-foreground"}`}>
+                      {canalLabels[p.canalPreferido] || p.canalPreferido}
+                    </span>
+                  </div>
+                  <span className={`font-bold ${sinContactoColor}`}>
+                    {p.diasSinContacto === 0 ? "Hoy" : `${p.diasSinContacto}d sin contacto`}
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 pt-1 text-center bg-muted/20 rounded-xl p-2 border border-border/30">
+                  <div>
+                    <p className="text-[9px] uppercase text-muted-foreground font-bold">Casos</p>
+                    <p className="text-xs font-black tabular-nums">
+                      {p.total} {p.abiertos > 0 ? <span className="text-rose-500">({p.abiertos})</span> : ""}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] uppercase text-muted-foreground font-bold">Frecuencia</p>
+                    <p className="text-xs font-black text-amber-400 tabular-nums">{p.frecuenciaMes}/m</p>
+                  </div>
+                  <div>
+                    <p className="text-[9px] uppercase text-muted-foreground font-bold">Rating</p>
+                    <p className="text-xs font-black text-amber-400 tabular-nums">
+                      {p.avgCal !== null ? `${p.avgCal.toFixed(1)}★` : "—"}
+                    </p>
+                  </div>
+                </div>
+              </div>
+
+              {isExpanded && (
+                <div className="p-3 rounded-xl bg-muted/20 border border-border/30 space-y-2.5 text-xs">
+                  {p.cedula && (
+                    <div className="flex justify-between">
+                      <span className="text-muted-foreground">Cédula</span>
+                      <span className="font-mono">{p.cedula}</span>
+                    </div>
+                  )}
+                  {p.correo && (
+                    <div className="flex justify-between gap-2">
+                      <span className="text-muted-foreground shrink-0">Correo</span>
+                      <span className="truncate">{p.correo}</span>
+                    </div>
+                  )}
+                  <div className="flex justify-between">
+                    <span className="text-muted-foreground">Antigüedad</span>
+                    <span className="font-bold text-sky-500">{antigStr(p.antiguedadDias)}</span>
+                  </div>
+                  {p.contactos && p.contactos.length > 1 && (
+                    <div className="pt-1 border-t border-border/30 space-y-1">
+                      <p className="text-[10px] font-bold uppercase text-muted-foreground">
+                        Contactos ({p.contactos.length})
+                      </p>
+                      {p.contactos.map((ct, cti) => (
+                        <div key={cti} className="flex justify-between text-[11px]">
+                          <span className="truncate">{ct.nombre} · {ct.telefono}</span>
+                          <span className="font-bold text-brand-500 shrink-0 ml-2">{ct.totalCasos}</span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                  <Link
+                    href={`/inbox?case=${p.ultimoCasoId}`}
+                    className="flex items-center justify-center gap-2 px-4 py-2 rounded-lg bg-brand-500/10 text-brand-500 hover:bg-brand-500/20 text-xs font-black transition-colors"
+                  >
+                    Ver último caso <ExternalLink className="h-3.5 w-3.5" />
+                  </Link>
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
       {/* Table */}
-      <div className="overflow-x-auto">
+      <div className="hidden md:block overflow-x-auto">
         <table className="w-full text-sm">
           <thead>
             <tr className="border-b border-border/30 bg-muted/5">

@@ -138,7 +138,7 @@ function ActivityLivePulseComponent({
             <div
               key={ag.email}
               onClick={() => onSelectAgent(ag.email)}
-              className={`p-4 rounded-2xl border transition-all cursor-pointer relative overflow-hidden group ${
+              className={`p-3.5 sm:p-4 rounded-2xl border transition-all cursor-pointer relative overflow-hidden group ${
                 isSelected
                   ? "border-violet-500 bg-violet-500/5 shadow-md ring-1 ring-violet-500/30"
                   : "border-border/70 bg-card hover:border-violet-500/40 hover:bg-muted/30"
@@ -201,20 +201,20 @@ function ActivityLivePulseComponent({
 
                 return (
                   <div className="mt-3 pt-3 border-t border-border/50 space-y-2.5">
-                    <div className="grid grid-cols-3 gap-2 text-center">
-                      <div>
-                        <p className="text-[10px] font-bold uppercase text-muted-foreground">Activo hoy</p>
-                        <p className="text-xs font-black text-emerald-500 mt-0.5">{formatMinutes(ag.activeMinutes)}</p>
+                    <div className="grid grid-cols-3 gap-1.5 sm:gap-2 text-center">
+                      <div className="px-1 py-1 rounded-lg bg-muted/20">
+                        <p className="text-[10px] font-bold uppercase text-muted-foreground truncate">Activo hoy</p>
+                        <p className="text-xs font-black text-emerald-500 mt-0.5 tabular-nums">{formatMinutes(ag.activeMinutes)}</p>
                       </div>
-                      <div>
-                        <p className="text-[10px] font-bold uppercase text-muted-foreground">Jornada ({targetDailyHours}h)</p>
-                        <p className={`text-xs font-black mt-0.5 ${isGoalReached ? "text-emerald-400" : "text-violet-400"}`}>
+                      <div className="px-1 py-1 rounded-lg bg-muted/20">
+                        <p className="text-[10px] font-bold uppercase text-muted-foreground truncate">Jornada ({targetDailyHours}h)</p>
+                        <p className={`text-xs font-black mt-0.5 tabular-nums ${isGoalReached ? "text-emerald-400" : "text-violet-400"}`}>
                           {compliancePercent}%
                         </p>
                       </div>
-                      <div>
-                        <p className="text-[10px] font-bold uppercase text-muted-foreground">Score</p>
-                        <p className="text-xs font-black text-violet-500 mt-0.5">{ag.productivityScore}%</p>
+                      <div className="px-1 py-1 rounded-lg bg-muted/20">
+                        <p className="text-[10px] font-bold uppercase text-muted-foreground truncate">Score</p>
+                        <p className="text-xs font-black text-violet-500 mt-0.5 tabular-nums">{ag.productivityScore}%</p>
                       </div>
                     </div>
 

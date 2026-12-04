@@ -192,18 +192,18 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
       </div>
 
       {/* KPIs PRINCIPALES */}
-      <section className="grid gap-4 grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-4">
         {kpis.map((k) => (
           <Link key={k.label} href={k.href}
-            className={`group relative rounded-2xl border border-border bg-card p-5 hover:shadow-2xl hover:-translate-y-1 transition-all ring-1 ${k.ring} overflow-hidden`}>
+            className={`group relative rounded-2xl border border-border bg-card p-3.5 sm:p-5 hover:shadow-2xl hover:-translate-y-1 transition-all ring-1 ${k.ring} overflow-hidden`}>
             <div className={`absolute -top-6 -right-6 h-24 w-24 rounded-full ${k.bg} blur-2xl`} />
             <div className="relative">
-              <div className={`inline-flex items-center justify-center h-9 w-9 rounded-xl ${k.bg} ${k.color} mb-3`}>
+              <div className={`inline-flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-xl ${k.bg} ${k.color} mb-2 sm:mb-3`}>
                 <k.icon className="h-4 w-4" />
               </div>
-              <p className="text-[11px] font-bold uppercase tracking-widest text-muted-foreground">{k.label}</p>
-              <p className={`text-3xl font-black mt-1 tracking-tight ${k.color} transition-all`}>{k.value}</p>
-              <p className="text-xs text-muted-foreground mt-1">{k.sub}</p>
+              <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest text-muted-foreground">{k.label}</p>
+              <p className={`text-2xl sm:text-3xl font-black mt-0.5 sm:mt-1 tracking-tight ${k.color} transition-all`}>{k.value}</p>
+              <p className="text-[11px] sm:text-xs text-muted-foreground mt-1 leading-snug">{k.sub}</p>
               <ArrowUpRight className="absolute top-0 right-0 h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-muted-foreground transition-colors" />
             </div>
           </Link>
@@ -211,9 +211,9 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
       </section>
 
       {/* FILA 2: Volumen + Actividad reciente */}
-      <div className="grid gap-6 lg:grid-cols-3">
+      <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
         {/* Volumen del sistema */}
-        <div className="rounded-2xl border border-border bg-card p-6 space-y-4">
+        <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-4">
           <div className="flex items-center justify-between">
             <h2 className="font-bold text-sm uppercase tracking-wider text-muted-foreground">Volumen del sistema</h2>
             <Activity className="h-4 w-4 text-muted-foreground" />

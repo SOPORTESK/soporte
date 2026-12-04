@@ -749,11 +749,11 @@ export function AnalyticsClientView(props: AnalyticsClientViewProps) {
               <table className="w-full text-xs">
                 <thead>
                   <tr>
-                    <th className="px-2 py-1.5 text-left text-[9px] font-black uppercase tracking-widest text-muted-foreground/60 w-16"></th>
+                    <th className="px-2 py-1.5 text-left text-[9px] font-black uppercase tracking-widest text-muted-foreground/60 w-16 sticky left-0 bg-card z-10"></th>
                     {franjas.map(f => (
                       <th
                         key={f}
-                        className="px-2 py-1.5 text-center text-[9px] font-black uppercase tracking-widest text-muted-foreground/60"
+                        className="px-2 py-1.5 text-center text-[9px] font-black uppercase tracking-widest text-muted-foreground/60 whitespace-nowrap"
                       >
                         {f}
                       </th>
@@ -763,7 +763,7 @@ export function AnalyticsClientView(props: AnalyticsClientViewProps) {
                 <tbody>
                   {dias.map((dia, i) => (
                     <tr key={dia}>
-                      <td className="px-2 py-1.5 text-[10px] font-black text-muted-foreground/70 uppercase">
+                      <td className="px-2 py-1.5 text-[10px] font-black text-muted-foreground/70 uppercase sticky left-0 bg-card z-10">
                         {dia}
                       </td>
                       {heatmap[i].map((count, j) => {
@@ -945,6 +945,42 @@ export function AnalyticsClientView(props: AnalyticsClientViewProps) {
               </div>
             ) : (
               <div className="rounded-2xl border border-border/60 bg-card overflow-hidden">
+                <div className="md:hidden divide-y divide-border/40">
+                  {clientesBloqueados.map((c: any) => (
+                    <div key={`m-${c.id}`} className="p-3.5 space-y-2.5">
+                      <div className="flex items-start justify-between gap-2">
+                        <div className="min-w-0">
+                          <p className="font-semibold text-sm text-foreground truncate">{c.nombre}</p>
+                          {c.correo && <p className="text-[11px] text-muted-foreground truncate">{c.correo}</p>}
+                          <p className="text-[11px] font-mono text-muted-foreground mt-0.5">Cédula: {c.cedula || "—"}</p>
+                        </div>
+                        <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 text-red-600 dark:text-red-400 px-2.5 py-0.5 text-xs font-bold shrink-0">
+                          <ShieldBan className="h-3 w-3" /> {c.bloqueo_contador || 0}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        <span className="text-[11px] text-muted-foreground">
+                          Bloqueo:{" "}
+                          {c.fecha_bloqueo
+                            ? new Date(c.fecha_bloqueo).toLocaleDateString("es-CR", {
+                                day: "2-digit",
+                                month: "short",
+                                year: "numeric",
+                              })
+                            : "—"}
+                        </span>
+                        <Link
+                          href="/admin/clientes"
+                          className="inline-flex items-center gap-1 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 px-3 py-1.5 text-xs font-semibold transition-colors"
+                        >
+                          <ShieldCheck className="h-3.5 w-3.5" /> Gestionar
+                        </Link>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b border-border/60 bg-muted/30">
@@ -1002,6 +1038,7 @@ export function AnalyticsClientView(props: AnalyticsClientViewProps) {
                     ))}
                   </tbody>
                 </table>
+                </div>
               </div>
             )}
           </section>

@@ -21,7 +21,7 @@ interface TeamClientProps {
 
 const Modal = ({ title, onClose, children }: { title: string; onClose: () => void; children: React.ReactNode }) => (
   <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
-    <div className="bg-card border border-border rounded-2xl p-6 max-w-md w-full">
+    <div className="bg-card border border-border rounded-2xl p-4 sm:p-6 max-w-md w-full max-h-[90dvh] overflow-y-auto">
       <div className="flex items-center justify-between mb-4">
         <h3 className="text-lg font-semibold">{title}</h3>
         <button onClick={onClose} className="p-1 rounded hover:bg-muted">
@@ -155,25 +155,27 @@ export function TeamClient({ humanAgents, sekaAgent, isSuperadmin }: TeamClientP
                           <Activity className="h-3 w-3" />;
           
           return (
-            <li key={a.email} className="p-4 flex items-center gap-4 hover:bg-muted/30 transition-colors">
-              <div className="h-11 w-11 rounded-full bg-gradient-to-br from-brand-500 to-brand-600 text-white grid place-items-center text-sm font-bold shrink-0">
-                {fullName.split(" ").filter(Boolean).map(n => n[0]).join("").substring(0, 2).toUpperCase() || "AG"}
-              </div>
-              <div className="flex-1 min-w-0">
-                <div className="flex items-center gap-2">
-                  <p className="font-semibold truncate">{fullName}</p>
-                  {a.last_login && (
-                    <span className="text-[10px] text-muted-foreground">
-                      {new Date(a.last_login).toLocaleDateString()}
-                    </span>
+            <li key={a.email} className="p-3.5 sm:p-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 hover:bg-muted/30 transition-colors">
+              <div className="flex items-center gap-3 flex-1 min-w-0">
+                <div className="h-11 w-11 rounded-full bg-gradient-to-br from-brand-500 to-brand-600 text-white grid place-items-center text-sm font-bold shrink-0">
+                  {fullName.split(" ").filter(Boolean).map(n => n[0]).join("").substring(0, 2).toUpperCase() || "AG"}
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2">
+                    <p className="font-semibold truncate">{fullName}</p>
+                    {a.last_login && (
+                      <span className="text-[10px] text-muted-foreground shrink-0">
+                        {new Date(a.last_login).toLocaleDateString()}
+                      </span>
+                    )}
+                  </div>
+                  <p className="text-sm text-muted-foreground truncate">{a.email}</p>
+                  {a.telefono && (
+                    <p className="text-xs text-muted-foreground">📞 {a.telefono}</p>
                   )}
                 </div>
-                <p className="text-sm text-muted-foreground truncate">{a.email}</p>
-                {a.telefono && (
-                  <p className="text-xs text-muted-foreground">📞 {a.telefono}</p>
-                )}
               </div>
-              <div className="flex items-center gap-2">
+              <div className="flex items-center justify-between sm:justify-end gap-2 pl-14 sm:pl-0">
                 <Badge variant={variant} className="capitalize flex items-center gap-1">
                   {roleIcon} {a.rol === "tecnico" ? "Soporte Avanzado" : a.rol}
                 </Badge>
@@ -186,21 +188,21 @@ export function TeamClient({ humanAgents, sekaAgent, isSuperadmin }: TeamClientP
                     <div className="flex items-center gap-1 ml-2">
                       <button 
                         onClick={() => handleEdit(a)}
-                        className="p-1.5 rounded hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
+                        className="p-2 sm:p-1.5 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-foreground"
                         title="Cambiar rol"
                       >
                         <Edit2 className="h-4 w-4" />
                       </button>
                       <button 
                         onClick={() => { setResettingAgent(a); setFormData({ password: "" }); }}
-                        className="p-1.5 rounded hover:bg-muted transition-colors text-muted-foreground hover:text-amber-600"
+                        className="p-2 sm:p-1.5 rounded-lg hover:bg-muted transition-colors text-muted-foreground hover:text-amber-600"
                         title="Resetear contraseña"
                       >
                         <Key className="h-4 w-4" />
                       </button>
                       <button 
                         onClick={() => handleDelete(a.email)}
-                        className="p-1.5 rounded hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors text-muted-foreground hover:text-red-600"
+                        className="p-2 sm:p-1.5 rounded-lg hover:bg-red-100 dark:hover:bg-red-900/30 transition-colors text-muted-foreground hover:text-red-600"
                         title="Eliminar agente"
                       >
                         <Trash2 className="h-4 w-4" />
@@ -220,23 +222,23 @@ export function TeamClient({ humanAgents, sekaAgent, isSuperadmin }: TeamClientP
           <div className="space-y-3">
             <input 
               type="text" placeholder="Nombre" 
-              className="w-full p-2 rounded-lg border bg-background"
+              className="w-full p-2.5 sm:p-2 rounded-lg border bg-background text-base sm:text-sm"
               onChange={e => setFormData({...formData, nombre: e.target.value})}
             />
             <input 
               type="email" placeholder="Correo electrónico" 
-              className="w-full p-2 rounded-lg border bg-background"
+              className="w-full p-2.5 sm:p-2 rounded-lg border bg-background text-base sm:text-sm"
               onChange={e => setFormData({...formData, email: e.target.value})}
             />
             <input 
               type="password" placeholder="Contraseña inicial" 
-              className="w-full p-2 rounded-lg border bg-background"
+              className="w-full p-2.5 sm:p-2 rounded-lg border bg-background text-base sm:text-sm"
               onChange={e => setFormData({...formData, password: e.target.value})}
             />
             <select
               value={formData.rol || "tecnico"}
               onChange={(e) => setFormData({...formData, rol: e.target.value})}
-              className="w-full p-2 rounded-lg border bg-background"
+              className="w-full p-2.5 sm:p-2 rounded-lg border bg-background text-base sm:text-sm"
             >
               <option value="tecnico">Soporte Avanzado</option>
               <option value="admin">Admin</option>
@@ -260,7 +262,7 @@ export function TeamClient({ humanAgents, sekaAgent, isSuperadmin }: TeamClientP
             <p className="text-sm text-muted-foreground">Nueva clave para: <strong>{resettingAgent.email}</strong></p>
             <input 
               type="password" placeholder="Nueva contraseña" 
-              className="w-full p-2 rounded-lg border bg-background"
+              className="w-full p-2.5 sm:p-2 rounded-lg border bg-background text-base sm:text-sm"
               onChange={e => setFormData({...formData, password: e.target.value})}
             />
             <button
@@ -287,7 +289,7 @@ export function TeamClient({ humanAgents, sekaAgent, isSuperadmin }: TeamClientP
               <select
                 value={formData.rol || ""}
                 onChange={(e) => setFormData({...formData, rol: e.target.value})}
-                className="w-full p-2 rounded-lg border border-border bg-background"
+                className="w-full p-2.5 sm:p-2 rounded-lg border border-border bg-background text-base sm:text-sm"
               >
                 <option value="tecnico">Soporte Avanzado</option>
                 <option value="admin">Admin</option>

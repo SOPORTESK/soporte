@@ -627,7 +627,110 @@ export function GroupPermissionsManager({ isSuperadmin }: { isSuperadmin?: boole
                   )}
                 </div>
 
-                <div className="overflow-x-auto">
+                <div className="md:hidden divide-y divide-border/40">
+                  {COMPLETE_MODULE_DEFINITIONS.map((mod) => {
+                    const perms = selectedGroup.permissions[mod.key] || { view: false, edit: false, create: false, delete: false, subcategories: {} };
+                    const isExpanded = !!expandedModules[mod.key];
+                    const subcategories = mod.subcategories;
+
+                    return (
+                      <div key={`m-${mod.key}`} className="p-3.5 space-y-3">
+                        <div className="flex items-start justify-between gap-2">
+                          <button
+                            type="button"
+                            onClick={() => toggleAccordion(mod.key)}
+                            className="flex items-start gap-2.5 text-left min-w-0 flex-1"
+                          >
+                            <div className={cn("h-8 w-8 rounded-lg border grid place-items-center shrink-0 mt-0.5", mod.color)}>
+                              <mod.icon className="h-4 w-4" />
+                            </div>
+                            <div className="min-w-0">
+                              <p className="font-bold text-foreground text-xs">{mod.label}</p>
+                              <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">{mod.desc}</p>
+                            </div>
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => toggleAccordion(mod.key)}
+                            className="p-1.5 rounded-lg bg-muted/40 text-muted-foreground shrink-0"
+                            title="Desplegar subcategorías"
+                          >
+                            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                          </button>
+                        </div>
+
+                        <div className="grid grid-cols-2 gap-2">
+                          {[
+                            { key: "view" as const, label: "Ver" },
+                            { key: "edit" as const, label: "Editar" },
+                            { key: "create" as const, label: "Crear" },
+                            { key: "delete" as const, label: "Eliminar" },
+                          ].map((permItem) => (
+                            <label
+                              key={permItem.key}
+                              className={cn(
+                                "flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer",
+                                perms[permItem.key]
+                                  ? "bg-brand-500/10 border-brand-500/30 text-foreground"
+                                  : "bg-muted/20 border-border/50 text-muted-foreground"
+                              )}
+                            >
+                              <span>{permItem.label}</span>
+                              <input
+                                type="checkbox"
+                                checked={perms[permItem.key]}
+                                onChange={() => togglePerm(mod.key, permItem.key)}
+                                disabled={selectedGroup.id === "superadmin"}
+                                className="h-4 w-4 rounded accent-brand-500 disabled:opacity-50"
+                              />
+                            </label>
+                          ))}
+                        </div>
+
+                        {isExpanded && (
+                          <div className="p-2.5 rounded-xl border-l-2 border-brand-500/40 bg-background/60 space-y-2">
+                            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                              Subcategorías ({subcategories.length})
+                            </p>
+                            <div className="space-y-1.5">
+                              {subcategories.map((sub) => {
+                                const isSubActive = perms.subcategories?.[sub.key] ?? perms.view;
+                                return (
+                                  <div
+                                    key={sub.key}
+                                    onClick={() => toggleSubcategory(mod.key, sub.key)}
+                                    className={cn(
+                                      "flex items-center justify-between p-2.5 rounded-lg border cursor-pointer",
+                                      isSubActive
+                                        ? "bg-brand-500/10 border-brand-500/30"
+                                        : "bg-background/60 border-border/40"
+                                    )}
+                                  >
+                                    <div className="min-w-0 pr-2">
+                                      <p className={cn("text-xs font-bold", isSubActive ? "text-brand-400" : "text-foreground")}>
+                                        {sub.label}
+                                      </p>
+                                      <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">{sub.desc}</p>
+                                    </div>
+                                    <input
+                                      type="checkbox"
+                                      checked={isSubActive}
+                                      onChange={() => {}}
+                                      disabled={selectedGroup.id === "superadmin"}
+                                      className="h-4 w-4 rounded accent-brand-500 pointer-events-none shrink-0 disabled:opacity-50"
+                                    />
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
                       <tr className="border-b border-border/40 bg-muted/10 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">

@@ -136,11 +136,27 @@ export function GarantiasClient({
   const [filterOwner, setFilterOwner] = React.useState("");
   const [filterFechaDesde, setFilterFechaDesde] = React.useState("");
   const [filterFechaHasta, setFilterFechaHasta] = React.useState("");
+  const [mobileFiltersOpen, setMobileFiltersOpen] = React.useState(false);
+
+  const activeDefTempFilters = [
+    filterCategoria,
+    filterDevStatus !== "todos" ? filterDevStatus : "",
+    filterOwner,
+    filterSede,
+    filterFechaDesde,
+    filterFechaHasta,
+  ].filter(Boolean).length;
 
   // RMA specific filters
   const [filterRmaMarca, setFilterRmaMarca] = React.useState("");
   const [filterRmaEstatus, setFilterRmaEstatus] = React.useState("");
   const [filterRmaFecha, setFilterRmaFecha] = React.useState("");
+
+  const activeRmaFilters = [
+    filterRmaMarca,
+    filterRmaEstatus,
+    filterRmaFecha,
+  ].filter(Boolean).length;
   const [onlyMyRma, setOnlyMyRma] = React.useState(false);
   const [onlyPendingRma, setOnlyPendingRma] = React.useState(false);
 
@@ -1425,34 +1441,60 @@ export function GarantiasClient({
       {/* VISTA 1 & 2: SALIDAS DEFINITIVAS Y TEMPORALES */}
       {(activeTab === "def" || activeTab === "temp") && (
         <div className="space-y-4">
-          {/* BARRA DE FILTROS COMPLETA (Screenshot 2) */}
-          <div className="p-3.5 rounded-xl border border-border bg-card shadow-sm space-y-3">
-            <div className="flex items-center gap-2 flex-wrap">
+          {/* BARRA DE FILTROS COMPLETA */}
+          <div className="p-3 sm:p-3.5 rounded-xl border border-border bg-card shadow-sm space-y-3">
+            <div className="flex items-center gap-2">
               {/* Buscador */}
-              <div className="relative min-w-[220px] flex-1">
+              <div className="relative min-w-0 flex-1">
                 <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
                 <input
                   type="text"
                   value={search}
                   onChange={(e) => setSearch(e.target.value)}
                   placeholder="Buscar boleta, cliente, serie, ticket..."
-                  className="w-full pl-9 pr-3 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  className="w-full pl-9 pr-8 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
                 />
                 {search && (
                   <button
                     onClick={() => setSearch("")}
                     className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
                   >
-                    <X className="h-3 w-3" />
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 )}
               </div>
 
+              <button
+                type="button"
+                onClick={() => setMobileFiltersOpen((v) => !v)}
+                className={`md:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold shrink-0 transition-colors ${
+                  mobileFiltersOpen || activeDefTempFilters > 0
+                    ? "border-brand-500 bg-brand-500/10 text-brand-600 dark:text-brand-400"
+                    : "border-border bg-background text-foreground hover:bg-muted"
+                }`}
+              >
+                <Filter className="h-3.5 w-3.5" />
+                <span>Filtros</span>
+                {activeDefTempFilters > 0 && (
+                  <span className="px-1.5 py-0.2 rounded-full bg-brand-500 text-white text-[10px] font-bold">
+                    {activeDefTempFilters}
+                  </span>
+                )}
+              </button>
+            </div>
+
+            <div
+              className={
+                mobileFiltersOpen
+                  ? "grid grid-cols-1 sm:grid-cols-2 gap-2 pt-2 border-t border-border/50 md:border-t-0 md:pt-0 md:flex md:items-center md:gap-2 md:flex-wrap"
+                  : "hidden md:flex md:items-center md:gap-2 md:flex-wrap"
+              }
+            >
               {/* Categorías */}
               <select
                 value={filterCategoria}
                 onChange={(e) => setFilterCategoria(e.target.value)}
-                className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                className="w-full md:w-auto px-2.5 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
               >
                 <option value="">Todas las categorías</option>
                 {Object.entries(CAT_LABELS).map(([k, label]) => (
@@ -1466,7 +1508,7 @@ export function GarantiasClient({
               <select
                 value={filterDevStatus}
                 onChange={(e) => setFilterDevStatus(e.target.value as any)}
-                className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
+                className="w-full md:w-auto px-2.5 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
               >
                 <option value="todos">DEV: Todos</option>
                 <option value="aprobado">Aprobado (Con DEV)</option>
@@ -1474,11 +1516,11 @@ export function GarantiasClient({
                 <option value="pendiente">Pendiente</option>
               </select>
 
-              {/* Propietario: Todos (Screenshot 2) */}
+              {/* Propietario */}
               <select
                 value={filterOwner}
                 onChange={(e) => setFilterOwner(e.target.value)}
-                className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
+                className="w-full md:w-auto px-2.5 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500 font-medium"
               >
                 <option value="">Propietario: Todos</option>
                 {distinctOwners.map((owner) => (
@@ -1492,7 +1534,7 @@ export function GarantiasClient({
               <select
                 value={filterSede}
                 onChange={(e) => setFilterSede(e.target.value)}
-                className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                className="w-full md:w-auto px-2.5 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
               >
                 <option value="">Todas las Sedes</option>
                 {SEDES.map((s) => (
@@ -1503,25 +1545,27 @@ export function GarantiasClient({
               </select>
 
               {/* Rango Desde / Hasta */}
-              <input
-                type="date"
-                value={filterFechaDesde}
-                onChange={(e) => setFilterFechaDesde(e.target.value)}
-                className="px-2 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
-                title="Fecha desde"
-              />
-              <input
-                type="date"
-                value={filterFechaHasta}
-                onChange={(e) => setFilterFechaHasta(e.target.value)}
-                className="px-2 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
-                title="Fecha hasta"
-              />
+              <div className="grid grid-cols-2 gap-2 md:flex md:items-center md:gap-2">
+                <input
+                  type="date"
+                  value={filterFechaDesde}
+                  onChange={(e) => setFilterFechaDesde(e.target.value)}
+                  className="w-full md:w-auto px-2 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  title="Fecha desde"
+                />
+                <input
+                  type="date"
+                  value={filterFechaHasta}
+                  onChange={(e) => setFilterFechaHasta(e.target.value)}
+                  className="w-full md:w-auto px-2 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  title="Fecha hasta"
+                />
+              </div>
 
               {/* Botón Limpiar */}
               <button
                 onClick={handleClearFilters}
-                className="px-3 py-1.5 rounded-lg border border-border bg-muted hover:bg-muted/80 text-xs font-semibold text-foreground transition-colors"
+                className="w-full md:w-auto px-3 py-2 md:py-1.5 rounded-lg border border-border bg-muted hover:bg-muted/80 text-xs font-semibold text-foreground transition-colors"
               >
                 Limpiar
               </button>
@@ -1536,9 +1580,143 @@ export function GarantiasClient({
             </div>
           </div>
 
-          {/* TABLA DE SALIDAS */}
+          {/* TABLA Y TARJETAS MÓVILES DE SALIDAS */}
           <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-            <div className="overflow-x-auto">
+            {/* Tarjetas Móviles */}
+            <div className="md:hidden divide-y divide-border">
+              {loading && paginatedRecords.length === 0 ? (
+                <div className="p-8 text-center text-muted-foreground text-xs">
+                  <RefreshCw className="h-6 w-6 animate-spin mx-auto mb-2 text-brand-500" />
+                  <span>Cargando registros...</span>
+                </div>
+              ) : paginatedRecords.length === 0 ? (
+                <div className="p-8 text-center text-muted-foreground text-xs">
+                  <AlertCircle className="h-6 w-6 mx-auto mb-2 opacity-50" />
+                  <span>No se encontraron registros con los filtros seleccionados</span>
+                </div>
+              ) : (
+                paginatedRecords.map((r) => {
+                  const isExpanded = expandedRows[r.id];
+                  const hasDev = Boolean(r.dev && r.dev.trim() !== "" && r.dev !== "—");
+
+                  return (
+                    <div key={`m-${r.id}`} className="p-3.5 space-y-2.5">
+                      <div
+                        onClick={() => setExpandedRows((prev) => ({ ...prev, [r.id]: !prev[r.id] }))}
+                        className="cursor-pointer space-y-2"
+                      >
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            <span
+                              className={`px-2 py-0.5 rounded text-[11px] font-mono font-bold border ${
+                                (r.boleta || "").startsWith("GNC") || (r.boleta || "").startsWith("TNC")
+                                  ? "bg-purple-500/10 text-purple-600 border-purple-500/20"
+                                  : (r.boleta || "").startsWith("G")
+                                  ? "bg-brand-500/10 text-brand-600 border-brand-500/20"
+                                  : "bg-emerald-500/10 text-emerald-600 border-emerald-500/20"
+                              }`}
+                            >
+                              {r.boleta || "—"}
+                            </span>
+                            {r.ticket && (
+                              <span className="text-[11px] font-mono text-muted-foreground">#{r.ticket}</span>
+                            )}
+                            <span className="px-2 py-0.5 rounded text-[10px] font-medium bg-muted border border-border">
+                              {CAT_LABELS[r.categoria || ""] || r.categoria || "—"}
+                            </span>
+                          </div>
+                          {isExpanded ? (
+                            <ChevronDown className="h-4 w-4 text-brand-500 shrink-0" />
+                          ) : (
+                            <ChevronRight className="h-4 w-4 text-muted-foreground shrink-0" />
+                          )}
+                        </div>
+
+                        <div>
+                          <p className="font-bold text-sm text-foreground leading-snug">{r.nombre || "—"}</p>
+                          <p className="text-xs text-muted-foreground mt-0.5">
+                            {r.serie || "Sin artículo"} {r.numero_serie ? `• ${r.numero_serie}` : r.marca ? `• ${r.marca}` : ""}
+                          </p>
+                        </div>
+
+                        <div className="flex items-center justify-between gap-2 flex-wrap text-[11px]">
+                          <div className="flex items-center gap-2 text-muted-foreground">
+                            <span>{r.fecha_creacion ? r.fecha_creacion.slice(0, 10) : "—"}</span>
+                            <span>•</span>
+                            <span>{r.sede || "—"}</span>
+                          </div>
+                          <div>
+                            {r.tipo === "salida_definitiva" ? (
+                              hasDev ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                  <Check className="h-3 w-3" /> {r.dev}
+                                </span>
+                              ) : estaPorAprobar(r) ? (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                                  <Clock className="h-3 w-3" /> Por Aprobar
+                                </span>
+                              ) : null
+                            ) : hasDev ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-mono font-bold bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                                <Check className="h-3 w-3" /> {r.dev}
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[10px] font-medium bg-amber-500/10 text-amber-600 border border-amber-500/20">
+                                <Clock className="h-3 w-3" /> Sin DEV
+                              </span>
+                            )}
+                          </div>
+                        </div>
+                      </div>
+
+                      {isExpanded && (
+                        <div className="p-2.5 rounded-xl bg-muted/30 border border-border/60 text-xs space-y-1.5">
+                          <div className="flex justify-between gap-2">
+                            <span className="text-muted-foreground">Marca / Cant.:</span>
+                            <span className="font-semibold text-right">{r.marca || "—"} ({r.cantidad || 1})</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-muted-foreground">Factura:</span>
+                            <span className="font-mono text-right">{r.factura || "—"}</span>
+                          </div>
+                          <div className="flex justify-between gap-2">
+                            <span className="text-muted-foreground">Motivo / RMA:</span>
+                            <span className="text-right">{MOT_LABELS[r.motivo || ""] || r.motivo || "—"} {r.ticket_rma ? `(${r.ticket_rma})` : ""}</span>
+                          </div>
+                          {r.falla && (
+                            <p className="text-[11px] pt-1 border-t border-border/50">
+                              <strong className="text-foreground">Falla:</strong> {r.falla}
+                            </p>
+                          )}
+                          {r.descripcion && (
+                            <p className="text-[11px]">
+                              <strong className="text-foreground">Descripción:</strong> {r.descripcion}
+                            </p>
+                          )}
+                        </div>
+                      )}
+
+                      <div className="grid grid-cols-2 gap-2 pt-1">
+                        <button
+                          onClick={() => setEditingRecord(r)}
+                          className="py-2 rounded-lg bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 border border-amber-500/20 text-xs font-semibold flex items-center justify-center gap-1.5"
+                        >
+                          <Edit className="h-3.5 w-3.5" /> Editar
+                        </button>
+                        <button
+                          onClick={() => setDeletingRecord(r)}
+                          className="py-2 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 border border-rose-500/20 text-xs font-semibold flex items-center justify-center gap-1.5"
+                        >
+                          <Trash2 className="h-3.5 w-3.5" /> Eliminar
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })
+              )}
+            </div>
+
+            <div className="hidden md:block overflow-x-auto">
               <table className="w-full text-left text-xs border-collapse">
                 <thead>
                   <tr className="bg-muted/40 border-b border-border text-muted-foreground uppercase text-[10px] tracking-wider font-semibold">
@@ -1849,16 +2027,52 @@ export function GarantiasClient({
                 REGISTROS RMA
               </div>
 
-              {/* BARRA DE FILTROS RMA (Screenshot 5) */}
-              <div className="p-3.5 rounded-xl border border-border bg-card shadow-sm space-y-3">
-                <div className="flex items-center gap-2.5 flex-wrap">
+              {/* BARRA DE FILTROS RMA */}
+              <div className="p-3 sm:p-3.5 rounded-xl border border-border bg-card shadow-sm space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="relative flex-1 min-w-0">
+                    <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
+                    <input
+                      type="text"
+                      value={search}
+                      onChange={(e) => setSearch(e.target.value)}
+                      placeholder="Buscar ticket, cliente, serie..."
+                      className="w-full pl-9 pr-3 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                    />
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setMobileFiltersOpen((v) => !v)}
+                    className={`md:hidden inline-flex items-center gap-1.5 px-3 py-2 rounded-lg border text-xs font-semibold shrink-0 transition-colors ${
+                      mobileFiltersOpen || activeRmaFilters > 0
+                        ? "border-brand-500 bg-brand-500/10 text-brand-600 dark:text-brand-400"
+                        : "border-border bg-background text-foreground hover:bg-muted"
+                    }`}
+                  >
+                    <Filter className="h-3.5 w-3.5" />
+                    <span>Filtros</span>
+                    {activeRmaFilters > 0 && (
+                      <span className="px-1.5 py-0.2 rounded-full bg-brand-500 text-white text-[10px] font-bold">
+                        {activeRmaFilters}
+                      </span>
+                    )}
+                  </button>
+                </div>
+
+                <div
+                  className={
+                    mobileFiltersOpen
+                      ? "grid grid-cols-1 sm:grid-cols-3 gap-2.5 pt-2 border-t border-border/50 md:border-t-0 md:pt-0 md:flex md:items-end md:gap-2.5 md:flex-wrap"
+                      : "hidden md:flex md:items-end md:gap-2.5 md:flex-wrap"
+                  }
+                >
                   {/* Marca */}
                   <div className="flex flex-col gap-1">
                     <span className="text-[10px] font-semibold text-muted-foreground uppercase">Marca</span>
                     <select
                       value={filterRmaMarca}
                       onChange={(e) => setFilterRmaMarca(e.target.value)}
-                      className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      className="w-full md:w-auto px-2.5 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
                     >
                       <option value="">Todas</option>
                       {distinctRmaMarcas.map((m) => (
@@ -1875,7 +2089,7 @@ export function GarantiasClient({
                     <select
                       value={filterRmaEstatus}
                       onChange={(e) => setFilterRmaEstatus(e.target.value)}
-                      className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      className="w-full md:w-auto px-2.5 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
                     >
                       <option value="">Todos</option>
                       {distinctRmaEstatus.map((est) => (
@@ -1893,84 +2107,160 @@ export function GarantiasClient({
                       type="date"
                       value={filterRmaFecha}
                       onChange={(e) => setFilterRmaFecha(e.target.value)}
-                      className="px-2 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
+                      className="w-full md:w-auto px-2 py-2 md:py-1.5 rounded-lg border border-border bg-background text-base md:text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
                     />
                   </div>
 
-                  {/* Buscar */}
-                  <div className="flex flex-col gap-1 flex-1 min-w-[200px]">
-                    <span className="text-[10px] font-semibold text-muted-foreground uppercase">Buscar</span>
-                    <div className="relative">
-                      <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
-                      <input
-                        type="text"
-                        value={search}
-                        onChange={(e) => setSearch(e.target.value)}
-                        placeholder="Ticket, cliente, serie..."
-                        className="w-full pl-8 pr-3 py-1.5 rounded-lg border border-border bg-background text-xs focus:outline-none focus:ring-1 focus:ring-brand-500"
-                      />
-                    </div>
-                  </div>
+                  <button
+                    onClick={handleClearFilters}
+                    className="w-full md:w-auto px-3 py-2 md:py-1.5 rounded-lg border border-border bg-muted hover:bg-muted/80 text-xs font-semibold transition-colors"
+                  >
+                    Limpiar
+                  </button>
+                </div>
 
-                  {/* Botones de acción derecha (Screenshot 5) */}
-                  <div className="flex items-end gap-1.5 pt-4 flex-wrap">
-                    <button
-                      onClick={handleClearFilters}
-                      className="px-3 py-1.5 rounded-lg border border-border bg-muted hover:bg-muted/80 text-xs font-semibold transition-colors"
-                    >
-                      Limpiar
-                    </button>
+                {/* Botones de acción RMA */}
+                <div className="grid grid-cols-2 sm:flex sm:items-center sm:flex-wrap gap-1.5 pt-1 border-t border-border/50">
+                  <button
+                    onClick={exportCurrentViewToExcel}
+                    className="px-3 py-2 sm:py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors inline-flex items-center justify-center gap-1 shadow-sm"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span>Excel (Todo)</span>
+                  </button>
 
-                    <button
-                      onClick={exportCurrentViewToExcel}
-                      className="px-3 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold transition-colors inline-flex items-center gap-1 shadow-sm"
-                    >
-                      <Download className="h-3.5 w-3.5" />
-                      <span>Excel (Todo)</span>
-                    </button>
+                  <button
+                    onClick={() => setOnlyMyRma((v) => !v)}
+                    className={`px-3 py-2 sm:py-1.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center justify-center gap-1 shadow-sm ${
+                      onlyMyRma
+                        ? "bg-blue-700 text-white ring-2 ring-blue-400"
+                        : "bg-blue-600 hover:bg-blue-700 text-white"
+                    }`}
+                    title="Filtrar trámites registrados por el usuario actual"
+                  >
+                    <User className="h-3.5 w-3.5" />
+                    <span>Mis RMAs</span>
+                  </button>
 
-                    <button
-                      onClick={() => setOnlyMyRma((v) => !v)}
-                      className={`px-3 py-1.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center gap-1 shadow-sm ${
-                        onlyMyRma
-                          ? "bg-blue-700 text-white ring-2 ring-blue-400"
-                          : "bg-blue-600 hover:bg-blue-700 text-white"
-                      }`}
-                      title="Filtrar trámites registrados por el usuario actual"
-                    >
-                      <User className="h-3.5 w-3.5" />
-                      <span>Mis RMAs</span>
-                    </button>
+                  <button
+                    onClick={() => setPendientesModalOpen(true)}
+                    className="px-3 py-2 sm:py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors inline-flex items-center justify-center gap-1 shadow-sm"
+                    title="Ver trámites con campos incompletos"
+                  >
+                    <AlertCircle className="h-3.5 w-3.5" />
+                    <span>Pendientes ({rmaIncompletos.length})</span>
+                  </button>
 
-                    <button
-                      onClick={() => setPendientesModalOpen(true)}
-                      className="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold transition-colors inline-flex items-center gap-1 shadow-sm"
-                      title="Ver trámites con campos incompletos"
-                    >
-                      <AlertCircle className="h-3.5 w-3.5" />
-                      <span>Pendientes ({rmaIncompletos.length})</span>
-                    </button>
-
-                    <label
-                      className="px-3 py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-bold transition-colors inline-flex items-center gap-1 cursor-pointer shadow-sm"
-                      title="Subir Excel para contrastar consecutivos y detectar faltantes"
-                    >
-                      <Upload className="h-3.5 w-3.5" />
-                      <span>Comparar Excel</span>
-                      <input
-                        type="file"
-                        accept=".xlsx,.xls"
-                        className="hidden"
-                        onChange={handleCompareExcel}
-                      />
-                    </label>
-                  </div>
+                  <label
+                    className="px-3 py-2 sm:py-1.5 rounded-lg bg-zinc-900 hover:bg-black text-white text-xs font-bold transition-colors inline-flex items-center justify-center gap-1 cursor-pointer shadow-sm"
+                    title="Subir Excel para contrastar consecutivos y detectar faltantes"
+                  >
+                    <Upload className="h-3.5 w-3.5" />
+                    <span>Comparar Excel</span>
+                    <input
+                      type="file"
+                      accept=".xlsx,.xls"
+                      className="hidden"
+                      onChange={handleCompareExcel}
+                    />
+                  </label>
                 </div>
               </div>
 
-              {/* TABLA RMA PREMIUM CON LAS 13 COLUMNAS EXACTAS (Screenshot 5) */}
+              {/* TABLA Y TARJETAS RMA */}
               <div className="rounded-xl border border-border bg-card shadow-sm overflow-hidden">
-                <div className="overflow-x-auto">
+                <div className="md:hidden divide-y divide-border">
+                  {paginatedRecords.length === 0 ? (
+                    <div className="p-8 text-center text-muted-foreground text-xs">
+                      <AlertCircle className="h-6 w-6 mx-auto mb-2 opacity-50" />
+                      <span>No hay registros RMA con estos filtros</span>
+                    </div>
+                  ) : (
+                    paginatedRecords.map((r) => {
+                      const esCerrado = r.estatus && ESTATUS_CERRADOS.includes(r.estatus);
+                      const fechaBase = r.fecha_rma || r.fecha_creacion;
+                      const tiempoTranscurrido = formatTimeElapsed(fechaBase, r.fecha_modificacion, r.estatus);
+                      const clean = (v: any) => (v ? v.toString().trim().replace(/^[\-\s—]+$/, "") : "");
+                      const faltan: string[] = [];
+                      if (!clean(r.ticket_rma)) faltan.push("Ticket RMA");
+                      if (!clean(r.fecha_rma)) faltan.push("Fecha RMA");
+                      if (!clean(r.serie_fabrica)) faltan.push("Serie Equipo Nuevo");
+                      if (!clean(r.estatus)) faltan.push("Estatus");
+
+                      return (
+                        <div key={`rma-m-${r.id}`} className="p-3.5 space-y-2.5">
+                          <div className="flex items-start justify-between gap-2">
+                            <div className="flex items-center gap-1.5 flex-wrap">
+                              <span className="font-mono font-bold text-xs px-2 py-0.5 rounded bg-muted border border-border">
+                                {r.boleta || "—"}
+                              </span>
+                              {r.ticket && <span className="font-mono text-xs text-muted-foreground">#{r.ticket}</span>}
+                              {r.marca && (
+                                <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-brand-500/10 text-brand-600">
+                                  {r.marca}
+                                </span>
+                              )}
+                            </div>
+                            {faltan.length === 0 ? (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-emerald-500/15 text-emerald-600 border border-emerald-500/25 shrink-0">
+                                ✓ COMPLETO
+                              </span>
+                            ) : (
+                              <span className="px-1.5 py-0.5 rounded text-[9px] font-bold bg-amber-500/15 text-amber-600 border border-amber-500/25 shrink-0">
+                                ⚠ {faltan.length} PEND
+                              </span>
+                            )}
+                          </div>
+
+                          <div>
+                            <p className="font-bold text-sm text-foreground">{r.nombre || "—"}</p>
+                            <p className="text-xs text-muted-foreground font-mono mt-0.5 truncate">
+                              Serie: {r.serie || "—"} {clean(r.serie_fabrica) ? `→ ${r.serie_fabrica}` : ""}
+                            </p>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2 text-[11px] p-2 rounded-lg bg-muted/30 border border-border/50">
+                            <div>
+                              <span className="text-muted-foreground block text-[10px]">Ticket RMA</span>
+                              <span className="font-mono font-semibold">{clean(r.ticket_rma) || "PENDIENTE"}</span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block text-[10px]">Tiempo</span>
+                              <span suppressHydrationWarning className={`font-mono font-semibold ${esCerrado ? "text-emerald-500" : "text-foreground"}`}>
+                                {tiempoTranscurrido}
+                              </span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block text-[10px]">Estatus</span>
+                              <span className="font-semibold">{r.estatus ? KPI_ESTATUS_LABELS[r.estatus] || r.estatus : "PENDIENTE"}</span>
+                            </div>
+                            <div>
+                              <span className="text-muted-foreground block text-[10px]">Registró</span>
+                              <span className="truncate block">{r.registrado_por || "—"}</span>
+                            </div>
+                          </div>
+
+                          <div className="grid grid-cols-2 gap-2">
+                            <button
+                              onClick={() => setEditingRecord(r)}
+                              className="py-2 rounded-lg bg-amber-500/10 text-amber-600 hover:bg-amber-500/20 border border-amber-500/20 text-xs font-semibold flex items-center justify-center gap-1.5"
+                            >
+                              <Edit className="h-3.5 w-3.5" /> Editar
+                            </button>
+                            <button
+                              onClick={() => setDeletingRecord(r)}
+                              className="py-2 rounded-lg bg-rose-500/10 text-rose-600 hover:bg-rose-500/20 border border-rose-500/20 text-xs font-semibold flex items-center justify-center gap-1.5"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" /> Eliminar
+                            </button>
+                          </div>
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs border-collapse">
                     <thead>
                       <tr className="bg-muted/40 border-b border-border text-muted-foreground uppercase text-[10px] tracking-wider font-bold">
@@ -2689,7 +2979,7 @@ export function GarantiasClient({
       {/* MODAL 1: AUDIT DETAIL MODAL (Al presionar Audit en Control de Calidad) */}
       {auditModalData.isOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-5xl bg-card border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+          <div className="w-full max-w-5xl bg-card border border-border rounded-2xl shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden">
             <div className="p-4 border-b border-border flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-foreground">{auditModalData.title}</h3>
@@ -2793,7 +3083,7 @@ export function GarantiasClient({
       {/* MODAL 2: COMPARAR EXCEL (Al presionar Comparar Excel en Registros RMA) */}
       {compareModalData.isOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl bg-card border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+          <div className="w-full max-w-4xl bg-card border border-border rounded-2xl shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden">
             <div className="p-4 border-b border-border flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-foreground">Comparativa de Boletas Excel vs Sistema</h3>
@@ -2858,7 +3148,7 @@ export function GarantiasClient({
       {/* MODAL 3: PENDIENTES RMA (Al presionar Pendientes en RMA) */}
       {pendientesModalOpen && (
         <div className="fixed inset-0 z-50 bg-black/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="w-full max-w-4xl bg-card border border-border rounded-2xl shadow-2xl flex flex-col max-h-[85vh] overflow-hidden">
+          <div className="w-full max-w-4xl bg-card border border-border rounded-2xl shadow-2xl flex flex-col max-h-[90dvh] overflow-hidden">
             <div className="p-4 border-b border-border flex items-center justify-between">
               <div>
                 <h3 className="text-sm font-bold text-foreground">

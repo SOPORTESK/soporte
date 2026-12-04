@@ -463,8 +463,8 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
       </div>
 
       {/* ── Barra de Búsqueda y Filtros ── */}
-      <div className="px-3 sm:px-6 py-2.5 border-b border-border/40 bg-card/20 flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
-        <div className="flex items-center gap-2 flex-1 max-w-sm">
+      <div className="px-3 sm:px-6 py-2.5 border-b border-border/40 bg-card/20 flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 sm:gap-3 shrink-0">
+        <div className="flex items-center gap-2 flex-1 sm:max-w-sm">
           <div className="relative w-full">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
             <input
@@ -472,7 +472,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
               placeholder="Buscar eventos o tareas..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-border bg-background text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-violet-500"
+              className="w-full pl-8 pr-3 py-2 sm:py-1.5 rounded-xl border border-border bg-background text-base sm:text-xs text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-1 focus:ring-violet-500"
             />
             {searchQuery && (
               <button
@@ -485,14 +485,14 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
           </div>
         </div>
 
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
           {/* Filtro asignado */}
-          <div className="flex items-center gap-1 text-xs">
-            <Filter className="h-3 w-3 text-muted-foreground" />
+          <div className="flex items-center gap-1 text-xs flex-1 sm:flex-initial">
+            <Filter className="h-3 w-3 text-muted-foreground shrink-0" />
             <select
               value={filterAssigned}
               onChange={(e) => setFilterAssigned(e.target.value as any)}
-              className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-violet-500 cursor-pointer max-w-[170px] truncate"
+              className="w-full sm:w-auto rounded-lg border border-border bg-background px-2.5 py-1.5 sm:py-1 text-base sm:text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-violet-500 cursor-pointer sm:max-w-[170px] truncate"
             >
               <option value="all">Todo el equipo</option>
               <option value="mine">Solo asignado a mí</option>
@@ -512,7 +512,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
               <select
                 value={filterPriority}
                 onChange={(e) => setFilterPriority(e.target.value)}
-                className="rounded-lg border border-border bg-background px-2.5 py-1 text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-violet-500 cursor-pointer"
+                className="rounded-lg border border-border bg-background px-2.5 py-1.5 sm:py-1 text-base sm:text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-violet-500 cursor-pointer"
               >
                 <option value="all">Todas las prioridades</option>
                 <option value="alta">Prioridad Alta</option>
@@ -546,10 +546,50 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
       </div>
 
       {/* ── CUERPO PRINCIPAL SEGÚN PESTAÑA ── */}
-      <div className="flex-1 min-h-0 overflow-y-auto p-6">
+      <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6">
         {activeTab === "calendar" ? (
           /* ── VISTA 1: CALENDARIO MENSUAL + TIMELINE DEL DÍA ── */
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-h-full">
+          <>
+          {/* Tira rápida de 7 días en móvil */}
+          <div className="md:hidden mb-3 flex items-center gap-1.5 overflow-x-auto pb-1 scrollbar-none">
+            {Array.from({ length: 7 }, (_, offset) => {
+              const base = new Date(`${selectedDate}T12:00:00`);
+              base.setDate(base.getDate() + (offset - 2));
+              const dStr = `${base.getFullYear()}-${String(base.getMonth() + 1).padStart(2, "0")}-${String(base.getDate()).padStart(2, "0")}`;
+              const dow = (base.getDay() + 6) % 7;
+              const hasEvt = filteredEvents.some((e) => e.date === dStr);
+              const hasTsk = filteredTasks.some((t) => t.due_date === dStr && t.status !== "completed");
+              const isSel = dStr === selectedDate;
+              const isTdy = dStr === todayStr;
+              return (
+                <button
+                  key={dStr}
+                  type="button"
+                  onClick={() => {
+                    setSelectedDate(dStr);
+                    setCurrentYear(base.getFullYear());
+                    setCurrentMonth(base.getMonth());
+                  }}
+                  className={`flex flex-col items-center justify-center min-w-[48px] py-2 px-2 rounded-xl border transition-all shrink-0 ${
+                    isSel
+                      ? "bg-violet-600 text-white border-violet-500 shadow-sm"
+                      : isTdy
+                      ? "bg-violet-500/10 text-violet-400 border-violet-500/30"
+                      : "bg-card text-muted-foreground border-border"
+                  }`}
+                >
+                  <span className="text-[10px] font-bold uppercase">{DAY_NAMES[dow]}</span>
+                  <span className="text-sm font-black tabular-nums">{base.getDate()}</span>
+                  <div className="flex items-center gap-0.5 h-1.5 mt-0.5">
+                    {hasEvt && <span className={`h-1.5 w-1.5 rounded-full ${isSel ? "bg-white" : "bg-violet-400"}`} />}
+                    {hasTsk && <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />}
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-6 min-h-full">
             {/* Calendario mensual interactivo (8 cols) */}
             <div className="lg:col-span-8 flex flex-col space-y-4">
               {/* Controles del mes */}
@@ -840,6 +880,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
               </div>
             </div>
           </div>
+          </>
         ) : (
           /* ── VISTA 2: LISTA DE TAREAS Y KANBAN BOARD ── */
           <div className="space-y-6">

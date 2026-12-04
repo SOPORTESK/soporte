@@ -1462,9 +1462,9 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
   const categoriesAvailable = Array.from(new Set(timeline.map((t) => t.category).filter(Boolean)));
 
   return (
-    <div className="h-full flex flex-col bg-background overflow-hidden">
+    <div className="min-h-0 lg:h-full flex flex-col bg-background lg:overflow-hidden">
       {/* ── HEADER PRINCIPAL PREMIUM ── */}
-      <div className="border-b border-border bg-card/60 backdrop-blur-md px-6 py-4 flex-shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div className="border-b border-border bg-card/60 backdrop-blur-md px-3.5 sm:px-6 py-3 sm:py-4 flex-shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
         <div className="flex items-center gap-3">
           <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white grid place-items-center shadow-md shadow-violet-600/20">
             <Activity className="h-5 w-5" />
@@ -1518,8 +1518,8 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
 
           {/* Selector de Fecha(s) */}
           {dateRangeMode === "single" ? (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background shadow-sm text-xs font-semibold">
-              <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background shadow-sm text-base sm:text-xs font-semibold">
+              <Calendar className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
               <input
                 type="date"
                 value={selectedDate}
@@ -1527,18 +1527,18 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
                   setSelectedDate(e.target.value);
                   setSelectedEndDate(undefined);
                 }}
-                className="bg-transparent text-foreground focus:outline-none cursor-pointer"
+                className="bg-transparent text-foreground focus:outline-none cursor-pointer text-base sm:text-xs"
               />
             </div>
           ) : (
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border bg-background shadow-sm text-xs font-semibold">
-              <Calendar className="h-3.5 w-3.5 text-violet-400 shrink-0" />
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border border-border bg-background shadow-sm text-xs font-semibold w-full sm:w-auto">
+              <Calendar className="h-3.5 w-3.5 text-violet-400 shrink-0 hidden sm:inline" />
               <span className="text-[10px] text-muted-foreground uppercase font-bold">Desde:</span>
               <input
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-foreground focus:outline-none cursor-pointer"
+                className="bg-transparent text-foreground focus:outline-none cursor-pointer text-base sm:text-xs min-w-0 flex-1 sm:flex-none"
               />
               <span className="text-muted-foreground font-bold">→</span>
               <span className="text-[10px] text-muted-foreground uppercase font-bold">Hasta:</span>
@@ -1546,40 +1546,40 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
                 type="date"
                 value={selectedEndDate || selectedDate}
                 onChange={(e) => setSelectedEndDate(e.target.value)}
-                className="bg-transparent text-foreground focus:outline-none cursor-pointer"
+                className="bg-transparent text-foreground focus:outline-none cursor-pointer text-base sm:text-xs min-w-0 flex-1 sm:flex-none"
               />
             </div>
           )}
 
           {/* Atajos Rápidos de Fechas */}
-          <div className="hidden xl:flex items-center gap-1">
+          <div className="flex items-center gap-1 overflow-x-auto max-w-full scrollbar-none">
             <button
               onClick={() => handleSuiteDatePreset("hoy")}
-              className="px-2 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
             >
               Hoy
             </button>
             <button
               onClick={() => handleSuiteDatePreset("ayer")}
-              className="px-2 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
             >
               Ayer
             </button>
             <button
               onClick={() => handleSuiteDatePreset("7d")}
-              className="px-2 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
             >
               7d
             </button>
             <button
               onClick={() => handleSuiteDatePreset("15d")}
-              className="px-2 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
             >
               15d
             </button>
             <button
               onClick={() => handleSuiteDatePreset("mes")}
-              className="px-2 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors"
+              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
             >
               Mes
             </button>
@@ -1624,7 +1624,7 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
       </div>
 
       {/* ── BARRA HORIZONTAL DE COLABORADORES ── */}
-      <div className="border-b border-border bg-card/30 px-6 py-2.5 flex-shrink-0 flex items-center gap-2 overflow-x-auto scrollbar-none">
+      <div className="border-b border-border bg-card/30 px-3.5 sm:px-6 py-2.5 flex-shrink-0 flex items-center gap-2 overflow-x-auto scrollbar-none">
         <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground shrink-0 mr-1 flex items-center gap-1.5">
           <Users className="h-3.5 w-3.5" /> Equipo:
         </span>
@@ -1664,7 +1664,7 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
       </div>
 
       {/* ── NAVEGACIÓN POR PESTAÑAS ── */}
-      <div className="border-b border-border px-6 flex-shrink-0 bg-card/20 flex items-center gap-1 overflow-x-auto scrollbar-none">
+      <div className="border-b border-border px-3.5 sm:px-6 flex-shrink-0 bg-card/20 flex items-center gap-1 overflow-x-auto scrollbar-none">
         {[
           { id: "live", label: "En Vivo & Resumen", icon: Activity },
           { id: "apps", label: "Productividad & Apps", icon: Monitor },
@@ -1693,7 +1693,7 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
       </div>
 
       {/* ── CUERPO PRINCIPAL CON SCROLL ── */}
-      <div className="flex-1 overflow-y-auto p-6 space-y-6">
+      <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-4 sm:space-y-6">
         {/* PESTAÑA 1: EN VIVO & RESUMEN */}
         {activeTab === "live" && (
           <div className="space-y-6">
@@ -2426,7 +2426,7 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
           onClick={() => setEditingLog(null)}
         >
           <div
-            className="w-full max-w-md rounded-2xl bg-card border border-border/80 shadow-2xl p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground"
+            className="w-full max-w-md max-h-[90dvh] overflow-y-auto rounded-2xl bg-card border border-border/80 shadow-2xl p-4 sm:p-6 space-y-4 animate-in zoom-in-95 duration-150 text-foreground"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between pb-3 border-b border-border/60">

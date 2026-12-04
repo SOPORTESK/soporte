@@ -155,7 +155,7 @@ export function EvolutionConfigPanel() {
       </div>
 
       <div className="mt-3 p-3 rounded-xl border border-amber-500/30 bg-amber-500/5">
-        <div className="flex items-center justify-between gap-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div className="flex-1">
             <p className="text-xs font-bold text-amber-600">Recuperación de servicios</p>
             <p className="text-[10px] text-muted-foreground">Use este botón si el autoarranque falló y WhatsApp no responde. Reinicia PostgreSQL, Evolution API y la app.</p>
@@ -163,14 +163,14 @@ export function EvolutionConfigPanel() {
           <button
             onClick={handleRestart}
             disabled={restarting}
-            className="px-4 py-2 rounded-lg text-sm font-medium bg-amber-500 text-white hover:bg-amber-600 disabled:opacity-40 transition-colors flex items-center gap-2 shrink-0"
+            className="w-full sm:w-auto justify-center px-4 py-2 rounded-lg text-sm font-medium bg-amber-500 text-white hover:bg-amber-600 disabled:opacity-40 transition-colors flex items-center gap-2 shrink-0"
           >
             <Power className={`h-3.5 w-3.5 ${restarting ? "animate-spin" : ""}`} />
             {restarting ? "Reiniciando..." : "Reiniciar servicios"}
           </button>
         </div>
         {services && (
-          <div className="mt-3 grid grid-cols-3 gap-2">
+          <div className="mt-3 grid grid-cols-1 sm:grid-cols-3 gap-2">
             {([
               { label: "PostgreSQL", up: services.pg },
               { label: "Evolution", up: services.evolution },

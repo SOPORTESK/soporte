@@ -370,7 +370,7 @@ export function AiConfigPanel() {
       <div className="absolute -top-32 right-0 h-64 w-64 rounded-full bg-violet-500/5 blur-3xl pointer-events-none" />
 
       {/* ── HEADER ─────────────────────────────────────────────────────── */}
-      <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-6 py-5 border-b border-border">
+      <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-4 px-4 sm:px-6 py-4 sm:py-5 border-b border-border">
         <div className="flex items-center gap-3">
           <span className="inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-gradient-to-br from-slate-700 to-slate-900 dark:from-slate-600 dark:to-slate-800 shadow-lg">
             <Cpu className="h-5 w-5 text-white" />
@@ -398,19 +398,19 @@ export function AiConfigPanel() {
             { n: nokey, label: "Sin key",     cls: "text-amber-500",        dot: "bg-amber-500" },
             { n: pend,  label: "Sin validar", cls: "text-muted-foreground", dot: "bg-muted-foreground/40" },
           ].map(k => (
-            <div key={k.label} className="px-6 py-4">
+            <div key={k.label} className="px-4 sm:px-6 py-3 sm:py-4">
               <div className="flex items-center gap-2">
                 <span className={`h-1.5 w-1.5 rounded-full ${k.dot}`} />
                 <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{k.label}</p>
               </div>
-              <p className={`text-3xl font-black tabular-nums mt-1 ${k.cls}`}>{k.n}</p>
+              <p className={`text-2xl sm:text-3xl font-black tabular-nums mt-1 ${k.cls}`}>{k.n}</p>
             </div>
           ))}
         </div>
       )}
 
-      {/* ── PROVEEDORES (con scroll) ───────────────────────────────────── */}
-      <div className="relative divide-y divide-border overflow-y-auto" style={{ maxHeight: "min(70vh, 640px)" }}>
+      {/* ── PROVEEDORES (scroll en escritorio, natural en móvil) ──────── */}
+      <div className="relative divide-y divide-border lg:max-h-[min(70vh,640px)] lg:overflow-y-auto">
         {loading ? (
           <div className="p-6 space-y-4">
             {[1, 2, 3].map(i => <div key={i} className="h-28 rounded-2xl bg-muted/40 animate-pulse" />)}
@@ -431,7 +431,7 @@ export function AiConfigPanel() {
               {/* barra de acento del proveedor */}
               <span className={`absolute left-0 top-0 bottom-0 w-[3px] ${st.accent}`} />
 
-              <div className="pl-6 pr-6 py-5">
+              <div className="pl-4 sm:pl-6 pr-4 sm:pr-6 py-4 sm:py-5">
                 {/* Cabecera del proveedor */}
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <button onClick={() => setCollapsed(c => ({ ...c, [p.id]: !c[p.id] }))}
@@ -510,7 +510,7 @@ export function AiConfigPanel() {
                               onChange={e => setKeyValue(e.target.value)}
                               onKeyDown={e => { if (e.key === "Enter") saveKey(p.id); if (e.key === "Escape") setEditKey(null); }}
                               placeholder="Pegue una o varias API keys separadas por coma y presione Enter" autoFocus
-                              className="w-full pl-3 pr-9 py-2.5 rounded-xl border border-border bg-background text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500/40" />
+                              className="w-full pl-3 pr-9 py-2.5 rounded-xl border border-border bg-background text-base sm:text-sm font-mono focus:outline-none focus:ring-2 focus:ring-brand-500/40" />
                             <button type="button" onClick={() => setShowKey(v => !v)}
                               className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors">
                               {showKey ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}

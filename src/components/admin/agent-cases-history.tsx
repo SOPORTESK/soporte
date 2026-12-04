@@ -189,7 +189,7 @@ export function AgentCasesHistory({ cases = [] }: AgentCasesHistoryProps) {
               placeholder="Buscar por caso #ID, título, cliente, teléfono o categoría..."
               value={searchTerm}
               onChange={(e) => setSearchTerm(e.target.value)}
-              className="w-full pl-9 pr-8 py-2 bg-muted/30 border border-border rounded-xl text-xs font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500/40 transition-all"
+              className="w-full pl-9 pr-8 py-2 bg-muted/30 border border-border rounded-xl text-base sm:text-xs font-medium text-foreground placeholder:text-muted-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/40 focus:border-brand-500/40 transition-all"
             />
             {searchTerm && (
               <button
@@ -202,11 +202,11 @@ export function AgentCasesHistory({ cases = [] }: AgentCasesHistoryProps) {
           </div>
 
           {/* Filtro de Estado */}
-          <div className="flex items-center gap-2">
+          <div className="grid grid-cols-1 sm:flex sm:items-center gap-2">
             <select
               value={statusFilter}
               onChange={(e) => setStatusFilter(e.target.value)}
-              className="px-3 py-2 bg-muted/30 border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+              className="w-full sm:w-auto px-3 py-2 bg-muted/30 border border-border rounded-xl text-base sm:text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/40"
             >
               <option value="all">Todos los estados</option>
               <option value="resuelto_cerrado">Resueltos / Cerrados</option>
@@ -225,7 +225,7 @@ export function AgentCasesHistory({ cases = [] }: AgentCasesHistoryProps) {
               <select
                 value={channelFilter}
                 onChange={(e) => setChannelFilter(e.target.value)}
-                className="px-3 py-2 bg-muted/30 border border-border rounded-xl text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/40 capitalize"
+                className="w-full sm:w-auto px-3 py-2 bg-muted/30 border border-border rounded-xl text-base sm:text-xs font-semibold text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/40 capitalize"
               >
                 <option value="all">Todos los canales</option>
                 {availableChannels.map((ch) => (
@@ -269,15 +269,76 @@ export function AgentCasesHistory({ cases = [] }: AgentCasesHistoryProps) {
               type="date"
               value={customDate}
               onChange={(e) => setCustomDate(e.target.value)}
-              className="px-2.5 py-1 rounded-lg bg-muted/50 border border-border text-xs text-foreground font-mono focus:outline-none focus:ring-2 focus:ring-brand-500/40 ml-1"
+              className="px-2.5 py-1.5 sm:py-1 rounded-lg bg-muted/50 border border-border text-base sm:text-xs text-foreground font-mono focus:outline-none focus:ring-2 focus:ring-brand-500/40 ml-1"
             />
           )}
         </div>
       </div>
 
-      {/* ── TABLA CON SCROLL CONTROLADO (NO INFINITO) ── */}
-      <div className="max-h-[500px] overflow-y-auto relative divide-y divide-border/40 scrollbar-thin">
-        <table className="w-full text-sm text-left border-collapse">
+      {/* ── LISTA MÓVIL + TABLA ESCRITORIO ── */}
+      <div className="max-h-[500px] overflow-y-auto relative scrollbar-thin">
+        <div className="md:hidden divide-y divide-border/40">
+          {filteredCases.map((c) => {
+            const ci = clienteInfo(c.cliente);
+            const clientDisplayName = ci.nombre || ci.telefono || c.customer_phone || "Cliente";
+            const est = ESTADO_STYLES[c.estado] || {
+              label: c.estado?.replace("_", " "),
+              bg: "bg-muted",
+              text: "text-muted-foreground",
+              border: "border-border",
+            };
+            const { date, time } = formatDateTime(c.created_at);
+
+            return (
+              <Link
+                key={`m-${String(c.id)}`}
+                href={`/inbox?c=${c.id}`}
+                className="block p-3.5 hover:bg-muted/30 transition-colors space-y-2"
+              >
+                <div className="flex items-start justify-between gap-2">
+                  <div className="flex items-center gap-1.5 flex-wrap min-w-0">
+                    <span className="text-[10px] font-mono font-black text-muted-foreground bg-muted/60 px-1.5 py-0.5 rounded border border-border/50">
+                      #{c.id}
+                    </span>
+                    <span className={`inline-flex items-center text-[10px] font-black px-2 py-0.5 rounded-full border uppercase tracking-wider ${est.bg} ${est.text} ${est.border}`}>
+                      {est.label}
+                    </span>
+                  </div>
+                  <ExternalLink className="h-3.5 w-3.5 text-muted-foreground shrink-0 mt-0.5" />
+                </div>
+                <p className="font-bold text-sm text-foreground leading-snug">{c.title || `Caso #${c.id}`}</p>
+                <div className="flex items-center justify-between gap-2 text-[11px] text-muted-foreground flex-wrap">
+                  <span className="font-medium text-foreground/80 truncate">{clientDisplayName}</span>
+                  <div className="flex items-center gap-2 shrink-0">
+                    {c.calificacion && (
+                      <span className="inline-flex items-center gap-0.5 font-black text-amber-400">
+                        <Star className="h-3 w-3 fill-amber-400" /> {c.calificacion}
+                      </span>
+                    )}
+                    <span className="uppercase">{c.canal || "—"}</span>
+                    <span className="tabular-nums">{date} · {time}</span>
+                  </div>
+                </div>
+              </Link>
+            );
+          })}
+          {filteredCases.length === 0 && (
+            <div className="py-12 px-4 text-center space-y-2">
+              <AlertCircle className="h-7 w-7 text-muted-foreground/40 mx-auto" />
+              <p className="text-sm font-bold text-foreground">No se encontraron casos</p>
+              {hasActiveFilters && (
+                <button
+                  onClick={clearFilters}
+                  className="px-3 py-1.5 rounded-lg bg-brand-500 text-white text-xs font-bold"
+                >
+                  Restablecer filtros
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <table className="hidden md:table w-full text-sm text-left border-collapse">
           <thead className="sticky top-0 z-10 bg-muted/95 backdrop-blur border-b border-border shadow-xs">
             <tr>
               <th className="px-6 py-3 text-[10px] font-black uppercase tracking-widest text-muted-foreground">

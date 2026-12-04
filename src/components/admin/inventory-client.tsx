@@ -287,12 +287,12 @@ export function InventoryClient({ items, statsPorMarca, totalModelos, isAdmin, i
             placeholder="Buscar por marca, modelo, categoría o descripción..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2 rounded-lg border border-border bg-background text-sm"
+            className="w-full pl-9 pr-4 py-2.5 sm:py-2 rounded-lg border border-border bg-background text-base sm:text-sm"
           />
         </div>
         {(isAdmin || isSuperadmin) && (
-          <>
-            <label className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-emerald-700 text-white text-sm font-medium hover:bg-emerald-800 transition-colors cursor-pointer">
+          <div className="grid grid-cols-2 sm:flex gap-2">
+            <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-lg bg-emerald-700 text-white text-sm font-medium hover:bg-emerald-800 transition-colors cursor-pointer">
               <Upload className="h-4 w-4" />
               {isUploading ? "Subiendo..." : "Subir Excel"}
               <input
@@ -304,17 +304,32 @@ export function InventoryClient({ items, statsPorMarca, totalModelos, isAdmin, i
             </label>
             <button 
               onClick={handleCreate}
-              className="inline-flex items-center gap-2 px-4 py-2 rounded-lg bg-brand-700 text-white text-sm font-medium hover:bg-brand-800 transition-colors"
+              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-lg bg-brand-700 text-white text-sm font-medium hover:bg-brand-800 transition-colors"
             >
               <Plus className="h-4 w-4" /> Agregar
             </button>
-          </>
+          </div>
         )}
       </div>
 
-      {/* Tabla con scroll contenido y cabecera fija */}
+      {/* Lista móvil + Tabla escritorio */}
       <div className="rounded-xl border border-border bg-card overflow-hidden shadow-sm flex flex-col">
-        <div className="overflow-x-auto max-h-[560px] overflow-y-auto">
+        <div className="md:hidden divide-y divide-border">
+          {paginatedItems.map((i, idx) => (
+            <div key={`m-${i.id}-${i.modelo || ''}-${startIndex + idx}`} className="p-3.5 space-y-1.5">
+              <div className="flex items-center justify-between gap-2">
+                <span className="font-bold text-sm text-foreground">{i.marca || "—"}</span>
+                <span className="px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/10 text-violet-400 border border-violet-500/20 shrink-0">
+                  {i.categoria || "Sin categoría"}
+                </span>
+              </div>
+              <p className="font-mono text-xs text-muted-foreground">{i.modelo || "Sin modelo"}</p>
+              <p className="text-xs text-foreground/90 leading-relaxed">{i.nombre}</p>
+            </div>
+          ))}
+        </div>
+
+        <div className="hidden md:block overflow-x-auto max-h-[560px] overflow-y-auto">
           <table className="w-full text-sm">
             <thead className="bg-muted/90 backdrop-blur sticky top-0 z-10 text-left border-b border-border shadow-xs">
               <tr>

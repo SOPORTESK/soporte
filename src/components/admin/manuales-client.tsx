@@ -112,7 +112,7 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
   };
 
   return (
-    <div className="bg-card rounded-2xl border border-border p-6 shadow-sm mb-8">
+    <div className="bg-card rounded-2xl border border-border p-4 sm:p-6 shadow-sm mb-6 sm:mb-8">
       <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
         <UploadCloud className="h-5 w-5 text-brand-600" /> 
         Subir Nuevos Manuales
@@ -126,7 +126,7 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
-        className={`relative rounded-xl border-2 border-dashed p-8 transition-colors flex flex-col items-center justify-center text-center cursor-pointer
+        className={`relative rounded-xl border-2 border-dashed p-5 sm:p-8 transition-colors flex flex-col items-center justify-center text-center cursor-pointer
           ${isDragging ? "border-brand-500 bg-brand-50 dark:bg-brand-950/20" : "border-border hover:border-brand-300 hover:bg-muted/50"}
           ${uploading ? "pointer-events-none opacity-50" : ""}`}
       >
@@ -140,7 +140,8 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
         <div className="h-12 w-12 rounded-full bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 grid place-items-center mb-3">
           <UploadCloud className="h-6 w-6" />
         </div>
-        <p className="font-medium">Arrastra tus archivos aquí o haz clic para explorar</p>
+        <p className="font-medium sm:hidden">Toca aquí para seleccionar archivos</p>
+        <p className="font-medium hidden sm:block">Arrastra tus archivos aquí o haz clic para explorar</p>
         <p className="text-xs text-muted-foreground mt-1">PDF, DOCX, imágenes (OCR), audio/video (transcripción), TXT, CSV, MD, JSON, HTML (Max 10MB)</p>
       </div>
 
@@ -181,7 +182,7 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
             <button
               onClick={uploadFiles}
               disabled={uploading}
-              className="px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-medium text-sm flex items-center gap-2 transition-colors disabled:opacity-50"
+              className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-medium text-sm flex items-center gap-2 transition-colors disabled:opacity-50"
             >
               {uploading ? (
                 <>

@@ -133,34 +133,36 @@ export default function ClientesBloqueadosPage() {
       ) : (
         <div className="space-y-3">
           {clientes.map(c => (
-            <div key={c.id} className="rounded-xl border border-border bg-card p-4 flex items-start gap-4">
-              <div className="h-10 w-10 rounded-full bg-red-500/10 flex items-center justify-center shrink-0">
-                <User className="h-5 w-5 text-red-500" />
-              </div>
-              <div className="flex-1 min-w-0 space-y-1">
-                <p className="font-semibold truncate">{c.nombre}</p>
-                {c.cedula && <p className="text-xs text-muted-foreground">Cédula: {c.cedula}</p>}
-                {c.correo && <p className="text-xs text-muted-foreground">Correo: {c.correo}</p>}
-                {c.telefono && <p className="text-xs text-muted-foreground">Teléfono: {c.telefono}</p>}
-                <div className="flex flex-wrap gap-2 pt-1">
-                  <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400">
-                    <ShieldBan className="h-3 w-3" /> {c.bloqueo_contador > 0 ? `${c.bloqueo_contador} calif. negativas` : "Bloqueo manual"}
-                  </span>
-                  {c.fecha_bloqueo && (
-                    <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
-                      {new Date(c.fecha_bloqueo).toLocaleDateString("es-CR", { day: "2-digit", month: "short", year: "numeric" })}
+            <div key={c.id} className="rounded-xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-start gap-3 sm:gap-4">
+              <div className="flex items-start gap-3 flex-1 min-w-0">
+                <div className="h-10 w-10 rounded-full bg-red-500/10 flex items-center justify-center shrink-0">
+                  <User className="h-5 w-5 text-red-500" />
+                </div>
+                <div className="flex-1 min-w-0 space-y-1">
+                  <p className="font-semibold truncate">{c.nombre}</p>
+                  {c.cedula && <p className="text-xs text-muted-foreground">Cédula: {c.cedula}</p>}
+                  {c.correo && <p className="text-xs text-muted-foreground truncate">Correo: {c.correo}</p>}
+                  {c.telefono && <p className="text-xs text-muted-foreground">Teléfono: {c.telefono}</p>}
+                  <div className="flex flex-wrap gap-2 pt-1">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400">
+                      <ShieldBan className="h-3 w-3" /> {c.bloqueo_contador > 0 ? `${c.bloqueo_contador} calif. negativas` : "Bloqueo manual"}
                     </span>
+                    {c.fecha_bloqueo && (
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                        {new Date(c.fecha_bloqueo).toLocaleDateString("es-CR", { day: "2-digit", month: "short", year: "numeric" })}
+                      </span>
+                    )}
+                  </div>
+                  {c.motivo_bloqueo && (
+                    <p className="text-xs text-muted-foreground italic mt-1">{c.motivo_bloqueo}</p>
                   )}
                 </div>
-                {c.motivo_bloqueo && (
-                  <p className="text-xs text-muted-foreground italic mt-1">{c.motivo_bloqueo}</p>
-                )}
               </div>
               {puedeDesbloquear && (
                 <button
                   onClick={() => desbloquear(c)}
                   disabled={desbloqueando === c.id}
-                  className="shrink-0 flex items-center gap-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 px-3 py-1.5 text-xs font-semibold transition-colors disabled:opacity-50"
+                  className="shrink-0 w-full sm:w-auto flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 px-3 py-2 sm:py-1.5 text-xs font-semibold transition-colors disabled:opacity-50"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
                   {desbloqueando === c.id ? "Desbloqueando..." : "Desbloquear"}

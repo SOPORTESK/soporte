@@ -143,8 +143,8 @@ export function ChannelsClient({ channels, stats }: ChannelsClientProps) {
         </div>
       </header>
 
-      {/* ── PESTAÑAS PRINCIPALES (5 CANALES BALANCEADOS) ── */}
-      <nav className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
+      {/* ── PESTAÑAS PRINCIPALES (TIRA DESLIZABLE MÓVIL + 5 COLUMNAS DESKTOP) ── */}
+      <nav className="flex sm:grid sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 overflow-x-auto snap-x pb-1 sm:pb-0 scrollbar-none">
         {tabs.map(tab => {
           const Icon = tab.icon;
           const isSelected = activeTab === tab.id;
@@ -152,7 +152,7 @@ export function ChannelsClient({ channels, stats }: ChannelsClientProps) {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`p-4 rounded-2xl border transition-all text-left flex items-start gap-3 relative overflow-hidden ${
+              className={`min-w-[210px] sm:min-w-0 snap-start p-3 sm:p-4 rounded-2xl border transition-all text-left flex items-start gap-3 relative overflow-hidden shrink-0 sm:shrink ${
                 isSelected
                   ? `bg-gradient-to-br ${tab.activeColor} border-2`
                   : "bg-card border-border/60 hover:border-border hover:bg-muted/30"
