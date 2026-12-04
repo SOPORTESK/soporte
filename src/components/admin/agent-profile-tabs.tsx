@@ -30,39 +30,38 @@ export function AgentProfileTabs({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Selector de pestañas */}
-      <div className="flex items-center gap-2 border-b border-border/70 overflow-x-auto scrollbar-none">
+    <div className="space-y-5">
+      <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-border bg-card/80 overflow-x-auto max-w-full">
         <button
           type="button"
           onClick={() => handleTabChange("rendimiento")}
-          className={`flex items-center gap-2 px-5 py-3 font-black text-sm tracking-tight transition-all border-b-2 -mb-px cursor-pointer shrink-0 rounded-t-xl ${
+          className={`flex items-center gap-2 px-3.5 py-2 font-bold text-xs tracking-tight transition-all cursor-pointer shrink-0 rounded-lg ${
             activeTab === "rendimiento"
-              ? "border-violet-500 text-violet-400 bg-violet-500/10 shadow-xs"
-              : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40"
+              ? "bg-brand-600 text-white shadow-xs"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
           }`}
         >
-          <TrendingUp className="h-4 w-4" />
+          <TrendingUp className="h-3.5 w-3.5" />
           <span>Rendimiento</span>
         </button>
 
         <button
           type="button"
           onClick={() => handleTabChange("historial")}
-          className={`flex items-center gap-2 px-5 py-3 font-black text-sm tracking-tight transition-all border-b-2 -mb-px cursor-pointer shrink-0 rounded-t-xl ${
+          className={`flex items-center gap-2 px-3.5 py-2 font-bold text-xs tracking-tight transition-all cursor-pointer shrink-0 rounded-lg ${
             activeTab === "historial"
-              ? "border-violet-500 text-violet-400 bg-violet-500/10 shadow-xs"
-              : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40"
+              ? "bg-brand-600 text-white shadow-xs"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
           }`}
         >
-          <History className="h-4 w-4" />
+          <History className="h-3.5 w-3.5" />
           <span>Historial de Casos</span>
           {typeof casosCount === "number" && (
             <span
-              className={`text-[10px] font-bold px-2 py-0.5 rounded-full border transition-colors ${
+              className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
                 activeTab === "historial"
-                  ? "bg-violet-500/20 text-violet-300 border-violet-500/30"
-                  : "bg-muted text-muted-foreground border-border/60"
+                  ? "bg-white/20 text-white"
+                  : "bg-muted text-muted-foreground"
               }`}
             >
               {casosCount}
@@ -73,32 +72,31 @@ export function AgentProfileTabs({
         <button
           type="button"
           onClick={() => handleTabChange("gestion")}
-          className={`flex items-center gap-2 px-5 py-3 font-black text-sm tracking-tight transition-all border-b-2 -mb-px cursor-pointer shrink-0 rounded-t-xl ${
+          className={`flex items-center gap-2 px-3.5 py-2 font-bold text-xs tracking-tight transition-all cursor-pointer shrink-0 rounded-lg ${
             activeTab === "gestion"
-              ? "border-violet-500 text-violet-400 bg-violet-500/10 shadow-xs"
-              : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40"
+              ? "bg-brand-600 text-white shadow-xs"
+              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
           }`}
         >
-          <Clock className="h-4 w-4" />
+          <Clock className="h-3.5 w-3.5" />
           <span>Gestión de Trabajo</span>
         </button>
       </div>
 
-      {/* Contenido de la pestaña activa */}
       {activeTab === "rendimiento" && (
-        <div className="space-y-8 animate-in fade-in-50 duration-200">
+        <div className="space-y-5 animate-in fade-in-50 duration-150">
           {rendimientoContent}
         </div>
       )}
 
       {activeTab === "historial" && (
-        <div className="space-y-8 animate-in fade-in-50 duration-200">
+        <div className="space-y-5 animate-in fade-in-50 duration-150">
           {historialContent}
         </div>
       )}
 
       {activeTab === "gestion" && (
-        <div className="space-y-8 animate-in fade-in-50 duration-200">
+        <div className="space-y-5 animate-in fade-in-50 duration-150">
           {gestionContent}
         </div>
       )}

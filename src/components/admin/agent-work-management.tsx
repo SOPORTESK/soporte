@@ -912,7 +912,13 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                   {row.breakMinutes > 0 && (
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-[10px] font-semibold text-sky-300 whitespace-nowrap">
                                       <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-                                      Pausa: {formatMin(row.breakMinutes)}
+                                      Descanso: {formatMin(row.restBreakMinutes ?? row.breakMinutes)}
+                                    </span>
+                                  )}
+                                  {(row.sanitaryMinutes ?? 0) > 0 && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-500/10 border border-violet-500/20 text-[10px] font-semibold text-violet-300 whitespace-nowrap">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
+                                      Sanitaria: {formatMin(row.sanitaryMinutes ?? 0)}
                                     </span>
                                   )}
                                   {row.idleMinutes > 0 && (

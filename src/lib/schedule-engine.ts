@@ -51,6 +51,8 @@ export interface AttendanceDayRecord {
   workdayMinutes: number;
   idleMinutes: number;
   breakMinutes: number;
+  restBreakMinutes: number;
+  sanitaryMinutes: number;
   justifiedMinutes: number;
   expectedBreakMinutes?: number;
   requiredDailyMinutes?: number;
@@ -92,6 +94,11 @@ export interface AttendanceSummary {
   dailyGoalComplianceRate: number;
   totalOvertimeApprovedMin: number;
   totalOvertimePendingMin: number;
+  totalActiveMinutes: number;
+  totalIdleMinutes: number;
+  totalRestBreakMinutes: number;
+  totalSanitaryMinutes: number;
+  totalJustifiedMinutes: number;
 }
 
 export interface ResolvedShift {
@@ -137,6 +144,27 @@ export interface SmartScheduleAlert {
   date?: string;
 }
 
+export interface ScheduleVariationLog {
+  id: string;
+  date: string;
+  dateFormatted: string;
+  dayLabel: string;
+  category:
+    | "shift_change"
+    | "compensated_late"
+    | "uncompensated_late"
+    | "early_leave"
+    | "overtime"
+    | "holiday_work"
+    | "manual_justification";
+  scheduledWindow: string;
+  actualWindow: string;
+  deltaMinutes: number;
+  summary: string;
+  justification: string;
+  statusLabel: string;
+}
+
 export interface AgentSmartInsights {
   todayRecord: AttendanceDayRecord | null;
   shiftChangeDetectedToday: boolean;
@@ -153,6 +181,7 @@ export interface AgentSmartInsights {
   streakPunctualDays: number;
   shiftSuggestion: SmartShiftSuggestion | null;
   alerts: SmartScheduleAlert[];
+  variationLogs: ScheduleVariationLog[];
 }
 
 export const DAY_LABELS = ["Dom", "Lun", "Mar", "Mié", "Jue", "Vie", "Sáb"];
@@ -500,6 +529,8 @@ export function evaluateAgentAttendancePeriod(params: {
         workdayMinutes: 0,
         idleMinutes: 0,
         breakMinutes: 0,
+        restBreakMinutes: 0,
+        sanitaryMinutes: 0,
         justifiedMinutes: 0,
         expectedBreakMinutes: shift.expectedBreakMinutes,
         requiredDailyMinutes: shift.isWorkDay ? shift.targetDailyMinutes : 0,
@@ -549,7 +580,9 @@ export function evaluateAgentAttendancePeriod(params: {
     const activeMinutes = Math.round(productiveMs / 60000);
     const workdayMinutes = Math.round(totalWorkdayMs / 60000);
     const idleMinutes = Math.round(idleMs / 60000);
-    const breakMinutes = Math.round((breakMs + sanitaryMs) / 60000);
+    const restBreakMinutes = Math.round(breakMs / 60000);
+    const sanitaryMinutes = Math.round(sanitaryMs / 60000);
+    const breakMinutes = restBreakMinutes + sanitaryMinutes;
     const justifiedMinutes = Math.round(justifiedMs / 60000);
 
     const lateGap = computed.detectedGaps.find((g) => g.id === "gap-entrada-tarde");
@@ -766,6 +799,8 @@ export function evaluateAgentAttendancePeriod(params: {
       workdayMinutes,
       idleMinutes,
       breakMinutes,
+      restBreakMinutes,
+      sanitaryMinutes,
       justifiedMinutes,
       expectedBreakMinutes: shift.expectedBreakMinutes,
       requiredDailyMinutes,
@@ -833,6 +868,12 @@ export function evaluateAgentAttendancePeriod(params: {
     .filter((r) => r.overtimeStatus === "pending")
     .reduce((acc, r) => acc + r.overtimeMinutes, 0);
 
+  const totalActiveMinutes = records.reduce((acc, r) => acc + r.activeMinutes, 0);
+  const totalIdleMinutes = records.reduce((acc, r) => acc + r.idleMinutes, 0);
+  const totalRestBreakMinutes = records.reduce((acc, r) => acc + r.restBreakMinutes, 0);
+  const totalSanitaryMinutes = records.reduce((acc, r) => acc + r.sanitaryMinutes, 0);
+  const totalJustifiedMinutes = records.reduce((acc, r) => acc + r.justifiedMinutes, 0);
+
   const summary: AttendanceSummary = {
     totalWorkDays: workDayRecords.length,
     attendedDays,
@@ -854,6 +895,11 @@ export function evaluateAgentAttendancePeriod(params: {
     dailyGoalComplianceRate,
     totalOvertimeApprovedMin,
     totalOvertimePendingMin,
+    totalActiveMinutes,
+    totalIdleMinutes,
+    totalRestBreakMinutes,
+    totalSanitaryMinutes,
+    totalJustifiedMinutes,
   };
 
   // Inteligencia de patrones, sugerencia de turno y alertas accionables
@@ -1034,6 +1080,137 @@ export function buildAgentSmartInsights(
     });
   }
 
+  const variationLogs: ScheduleVariationLog[] = [];
+  for (const r of [...chronologicalRecords].reverse()) {
+    const schedWin = r.isWorkDay ? `${r.scheduledStart} - ${r.scheduledEnd}` : r.isHoliday ? `Feriado (${r.holidayName || "CR"})` : "Día libre";
+    const actualWin = r.firstLoginHHMM
+      ? `${r.firstLoginHHMM} - ${r.isToday && r.isShiftActive ? "En curso" : r.lastLogoutHHMM || "—"}`
+      : "Sin registro";
+
+    if (r.scheduleChangeDetected && r.isWorkDay && r.firstLoginHHMM) {
+      const d = r.entryDeltaMinutes || 0;
+      variationLogs.push({
+        id: `var-shift-${r.date}`,
+        date: r.date,
+        dateFormatted: r.dateFormatted,
+        dayLabel: r.dayLabel,
+        category: "shift_change",
+        scheduledWindow: schedWin,
+        actualWindow: actualWin,
+        deltaMinutes: d,
+        summary: `Cambio de entrada (${d < 0 ? "-" : "+"}${formatMinutesHuman(Math.abs(d))})`,
+        justification: r.dynamicTargetEndHHMM
+          ? `Meta ${r.targetDailyHours}h activas; salida ajustada a ${r.dynamicTargetEndHHMM}.`
+          : `Registró ingreso distinto al configurado.`,
+        statusLabel: "Variación de Turno",
+      });
+    }
+
+    if ((r.compensatedLateMinutes || 0) > 0) {
+      variationLogs.push({
+        id: `var-comp-${r.date}`,
+        date: r.date,
+        dateFormatted: r.dateFormatted,
+        dayLabel: r.dayLabel,
+        category: (r.netLateMinutes || 0) === 0 ? "compensated_late" : "uncompensated_late",
+        scheduledWindow: schedWin,
+        actualWindow: actualWin,
+        deltaMinutes: r.rawLateMinutes || 0,
+        summary:
+          (r.netLateMinutes || 0) === 0
+            ? `Tardía +${r.rawLateMinutes}m repuesta`
+            : `Tardía +${r.rawLateMinutes}m (repuso ${r.compensatedLateMinutes}m, restan ${r.netLateMinutes}m)`,
+        justification: r.compensationDetail || "Compensado dentro de la jornada diaria.",
+        statusLabel: (r.netLateMinutes || 0) === 0 ? "Repuesto" : "Parcial",
+      });
+    } else if ((r.netLateMinutes || 0) > 0) {
+      variationLogs.push({
+        id: `var-late-${r.date}`,
+        date: r.date,
+        dateFormatted: r.dateFormatted,
+        dayLabel: r.dayLabel,
+        category: "uncompensated_late",
+        scheduledWindow: schedWin,
+        actualWindow: actualWin,
+        deltaMinutes: r.netLateMinutes || 0,
+        summary: `Entrada tardía +${r.netLateMinutes}m sin reponer`,
+        justification: `Meta requerida ${r.targetDailyHours}h; faltó compensar ${r.netLateMinutes}m.`,
+        statusLabel: "Por Reponer",
+      });
+    }
+
+    if (r.earlyLeaveMinutes > 0 && r.status === "salida_anticipada") {
+      variationLogs.push({
+        id: `var-early-${r.date}`,
+        date: r.date,
+        dateFormatted: r.dateFormatted,
+        dayLabel: r.dayLabel,
+        category: "early_leave",
+        scheduledWindow: schedWin,
+        actualWindow: actualWin,
+        deltaMinutes: -r.earlyLeaveMinutes,
+        summary: `Salida anticipada (-${r.earlyLeaveMinutes}m)`,
+        justification: `Completó ${formatMinutesHuman(r.activeMinutes)} de ${r.targetDailyHours}h diarias.`,
+        statusLabel: "Salida Anticipada",
+      });
+    }
+
+    if (r.justifiedMinutes > 0) {
+      variationLogs.push({
+        id: `var-just-${r.date}`,
+        date: r.date,
+        dateFormatted: r.dateFormatted,
+        dayLabel: r.dayLabel,
+        category: "manual_justification",
+        scheduledWindow: schedWin,
+        actualWindow: actualWin,
+        deltaMinutes: r.justifiedMinutes,
+        summary: `Justificación laboral (+${formatMinutesHuman(r.justifiedMinutes)})`,
+        justification: "Tiempo justificado manualmente contabilizado en jornada.",
+        statusLabel: "Justificado",
+      });
+    }
+
+    if (!r.isWorkDay && r.activeMinutes >= 15) {
+      variationLogs.push({
+        id: `var-off-${r.date}`,
+        date: r.date,
+        dateFormatted: r.dateFormatted,
+        dayLabel: r.dayLabel,
+        category: "holiday_work",
+        scheduledWindow: schedWin,
+        actualWindow: actualWin,
+        deltaMinutes: r.activeMinutes,
+        summary: r.isHoliday
+          ? `Laborado en feriado (${formatMinutesHuman(r.activeMinutes)})`
+          : `Laborado en día libre (${formatMinutesHuman(r.activeMinutes)})`,
+        justification: r.overtimeNotes || (r.overtimeReviewedBy ? `Revisado por ${r.overtimeReviewedBy}` : "Pendiente de validación"),
+        statusLabel: r.overtimeStatus === "approved" ? "Autorizado" : r.overtimeStatus === "rejected" ? "Rechazado" : "Pendiente",
+      });
+    } else if (r.overtimeMinutes >= 15) {
+      variationLogs.push({
+        id: `var-ot-${r.date}`,
+        date: r.date,
+        dateFormatted: r.dateFormatted,
+        dayLabel: r.dayLabel,
+        category: "overtime",
+        scheduledWindow: schedWin,
+        actualWindow: actualWin,
+        deltaMinutes: r.overtimeMinutes,
+        summary: `Tiempo fuera de turno (+${formatMinutesHuman(r.overtimeMinutes)})`,
+        justification:
+          r.overtimeNotes ||
+          (r.overtimeReviewedBy ? `Revisado por ${r.overtimeReviewedBy}` : "Detectado automáticamente fuera de ventana."),
+        statusLabel:
+          r.overtimeStatus === "approved"
+            ? "Extra Aprobada"
+            : r.overtimeStatus === "rejected"
+            ? "Extra Rechazada"
+            : "Por Revisar",
+      });
+    }
+  }
+
   return {
     todayRecord,
     shiftChangeDetectedToday: Boolean(todayRecord?.scheduleChangeDetected),
@@ -1050,5 +1227,6 @@ export function buildAgentSmartInsights(
     streakPunctualDays,
     shiftSuggestion,
     alerts,
+    variationLogs,
   };
 }

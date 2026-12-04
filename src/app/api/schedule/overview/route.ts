@@ -52,15 +52,18 @@ export interface ScheduleTeamAgentItem {
 export async function GET(req: NextRequest) {
   try {
     const { searchParams } = new URL(req.url);
-    const daysParam = Math.min(30, Math.max(1, parseInt(searchParams.get("days") || "7", 10) || 7));
+    const todayCR = getTodayCostaRica();
+    const daysParam = Math.min(45, Math.max(1, parseInt(searchParams.get("days") || "7", 10) || 7));
     const forceRefresh = searchParams.get("force") === "true";
 
-    const todayCR = getTodayCostaRica();
-    const [ty, tm, td] = todayCR.split("-").map(Number);
-    const startDt = new Date(Date.UTC(ty, tm - 1, td, 12, 0, 0));
-    startDt.setUTCDate(startDt.getUTCDate() - (daysParam - 1));
-    const startDate = `${startDt.getUTCFullYear()}-${String(startDt.getUTCMonth() + 1).padStart(2, "0")}-${String(startDt.getUTCDate()).padStart(2, "0")}`;
-    const endDate = todayCR;
+    let endDate = searchParams.get("endDate") || todayCR;
+    let startDate = searchParams.get("startDate") || "";
+    if (!startDate) {
+      const [ty, tm, td] = endDate.split("-").map(Number);
+      const startDt = new Date(Date.UTC(ty, tm - 1, td, 12, 0, 0));
+      startDt.setUTCDate(startDt.getUTCDate() - (daysParam - 1));
+      startDate = `${startDt.getUTCFullYear()}-${String(startDt.getUTCMonth() + 1).padStart(2, "0")}-${String(startDt.getUTCDate()).padStart(2, "0")}`;
+    }
 
     const cacheKey = `${daysParam}|${startDate}|${endDate}`;
     if (!forceRefresh) {
