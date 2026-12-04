@@ -1365,10 +1365,10 @@ export function InboxClient({
         }, 20000)
       : null;
 
-    /* Polling adaptativo de respaldo: cada 25s si Realtime está activo, cada 8s si falla */
+    /* Polling adaptativo de respaldo: cada 45s si Realtime está activo, cada 8s si falla */
     const poll = setInterval(() => {
       if (!isTabVisible()) return;
-      const minGap = realtimeHealthy ? 25000 : 8000;
+      const minGap = realtimeHealthy ? 45000 : 8000;
       if (Date.now() - lastRefetch < minGap) return;
       doRefetch(false);
     }, 5000);

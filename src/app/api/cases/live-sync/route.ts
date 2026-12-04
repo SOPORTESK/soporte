@@ -21,13 +21,13 @@ let latestWatermarkCache: { maxUpdatedAt: string; at: number } | null = null;
 const LATEST_WM_TTL_MS = 2500;
 
 const listFullMetaCache = new Map<string, { cases: any[]; maxUpdatedAt: string; at: number }>();
-const LIST_FULL_TTL_MS = 12_000;
+const LIST_FULL_TTL_MS = 60_000;
 
 const casePayloadCache = new Map<
   string,
   { watermark: string; hash: string; cases: any[]; at: number }
 >();
-const CASE_PAYLOAD_TTL_MS = 45_000;
+const CASE_PAYLOAD_TTL_MS = 15 * 60_000;
 
 function computeWatermarkHash(rows: any[]): string {
   const sorted = [...rows].sort((a, b) => String(a?.id || "").localeCompare(String(b?.id || "")));

@@ -185,7 +185,7 @@ interface AgentRatingConfig {
   require_comment: boolean;
 }
 let cachedAgentRatingConfig: AgentRatingConfig | null = null;
-const CASE_CACHE_TTL_MS = 300000;
+const CASE_CACHE_TTL_MS = 15 * 60_000;
 const caseHistoryCache = new Map<string, { sekCase: SekCase; timestamp: number }>();
 const inflightHistoryRequests = new Map<string, Promise<SekCase | null>>();
 const autoExtractedCases = new Set<string>();
@@ -1047,7 +1047,7 @@ export function ChatView({
       (!initialCase._group?.openCaseIds ||
         openIdsSignature(sekCaseRef.current._group?.openCaseIds) === initialCaseOpenIdsKey);
 
-    if (curStateFresh) {
+    if (curStateFresh || (historyLoadedRef.current && String(sekCaseRef.current?._group?.targetCaseId || sekCaseRef.current?.id) === String(initialCase._group?.targetCaseId || initialCase.id) && (!initialCase._group?.openCaseIds || openIdsSignature(sekCaseRef.current._group?.openCaseIds) === initialCaseOpenIdsKey))) {
       return;
     }
 
@@ -1665,15 +1665,15 @@ export function ChatView({
       .subscribe();
     presenceChannelRef.current = presenceCh;
 
-    /* Polling adaptativo de respaldo: cada 25s si Realtime está activo, cada 8s si se desconecta */
+    /* Polling adaptativo de respaldo: cada 45s si Realtime está activo, cada 8s si se desconecta */
     const poll = setInterval(() => {
       if (!isTabVisible()) return;
-      const minGap = realtimeHealthy ? 25000 : 8000;
+      const minGap = realtimeHealthy ? 45000 : 8000;
       if (Date.now() - lastPollAt < minGap) return;
       doPoll();
     }, 5000);
 
-    /* Refetch al volver a la pestaña (pasa por el chequeo liviano de ~120 bytes) */
+    /* Refetch al volver a la pestaña (pasa por el chequeo liviano de ~250 bytes) */
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
         doPoll(false);
@@ -1691,7 +1691,7 @@ export function ChatView({
         ...((sekCaseRef.current._group?.caseIds || []).map(String)),
       ]);
       if (dirtyIds.some((id: any) => groupIds.has(String(id)))) {
-        doPoll(true);
+        doPoll(false);
       }
     };
     document.addEventListener("visibilitychange", handleVisibility);

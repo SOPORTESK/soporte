@@ -7,7 +7,7 @@ export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 let liveCache: { data: any; expires: number } | null = null;
-const LIVE_CACHE_TTL_MS = 60000;
+const LIVE_CACHE_TTL_MS = 120000;
 
 export async function GET(_req: NextRequest) {
   try {
