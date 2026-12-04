@@ -598,7 +598,7 @@ export function evaluateAgentAttendancePeriod(params: {
         compensatedLateMinutes: 0,
         netLateMinutes: 0,
         compensationDetail: isApprovedLeave
-          ? `${hrLeave!.tipoAccion}${hrLeave!.approvedBy ? ` · ${hrLeave!.approvedBy}` : ""}`
+          ? `${hrLeave!.tipoAccion}${hrLeave!.approvedBy ? ` (Aprobado por: ${hrLeave!.approvedBy})` : ""}`
           : null,
         earlyLeaveMinutes: 0,
         activeMinutes: 0,
@@ -686,7 +686,7 @@ export function evaluateAgentAttendancePeriod(params: {
         rawLateMinutes: 0,
         compensatedLateMinutes: 0,
         netLateMinutes: 0,
-        compensationDetail: `${hrLeave!.tipoAccion}${hrLeave!.approvedBy ? ` · ${hrLeave!.approvedBy}` : ""}`,
+        compensationDetail: `${hrLeave!.tipoAccion}${hrLeave!.approvedBy ? ` (Aprobado por: ${hrLeave!.approvedBy})` : ""}`,
         earlyLeaveMinutes: 0,
         activeMinutes,
         workdayMinutes: activeMinutes,

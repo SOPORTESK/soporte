@@ -57,6 +57,8 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
   const [customStart, setCustomStart] = useState<string>("");
   const [customEnd, setCustomEnd] = useState<string>("");
   const [rowFilter, setRowFilter] = useState<RowFilter>("all");
+  const [currentPage, setCurrentPage] = useState<number>(1);
+  const PAGE_SIZE_QUINCENA = 15;
 
   const [agentsList, setAgentsList] = useState<Array<{ email: string; name: string }>>([]);
   const [selectedEmail, setSelectedEmail] = useState<string>(agentEmail);
@@ -351,11 +353,22 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
     return records.filter((r) => {
       if (rowFilter === "worked") return r.activeMinutes > 0 || r.justifiedMinutes > 0;
       if (rowFilter === "late") return r.lateMinutes > 0;
-      if (rowFilter === "overtime") return r.overtimeMinutes > 0;
+      if (rowFilter === "overtime") return r.overtimeMinutes >= 5;
       if (rowFilter === "absent") return r.status === "ausente" || r.earlyLeaveMinutes > 0;
       return true;
     });
   }, [records, rowFilter]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [rowFilter, periodPreset, selectedEmail, records.length]);
+
+  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE_QUINCENA));
+  const safePage = Math.min(currentPage, totalPages);
+  const paginatedRecords = React.useMemo(() => {
+    const start = (safePage - 1) * PAGE_SIZE_QUINCENA;
+    return filteredRecords.slice(start, start + PAGE_SIZE_QUINCENA);
+  }, [filteredRecords, safePage]);
 
   return (
     <div className="space-y-6">
@@ -693,10 +706,10 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <div className="overflow-auto max-h-[520px]">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="bg-muted/30 border-b border-border/80 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
+                    <tr className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs border-b border-border/80 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
                       <th className="py-2.5 px-3.5 whitespace-nowrap">Fecha</th>
                       <th className="py-2.5 px-3 whitespace-nowrap">Turno / Regla</th>
                       <th className="py-2.5 px-3 whitespace-nowrap">Entrada → Salida</th>
@@ -706,7 +719,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/50">
-                    {filteredRecords.map((row) => {
+                    {paginatedRecords.map((row) => {
                       const isProcessing = processingDate === row.date;
                       const targetMins = Math.round(row.targetDailyHours * 60);
                       const cleanTime = (t: string | null) =>
@@ -782,14 +795,26 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                 <span className="font-mono font-semibold text-foreground text-[11px] block">
                                   {format24ToAmPm(row.scheduledStart)} – {format24ToAmPm(row.scheduledEnd)}
                                 </span>
-                                <span className="text-[10px] text-muted-foreground">
+                                <span className="text-[10px] text-muted-foreground block">
                                   Meta {row.targetDailyHours}h diarias
                                 </span>
+                                {row.leaveInfo?.status === "pending" && (
+                                  <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 block">
+                                    Solicitud HR pendiente
+                                  </span>
+                                )}
                               </div>
                             ) : (
-                              <span className="text-[11px] font-medium text-muted-foreground">
-                                Día libre
-                              </span>
+                              <div className="space-y-0.5">
+                                <span className="text-[11px] font-medium text-muted-foreground block">
+                                  Día libre
+                                </span>
+                                {row.leaveInfo?.status === "pending" && (
+                                  <span className="text-[10px] font-semibold text-amber-600 dark:text-amber-400 block">
+                                    Solicitud HR pendiente
+                                  </span>
+                                )}
+                              </div>
                             )}
                           </td>
 
@@ -1029,6 +1054,55 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                     })}
                   </tbody>
                 </table>
+              </div>
+            )}
+
+            {filteredRecords.length > 0 && (
+              <div className="px-4 sm:px-5 py-2.5 border-t border-border/70 bg-muted/20 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <span className="text-[11px] text-muted-foreground">
+                  Mostrando{" "}
+                  <span className="font-bold text-foreground">
+                    {(safePage - 1) * PAGE_SIZE_QUINCENA + 1}–
+                    {Math.min(safePage * PAGE_SIZE_QUINCENA, filteredRecords.length)}
+                  </span>{" "}
+                  de <span className="font-bold text-foreground">{filteredRecords.length}</span> días · Quincena{" "}
+                  <span className="font-bold text-foreground">{safePage}</span> de {totalPages}
+                </span>
+
+                {totalPages > 1 && (
+                  <div className="inline-flex items-center gap-1">
+                    <button
+                      type="button"
+                      disabled={safePage <= 1}
+                      onClick={() => setCurrentPage((p) => Math.max(1, p - 1))}
+                      className="px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                    >
+                      Anterior
+                    </button>
+                    {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pNum) => (
+                      <button
+                        key={pNum}
+                        type="button"
+                        onClick={() => setCurrentPage(pNum)}
+                        className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                          safePage === pNum
+                            ? "bg-brand-600 text-white"
+                            : "border border-border bg-card hover:bg-muted text-muted-foreground"
+                        }`}
+                      >
+                        Q{pNum}
+                      </button>
+                    ))}
+                    <button
+                      type="button"
+                      disabled={safePage >= totalPages}
+                      onClick={() => setCurrentPage((p) => Math.min(totalPages, p + 1))}
+                      className="px-2.5 py-1 rounded-lg border border-border bg-card hover:bg-muted text-[11px] font-bold text-foreground disabled:opacity-40 cursor-pointer disabled:cursor-not-allowed transition-colors"
+                    >
+                      Siguiente
+                    </button>
+                  </div>
+                )}
               </div>
             )}
           </section>
