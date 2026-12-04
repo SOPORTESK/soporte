@@ -799,7 +799,15 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                   {cleanTime(row.firstLoginTime)}
                                 </span>
                                 {row.isWorkDay && (
-                                  row.lateMinutes > 0 ? (
+                                  row.status === "compensado" ? (
+                                    <span
+                                      title={row.compensationDetail || "Tardía repuesta en la jornada"}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-teal-500/15 text-teal-400 border border-teal-500/30 whitespace-nowrap"
+                                    >
+                                      <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />
+                                      Repuso +{formatMin(row.rawLateMinutes || 0)}
+                                    </span>
+                                  ) : row.lateMinutes > 0 ? (
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 whitespace-nowrap">
                                       <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
                                       Tardía +{formatMin(row.lateMinutes)}
@@ -807,7 +815,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                   ) : (
                                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 whitespace-nowrap">
                                       <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />
-                                      Puntual
+                                      {row.scheduleChangeDetected ? "Horario distinto" : "Puntual"}
                                     </span>
                                   )
                                 )}
@@ -967,6 +975,18 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
 
                           {/* 7. Estado General */}
                           <td className="py-4 px-5 text-right whitespace-nowrap">
+                            {row.status === "compensado" && (
+                              <div className="inline-flex flex-col items-end gap-0.5">
+                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-teal-500/15 text-teal-400 border border-teal-500/30">
+                                  <CheckCircle2 className="h-3.5 w-3.5" /> Tardía Repuesta
+                                </span>
+                                {row.compensationDetail && (
+                                  <span className="text-[10px] text-teal-400/80 font-medium">
+                                    {row.compensationDetail}
+                                  </span>
+                                )}
+                              </div>
+                            )}
                             {row.status === "puntual" && (
                               <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
                                 <CheckCircle2 className="h-3.5 w-3.5" /> Jornada Cumplida

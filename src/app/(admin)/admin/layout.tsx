@@ -7,7 +7,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { Avatar, Badge } from "@/components/ui/avatar";
 import { SidebarLink } from "@/components/sidebar-link";
 import { LayoutDashboard, Settings, BookOpen, Bot, Package,
-  ArrowLeft, Users, ShieldCheck, MessageCircle, Workflow, Activity
+  ArrowLeft, Users, ShieldCheck, MessageCircle, Workflow, Activity, Clock
 } from "lucide-react";
 import type { SekAgent } from "@/lib/types";
 import { MobileNav } from "@/components/admin/mobile-nav";
@@ -205,6 +205,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
                 <NavSection title="Gestión">
                   {(isSuperadmin || userPerms.team?.view) && (
                     <SidebarLink href="/admin/equipo" icon={<Users className="h-4 w-4" />}>Equipo</SidebarLink>
+                  )}
+                  {(isSuperadmin || isAdmin || userPerms.team?.view || userPerms.settings?.subcategories?.horarios_jornada) && (
+                    <SidebarLink href="/admin/horario" icon={<Clock className="h-4 w-4" />}>Control de Horario</SidebarLink>
                   )}
                   {(isSuperadmin || userPerms.inventory?.view) && (
                     <SidebarLink href="/admin/inventario" icon={<Package className="h-4 w-4" />}>Inventario</SidebarLink>

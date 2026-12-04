@@ -10,6 +10,12 @@ import {
 } from "@/lib/activity-db";
 import { createServiceClient } from "@/lib/supabase/service";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
+import {
+  resolveAgentScheduleConfig,
+  resolveEffectiveShift,
+  computeOffScheduleOvertime,
+  isoToCRDateStr,
+} from "@/lib/schedule-engine";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -102,85 +108,32 @@ export async function GET(req: NextRequest) {
         if (!l.created_at || !l.agent_email) continue;
         const em = l.agent_email.toLowerCase().trim();
         if (agentNameMap.size > 0 && !agentNameMap.has(em)) continue;
-        const dStr = new Date(l.created_at).toLocaleDateString("en-CA", {
-          timeZone: "America/Costa_Rica",
-        });
+        const dStr = isoToCRDateStr(l.created_at);
         const key = `${em}|${dStr}`;
         const arr = grouped.get(key) || [];
         arr.push(l);
         grouped.set(key, arr);
       }
 
-      const toleranceMinutes = Math.max(1, Number(globalSchedule.toleranceMinutes) || 3);
-
       for (const [key, dayLogs] of Array.from(grouped.entries())) {
         const [em, dStr] = key.split("|");
         const otId = `ot-${em}-${dStr}`;
 
-        const custom = globalSchedule.agentSchedules?.[em];
-        const useCustom = Boolean(custom?.custom);
-        const workDays =
-          useCustom && Array.isArray(custom?.workDays) && custom.workDays.length > 0
-            ? custom.workDays
-            : globalSchedule.workDays || [1, 2, 3, 4, 5];
-        const useMixed = useCustom ? Boolean(custom?.useMixedSchedule) : Boolean(globalSchedule.useMixedSchedule);
-        const daySchedules = useCustom ? custom?.daySchedules || globalSchedule.daySchedules : globalSchedule.daySchedules;
-
-        const [y, m, d] = dStr.split("-").map(Number);
-        const dayOfWeek = new Date(Date.UTC(y, m - 1, d, 12, 0, 0)).getUTCDay();
-        const isWorkDay = workDays.includes(dayOfWeek);
-
-        let schedStart = (useCustom ? custom?.scheduleStart : globalSchedule.scheduleStart) || "08:00";
-        let schedEnd = (useCustom ? custom?.scheduleEnd : globalSchedule.scheduleEnd) || "17:00";
-        let targetDailyHours = Number((useCustom ? custom?.targetDailyHours : globalSchedule.targetDailyHours) || 8);
-
-        if (useMixed && daySchedules && daySchedules[dayOfWeek]) {
-          if (daySchedules[dayOfWeek].start) schedStart = daySchedules[dayOfWeek].start;
-          if (daySchedules[dayOfWeek].end) schedEnd = daySchedules[dayOfWeek].end;
-          if (daySchedules[dayOfWeek].targetHours) targetDailyHours = Number(daySchedules[dayOfWeek].targetHours);
-        }
+        const agentSched = resolveAgentScheduleConfig(globalSchedule, em);
+        const shift = resolveEffectiveShift(agentSched, dStr);
 
         const computed = computeUnifiedActivityMetrics(dayLogs, {
-          toleranceMinutes,
-          targetDailyHours,
-          scheduleStart: schedStart,
-          scheduleEnd: schedEnd,
-          useMixedSchedule: useMixed,
-          daySchedules,
+          toleranceMinutes: shift.toleranceMinutes,
+          targetDailyHours: shift.targetDailyHours,
+          scheduleStart: shift.scheduledStart,
+          scheduleEnd: shift.scheduledEnd,
+          useMixedSchedule: agentSched.useMixedSchedule,
+          daySchedules: agentSched.daySchedules,
           appMappings,
         });
 
         const productiveMs = computed.masterBuckets.Productivo.durationMs;
-        const breakMs = computed.masterBuckets.Descanso.durationMs;
-        const sanitaryMs = computed.masterBuckets["Pausa Sanitaria"].durationMs;
-        const totalWorkdayMs = computed.totalWorkdayMs || (productiveMs + breakMs + sanitaryMs);
-
-        let offScheduleMs = 0;
-        if (!isWorkDay) {
-          offScheduleMs = productiveMs;
-        } else {
-          const targetMs = targetDailyHours * 3600 * 1000;
-          const overTargetMs = Math.max(0, productiveMs - targetMs);
-          const schedStartMs = new Date(`${dStr}T${schedStart.padStart(5, "0")}:00-06:00`).getTime();
-          const schedEndMs = new Date(`${dStr}T${schedEnd.padStart(5, "0")}:00-06:00`).getTime();
-          let outsideWindowMs = 0;
-          for (const ev of dayLogs) {
-            const catL = String(ev.category || "").toLowerCase();
-            if (catL === "inactividad" || catL === "descansos" || catL === "pausa sanitaria") continue;
-            const evEndMs = new Date(ev.created_at || "").getTime();
-            const rawDur = Number(ev.duration_ms || (ev.metadata?.duration_seconds ? ev.metadata.duration_seconds * 1000 : 0)) || 0;
-            const dur = Math.min(Math.max(0, rawDur), 30 * 60 * 1000);
-            if (!isNaN(evEndMs) && dur > 0) {
-              const evStartMs = evEndMs - dur;
-              const beforeShiftMs = Math.max(0, Math.min(evEndMs, schedStartMs) - evStartMs);
-              const afterShiftMs = Math.max(0, evEndMs - Math.max(evStartMs, schedEndMs));
-              outsideWindowMs += beforeShiftMs + afterShiftMs;
-            }
-          }
-          offScheduleMs = Math.max(overTargetMs, outsideWindowMs);
-        }
-
-        const overtimeMinutes = Math.round(offScheduleMs / 60000);
+        const { overtimeMinutes } = computeOffScheduleOvertime(dayLogs, shift, productiveMs);
         const totalActiveMinutes = Math.round(productiveMs / 60000);
 
         if (overtimeMinutes >= 5) {
@@ -197,8 +150,10 @@ export async function GET(req: NextRequest) {
               requested_at: dayLogs[dayLogs.length - 1]?.created_at || new Date().toISOString(),
               reviewed_at: null,
               reviewed_by: null,
-              notes: isWorkDay
-                ? `Detectado automáticamente fuera de turno (${schedStart} - ${schedEnd})`
+              notes: shift.isWorkDay
+                ? `Detectado automáticamente fuera de turno (${shift.scheduledStart} - ${shift.scheduledEnd})`
+                : shift.isHoliday
+                ? `Trabajo activo en feriado (${shift.holidayName || "Feriado"})`
                 : "Trabajo activo en día libre",
             });
           } else if (existing.status === "pending" && overtimeMinutes > existing.overtime_minutes) {
