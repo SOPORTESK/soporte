@@ -28,13 +28,39 @@ jobs:
         with:
           gradle-version: '8.7'
 
-      - name: Build Android APK
+      - name: Build Android Release APK
         working-directory: android
         run: gradle assembleRelease --no-daemon
 
-      - name: Prepare APK artifact
+      - name: Align and sign APK (v1 + v2 + v3 release cert)
         run: |
-          cp android/app/build/outputs/apk/release/app-release.apk Soporte-Sekunet-Android.apk
+          BUILD_TOOLS=$(ls -d "$ANDROID_HOME/build-tools/"* | sort -V | tail -n 1)
+          echo "Using build-tools: $BUILD_TOOLS"
+          UNSIGNED_APK="android/app/build/outputs/apk/release/app-release-unsigned.apk"
+          if [ ! -f "$UNSIGNED_APK" ]; then
+            UNSIGNED_APK=$(find android/app/build/outputs/apk/release -name "*.apk" | head -n 1)
+          fi
+          keytool -genkeypair -v \
+            -keystore sekunet-release.jks \
+            -alias sekunet \
+            -keyalg RSA \
+            -keysize 2048 \
+            -validity 10000 \
+            -storepass sekunet2026 \
+            -keypass sekunet2026 \
+            -dname "CN=Sekunet Soporte, OU=TI, O=Sekunet, L=San Jose, ST=San Jose, C=CR"
+          "$BUILD_TOOLS/zipalign" -f -p 4 "$UNSIGNED_APK" aligned.apk
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks sekunet-release.jks \
+            --ks-key-alias sekunet \
+            --ks-pass pass:sekunet2026 \
+            --key-pass pass:sekunet2026 \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
+            --out Soporte-Sekunet-Android.apk \
+            aligned.apk
+          "$BUILD_TOOLS/apksigner" verify --verbose Soporte-Sekunet-Android.apk
           ls -lh Soporte-Sekunet-Android.apk
 
       - name: Upload workflow artifact
@@ -53,6 +79,6 @@ jobs:
             gh release create android-latest Soporte-Sekunet-Android.apk \
               --prerelease \
               --title "Soporte Sekunet Android APK" \
-              --notes "APK Android con Splash 3D y auto-descubrimiento de servidor en Supabase." \
+              --notes "APK Android firmada (v1+v2+v3) con Splash 3D y auto-descubrimiento en Supabase." \
               --repo "${{ github.repository }}"
           fi

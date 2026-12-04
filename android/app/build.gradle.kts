@@ -8,17 +8,16 @@ android {
     compileSdk = 34
 
     defaultConfig {
-        applicationId = "com.sekunet.soporte"
+        applicationId = "com.sekunet.agente"
         minSdk = 24
         targetSdk = 34
-        versionCode = (System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull()) ?: 1
-        versionName = System.getenv("ANDROID_VERSION_NAME") ?: "1.0.0"
+        versionCode = (System.getenv("ANDROID_VERSION_CODE")?.toIntOrNull()) ?: 2
+        versionName = System.getenv("ANDROID_VERSION_NAME") ?: "1.0.1"
     }
 
     buildTypes {
         release {
             isMinifyEnabled = false
-            signingConfig = signingConfigs.getByName("debug")
         }
     }
 
