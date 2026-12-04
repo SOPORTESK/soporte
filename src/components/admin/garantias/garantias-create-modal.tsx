@@ -426,7 +426,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;font-size:11px;color:#1A1108;bac
 
   return (
     <div className="fixed inset-0 z-[75] flex items-center justify-center p-3 sm:p-5 bg-background/80 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-4xl max-h-[92vh] flex flex-col bg-card border border-border shadow-2xl rounded-2xl overflow-hidden text-card-foreground">
+      <div className="relative w-full max-w-4xl max-h-[94dvh] sm:max-h-[92dvh] flex flex-col bg-card border border-border shadow-2xl rounded-t-3xl sm:rounded-2xl overflow-hidden text-card-foreground pb-safe">
         
         {/* HEADER MODAL */}
         <div className="px-6 py-4 border-b border-border/80 bg-muted/30 flex items-center justify-between shrink-0">
@@ -587,7 +587,7 @@ body{font-family:'Plus Jakarta Sans',sans-serif;font-size:11px;color:#1A1108;bac
             <form onSubmit={handleSubmit} className="space-y-6">
               
               {/* BARRA DE PROGRESO DE 3 PASOS */}
-              <div className="grid grid-cols-3 gap-3 p-1.5 rounded-2xl bg-muted/40 border border-border/60">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 sm:gap-3 p-1.5 rounded-2xl bg-muted/40 border border-border/60">
                 <div
                   className={`flex items-center gap-2.5 px-3 py-2 rounded-xl text-xs font-semibold transition-all ${
                     isStep1Valid ? "bg-primary/10 text-primary border border-primary/20" : "text-muted-foreground"

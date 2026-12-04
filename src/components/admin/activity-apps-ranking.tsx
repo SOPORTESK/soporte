@@ -2124,7 +2124,7 @@ function ActivityAppsRankingComponent({
       {showManageModal && (
         <div className="fixed inset-0 z-50 bg-black/70 backdrop-blur-sm flex items-center justify-center p-4">
           <div
-            className="w-full transition-all duration-300 max-w-5xl xl:max-w-6xl h-[90vh] rounded-3xl bg-card border border-border/80 shadow-2xl p-6 space-y-4 max-h-[94vh] flex flex-col"
+            className="w-full transition-all duration-300 max-w-5xl xl:max-w-6xl h-[92dvh] sm:h-[90dvh] rounded-t-3xl sm:rounded-3xl bg-card border border-border/80 shadow-2xl p-4 sm:p-6 space-y-4 max-h-[94dvh] flex flex-col pb-safe"
             onClick={(e) => e.stopPropagation()}
           >
             {/* Header del Modal */}

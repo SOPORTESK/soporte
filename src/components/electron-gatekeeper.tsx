@@ -46,6 +46,19 @@ export function ElectronGatekeeper({ requireElectron, userRole }: ElectronGateke
       return;
     }
 
+    // Exoneración 3: Dispositivos móviles (iOS/Android) y PWA standalone no ejecutan Windows .EXE
+    const ua = navigator.userAgent.toLowerCase();
+    const isMobileDevice =
+      /android|iphone|ipad|ipod|blackberry|iemobile|opera mini|mobile/i.test(ua) ||
+      (navigator.maxTouchPoints > 1 && /macintosh/i.test(ua));
+    const isStandalonePwa =
+      window.matchMedia("(display-mode: standalone)").matches ||
+      (window.navigator as any).standalone === true;
+    if (isMobileDevice || isStandalonePwa) {
+      setIsBlocked(false);
+      return;
+    }
+
     setIsBlocked(Boolean(requireElectron));
 
     let active = true;

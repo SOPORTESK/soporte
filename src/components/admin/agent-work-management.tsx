@@ -785,7 +785,82 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                 </p>
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {/* Vista en tarjetas para móvil (< md) */}
+                <div className="md:hidden divide-y divide-border/50">
+                  {paginatedRecords.map((row) => {
+                    const isProcessing = processingDate === row.date;
+                    const targetMins = Math.round(row.targetDailyHours * 60);
+                    const cleanTime = (t: string | null) =>
+                      t ? t.replace(/\s*a\.\s*m\./i, " AM").replace(/\s*p\.\s*m\./i, " PM") : "—";
+                    return (
+                      <div key={`mob-awm-${row.date}`} className="p-3.5 space-y-2">
+                        <div className="flex items-center justify-between gap-2">
+                          <div className="flex items-center gap-2">
+                            <span
+                              className={`inline-flex items-center justify-center w-8 h-7 rounded-lg font-bold text-[10px] border ${
+                                row.isToday
+                                  ? "bg-brand-500/15 text-brand-600 dark:text-brand-400 border-brand-500/30"
+                                  : "bg-muted/60 text-foreground border-border/70"
+                              }`}
+                            >
+                              {row.dayLabel}
+                            </span>
+                            <div>
+                              <span className="font-bold text-xs text-foreground">{row.dateFormatted}</span>
+                              {row.isToday && (
+                                <span className="ml-1.5 px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-brand-600 text-white">Hoy</span>
+                              )}
+                              <p className="text-[10px] font-mono text-muted-foreground">
+                                {row.isWorkDay ? `${row.scheduledStart} – ${row.scheduledEnd}` : row.isHoliday ? row.holidayName || "Feriado" : "Día libre"}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-muted text-foreground">
+                            {row.status === "puntual" ? "Cumplida" : row.status === "en_curso" ? "En Curso" : row.status === "tardia" ? "Tardía" : row.status === "compensado" ? "Repuesta" : row.status === "vacaciones" ? "Vacaciones" : row.status === "permiso" ? "Permiso" : row.status === "dia_libre" ? "Libre" : row.status}
+                          </span>
+                        </div>
+
+                        {row.firstLoginTime && (
+                          <div className="flex items-center justify-between text-[11px] font-mono">
+                            <span>{cleanTime(row.firstLoginTime)} → {row.isToday && row.isShiftActive ? "En curso" : cleanTime(row.lastLogoutTime)}</span>
+                            <span className="font-bold">Act {formatMin(row.activeMinutes)}{row.isWorkDay ? ` / ${formatMin(targetMins)}` : ""}</span>
+                          </div>
+                        )}
+
+                        {row.overtimeMinutes >= 5 && (
+                          <div className="flex items-center justify-between gap-2 pt-1">
+                            <span className="text-xs font-mono font-bold text-violet-600 dark:text-violet-300">
+                              Extra +{formatMin(row.overtimeMinutes)} ({row.overtimeStatus})
+                            </span>
+                            {row.overtimeStatus === "pending" && (
+                              <div className="flex items-center gap-1.5">
+                                <button
+                                  type="button"
+                                  disabled={isProcessing}
+                                  onClick={() => handleOvertimeDecision(row, "approved")}
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-50"
+                                >
+                                  Autorizar
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isProcessing}
+                                  onClick={() => handleOvertimeDecision(row, "rejected")}
+                                  className="px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-600 text-[11px] font-bold disabled:opacity-50"
+                                >
+                                  Rechazar
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-muted/40 border-b border-border/80 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
@@ -1134,6 +1209,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                   </tbody>
                 </table>
               </div>
+              </>
             )}
 
             {filteredRecords.length > 0 && activeQuincena && (

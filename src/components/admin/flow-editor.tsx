@@ -154,6 +154,11 @@ export function FlowEditor() {
   const [flowName, setFlowName] = useState("Flujo WhatsApp por defecto");
   const [flowId, setFlowId] = useState<string | null>(null);
   const [showPalette, setShowPalette] = useState(true);
+  useEffect(() => {
+    if (typeof window !== "undefined" && window.innerWidth < 768) {
+      setShowPalette(false);
+    }
+  }, []);
   const [showSettings, setShowSettings] = useState(false);
   const [showTestBot, setShowTestBot] = useState(false);
   const [iaActiva, setIaActiva] = useState(true);
@@ -445,16 +450,16 @@ export function FlowEditor() {
   return (
     <div className="flex-1 flex flex-col h-full overflow-hidden">
       {/* Header bar */}
-      <div className="flex items-center justify-between px-5 py-3 border-b border-border bg-card/80 backdrop-blur-sm">
-        <div className="flex items-center gap-3">
-          <Workflow className="h-5 w-5 text-brand-600 dark:text-brand-400" />
+      <div className="flex flex-wrap items-center justify-between gap-2 px-3 sm:px-5 py-2.5 sm:py-3 border-b border-border bg-card/80 backdrop-blur-sm">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+          <Workflow className="h-5 w-5 text-brand-600 dark:text-brand-400 shrink-0" />
           <input
             value={flowName}
             onChange={(e) => setFlowName(e.target.value)}
-            className="text-lg font-bold bg-transparent border-none outline-none focus:ring-0 text-foreground"
+            className="text-base sm:text-lg font-bold bg-transparent border-none outline-none focus:ring-0 text-foreground min-w-0 flex-1"
           />
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
           {saved && (
             <span className="text-sm text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
               <CheckCircle2 className="h-4 w-4" /> Guardado
@@ -572,18 +577,26 @@ export function FlowEditor() {
       )}
 
       {/* Main area: palette + canvas + inspector */}
-      <div className="flex-1 flex overflow-hidden">
-        {/* Palette */}
+      <div className="flex-1 flex relative overflow-hidden">
+        {/* Palette (drawer en móvil, lateral en md+) */}
         {showPalette && (
-          <div className="w-56 border-r border-border bg-card/50 backdrop-blur-sm p-3 overflow-y-auto">
-            <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-muted-foreground/80 mb-2 px-1">
-              Agregar nodo
-            </p>
+          <div className="absolute inset-y-0 left-0 z-30 w-64 sm:static sm:w-56 border-r border-border bg-card/95 sm:bg-card/50 backdrop-blur-md p-3 overflow-y-auto shadow-xl sm:shadow-none">
+            <div className="flex items-center justify-between mb-2 px-1">
+              <p className="text-[10px] font-bold uppercase tracking-[0.15em] text-muted-foreground/80">
+                Agregar nodo
+              </p>
+              <button type="button" onClick={() => setShowPalette(false)} className="sm:hidden p-1 rounded hover:bg-muted text-muted-foreground">
+                <XCircle className="h-4 w-4" />
+              </button>
+            </div>
             <div className="space-y-1">
               {NODE_PALETTE.map((item) => (
                 <button
                   key={item.type}
-                  onClick={() => addNode(item.type)}
+                  onClick={() => {
+                    addNode(item.type);
+                    if (typeof window !== "undefined" && window.innerWidth < 640) setShowPalette(false);
+                  }}
                   className="w-full flex items-start gap-2.5 px-2.5 py-2 rounded-lg text-left hover:bg-muted transition-colors group"
                 >
                   <span className="mt-0.5 text-muted-foreground group-hover:text-brand-600 dark:group-hover:text-brand-400">
@@ -619,7 +632,7 @@ export function FlowEditor() {
             <Background variant={BackgroundVariant.Dots} gap={20} size={1} color="#ccc" />
             <Controls className="!bg-card !border-border !shadow-md !rounded-lg" />
             <MiniMap
-              className="!bg-card !border-border !rounded-lg"
+              className="hidden sm:block !bg-card !border-border !rounded-lg"
               nodeColor={(n) => {
                 const colors: Record<string, string> = {
                   start: "#10b981",
@@ -668,7 +681,7 @@ function NodeInspector({
   const data = node.data as FlowNodeData;
 
   return (
-    <div className="w-80 border-l border-border bg-card flex flex-col overflow-hidden">
+    <div className="fixed inset-0 z-40 sm:static sm:z-auto w-full sm:w-80 border-l border-border bg-card flex flex-col overflow-hidden">
       {/* Header */}
       <div className="flex items-center justify-between px-4 py-3 border-b border-border">
         <h3 className="text-sm font-bold uppercase tracking-wide text-muted-foreground">

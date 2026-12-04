@@ -354,6 +354,18 @@ export function InboxClient({
   const [cases, setCases] = React.useState<SekCase[]>(initialCases);
   const [allCases, setAllCases] = React.useState<SekCase[]>(initialCases); // Sin filtrar, para banner de escalados
   const [selectedId, setSelectedId] = React.useState<string | null>(initialSelectedId);
+
+  // En pantallas móviles (< 768px), si se entró a /mi-gestion sin ?c=, mostrar primero la lista en lugar de abrir un chat automático
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const urlParams = new URLSearchParams(window.location.search);
+    if (!urlParams.has("c") && window.innerWidth < 768 && initialSelectedId) {
+      setSelectedId(null);
+      (window as any).__CURRENT_OPEN_CASE_ID__ = null;
+      window.dispatchEvent(new CustomEvent("sek-open-case-change", { detail: { open: false, caseId: null } }));
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
   const [unreadTotal, setUnreadTotal] = React.useState(0);
   const [pendingSelectId, setPendingSelectId] = React.useState<string | null>(null);
   const [agentEmail, setAgentEmail] = React.useState<string | null>(initialAgentEmail || null);
@@ -640,6 +652,10 @@ export function InboxClient({
         prevMergedRef.current = mergeGroups(nextCases);
       }
       setSelectedId(id);
+      if (typeof window !== "undefined") {
+        (window as any).__CURRENT_OPEN_CASE_ID__ = id;
+        window.dispatchEvent(new CustomEvent("sek-open-case-change", { detail: { open: true, caseId: id } }));
+      }
     } else {
       // No está en lista (o vino con estado viejo de caché): marcar pendiente y cargarlo desde Supabase
       setPendingSelectId(id);
@@ -1621,7 +1637,20 @@ export function InboxClient({
           <ChatView
             key={getStableChatViewKey(selected)}
             sekCase={selected}
-            onBack={() => setSelectedId(null)}
+            onBack={() => {
+              setSelectedId(null);
+              if (typeof window !== "undefined") {
+                (window as any).__CURRENT_OPEN_CASE_ID__ = null;
+                window.dispatchEvent(new CustomEvent("sek-open-case-change", { detail: { open: false, caseId: null } }));
+                try {
+                  const url = new URL(window.location.href);
+                  if (url.searchParams.has("c")) {
+                    url.searchParams.delete("c");
+                    window.history.replaceState(window.history.state, "", url.pathname + (url.search || ""));
+                  }
+                } catch {}
+              }
+            }}
             containerType={containerType}
             currentAgentEmail={agentEmail}
             inboxPerms={inboxPerms}

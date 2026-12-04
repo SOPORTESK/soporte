@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { Crown, LogOut, Inbox, Wrench, FolderKanban, ShieldCheck, Calendar } from "lucide-react";
+import { Crown, LogOut, Inbox, Wrench, FolderKanban, ShieldCheck, Calendar, Bot } from "lucide-react";
 import Link from "next/link";
 import Image from "next/image";
 import { Avatar } from "@/components/ui/avatar";
@@ -49,25 +49,25 @@ export function GodModeWrapper({
   return (
     <div className="h-dvh flex flex-col overflow-hidden">
       {/* Banner MODO DIOS */}
-      <div className="shrink-0 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white px-4 py-2 flex items-center justify-between">
-        <div className="flex items-center gap-2">
-          <Crown className="h-4 w-4" />
-          <span className="text-sm font-bold">
-            MODO DIOS ACTIVO — Eres: <strong>{godMode.name}</strong>
+      <div className="shrink-0 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white px-3 sm:px-4 py-2 pt-safe flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 min-w-0">
+          <Crown className="h-4 w-4 shrink-0" />
+          <span className="text-xs sm:text-sm font-bold truncate">
+            MODO DIOS — <strong>{godMode.name}</strong>
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 shrink-0">
           <Link 
             href="/admin/equipo" 
-            className="text-xs bg-white/20 hover:bg-white/30 px-3 py-1 rounded-md transition-colors"
+            className="text-[11px] sm:text-xs bg-white/20 hover:bg-white/30 px-2.5 py-1 rounded-md transition-colors whitespace-nowrap"
           >
-            ← Volver a equipo
+            ← Equipo
           </Link>
           <button 
             onClick={salirGodMode} 
-            className="text-xs bg-white/30 hover:bg-white/40 px-3 py-1 rounded-md transition-colors font-medium"
+            className="text-[11px] sm:text-xs bg-white/30 hover:bg-white/40 px-2.5 py-1 rounded-md transition-colors font-medium whitespace-nowrap"
           >
-            Salir de Modo Dios
+            Salir
           </button>
         </div>
       </div>
@@ -127,18 +127,25 @@ export function GodModeWrapper({
       </div>
 
       {/* Mobile bottom nav como agente */}
-      <nav className="lg:hidden flex items-center justify-around p-2 border-t border-border bg-card">
-        <Link href="/inbox" className="flex flex-col items-center gap-1 p-2 text-muted-foreground">
-          <Inbox className="h-5 w-5" />
-          <span className="text-[10px]">Bandeja</span>
+      <nav
+        className="lg:hidden flex items-center justify-around px-1 pt-1 pb-1 border-t border-border bg-card/95 backdrop-blur-xl px-safe shrink-0"
+        style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
+      >
+        <Link href="/smart-inbox" className="flex-1 flex flex-col items-center gap-0.5 py-1.5 text-muted-foreground hover:text-foreground">
+          <Bot className="h-5 w-5" />
+          <span className="text-[10px]">Smart</span>
         </Link>
-        <Link href="/soporte-avanzado" className="flex flex-col items-center gap-1 p-2 text-muted-foreground">
+        <Link href="/soporte-avanzado" className="flex-1 flex flex-col items-center gap-0.5 py-1.5 text-muted-foreground hover:text-foreground">
           <Wrench className="h-5 w-5" />
-          <span className="text-[10px]">N2</span>
+          <span className="text-[10px]">Soporte</span>
         </Link>
-        <Link href="/mi-gestion" className="flex flex-col items-center gap-1 p-2 text-muted-foreground">
+        <Link href="/mi-gestion" className="flex-1 flex flex-col items-center gap-0.5 py-1.5 text-muted-foreground hover:text-foreground">
           <FolderKanban className="h-5 w-5" />
           <span className="text-[10px]">Gestión</span>
+        </Link>
+        <Link href="/inbox" className="flex-1 flex flex-col items-center gap-0.5 py-1.5 text-muted-foreground hover:text-foreground">
+          <Inbox className="h-5 w-5" />
+          <span className="text-[10px]">Bandeja</span>
         </Link>
       </nav>
     </div>

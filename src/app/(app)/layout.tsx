@@ -230,6 +230,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     {/* ── Mobile bottom navigation bar ── */}
     <MobileBottomNav
       isAdmin={canAccessAdmin}
+      adminHref={adminHref}
       agentName={fullName}
       avatarUrl={currentAgent.avatar_url || null}
       agent={{ email: currentAgent.email, nombre: currentAgent.nombre, apellido: currentAgent.apellido, rol: currentAgent.rol, avatar_url: currentAgent.avatar_url, status: currentAgent.status }}
@@ -238,6 +239,15 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       canViewSoporteAvanzado={canViewSoporteAvanzado}
       canViewMiGestion={canViewMiGestion}
       canViewInboxPrincipal={canViewInboxPrincipal}
+      canViewActivityTracker={canViewActivityTracker}
+      canViewAgenda={canViewAgenda}
+      canViewMisGarantias={canViewMisGarantias}
+      canCreateGarantias={canCreateGarantias}
+      canEditGarantias={canEditGarantias}
+      canManageManualTasks={canManageManualTasks}
+      canViewInternalChat={canViewInternalChat}
+      smartCount={smartCount ?? 0}
+      n2Count={n2Count ?? 0}
     />
     {canUseTechAssistant && <FloatingTechAssistant />}
     <ActivityTrackerProvider agentEmail={currentAgent.email} agentName={fullName} enabled={true} />

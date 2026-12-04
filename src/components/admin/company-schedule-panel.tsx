@@ -252,7 +252,7 @@ export function CompanySchedulePanel() {
               </div>
             </div>
 
-            <div className="grid grid-cols-7 gap-2">
+            <div className="grid grid-cols-7 gap-1 sm:gap-2">
               {DAYS_LIST.map((day) => {
                 const active = workDays.includes(day.id);
                 return (
@@ -260,13 +260,13 @@ export function CompanySchedulePanel() {
                     key={day.id}
                     type="button"
                     onClick={() => handleToggleDay(day.id)}
-                    className={`py-2 px-1 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
+                    className={`py-2 px-0.5 sm:px-1 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
                       active
                         ? "bg-violet-600 text-white border-violet-500 shadow-sm"
                         : "bg-muted/30 text-muted-foreground border-border/50 hover:bg-muted/60"
                     }`}
                   >
-                    <span className="text-xs font-black">{day.label}</span>
+                    <span className="text-[11px] sm:text-xs font-black">{day.label}</span>
                     <span className="text-[9px] opacity-80 hidden sm:inline">{day.full}</span>
                   </button>
                 );

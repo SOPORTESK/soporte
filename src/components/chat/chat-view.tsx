@@ -731,6 +731,7 @@ export function ChatView({
   const videoChunksRef = React.useRef<Blob[]>([]);
   const videoTimerRef = React.useRef<ReturnType<typeof setInterval> | null>(null);
   const [showActions, setShowActions] = React.useState(false);
+  const [showMobileMediaTray, setShowMobileMediaTray] = React.useState(false);
   const [showHistory, setShowHistory] = React.useState(false);
   const [historyQuote, setHistoryQuote] = React.useState<{ messageId?: string; content?: string } | null>(null);
   const [clienteTyping, setClienteTyping] = React.useState(false);
@@ -3472,23 +3473,23 @@ export function ChatView({
             zoomOnClick
           />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-2 flex-wrap">
-              <p className="font-semibold truncate">{display}</p>
+            <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap sm:flex-wrap overflow-x-auto scrollbar-none">
+              <p className="font-semibold truncate shrink-0 max-w-[58vw] sm:max-w-none">{display}</p>
               {sekCase._group?.avgRating && (
-                <div className="flex items-center gap-1 text-amber-500 font-bold text-xs bg-amber-500/10 px-2 py-0.5 rounded-full">
+                <div className="flex items-center gap-1 text-amber-500 font-bold text-xs bg-amber-500/10 px-2 py-0.5 rounded-full shrink-0">
                   <Star className="h-3 w-3 fill-amber-500" />
                   {sekCase._group.avgRating.toFixed(1)}
                 </div>
               )}
-              <Badge variant="muted" className="capitalize text-[10px]">{canalKind}</Badge>
+              <Badge variant="muted" className="capitalize text-[10px] shrink-0 hidden sm:inline-flex">{canalKind}</Badge>
               {sekCase.estado && (
-                <Badge variant={cerrado ? "success" : "muted"} className="capitalize text-[10px]">{sekCase.estado}</Badge>
+                <Badge variant={cerrado ? "success" : "muted"} className="capitalize text-[10px] shrink-0">{sekCase.estado}</Badge>
               )}
               {sekCase.prioridad && sekCase.prioridad !== "normal" && (
-                <Badge variant={sekCase.prioridad === "urgente" ? "danger" : sekCase.prioridad === "alta" ? "warning" : "muted"} className="capitalize text-[10px]">{sekCase.prioridad}</Badge>
+                <Badge variant={sekCase.prioridad === "urgente" ? "danger" : sekCase.prioridad === "alta" ? "warning" : "muted"} className="capitalize text-[10px] shrink-0">{sekCase.prioridad}</Badge>
               )}
               {contactBlocked && (
-                <Badge variant="danger" className="text-[10px] gap-1">
+                <Badge variant="danger" className="text-[10px] gap-1 shrink-0">
                   <Ban className="h-2.5 w-2.5" /> Bloqueado
                 </Badge>
               )}
@@ -3498,7 +3499,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={startEditingCliente}
-                  className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/15 hover:bg-violet-500/25 text-violet-700 dark:text-violet-300 border border-violet-500/30 transition-colors cursor-pointer"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/15 hover:bg-violet-500/25 text-violet-700 dark:text-violet-300 border border-violet-500/30 transition-colors cursor-pointer shrink-0"
                   title="Marca y modelo del equipo del caso (clic para editar)"
                 >
                   <Cpu className="h-3 w-3 text-violet-500 shrink-0" />
@@ -3513,7 +3514,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={startEditingCliente}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted hover:bg-muted/80 text-muted-foreground border border-dashed border-border transition-colors cursor-pointer"
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted hover:bg-muted/80 text-muted-foreground border border-dashed border-border transition-colors cursor-pointer shrink-0"
                   title="Asignar marca y modelo al caso"
                 >
                   <Plus className="h-2.5 w-2.5" /> Equipo
@@ -3522,12 +3523,12 @@ export function ChatView({
 
               {/* Problema / Tipo de consulta */}
               {(sekCase.problema || (sekCase.cliente as any)?.tipo_consulta) && (
-                <Badge variant="muted" className="text-[10px] uppercase font-mono tracking-wider">
+                <Badge variant="muted" className="text-[10px] uppercase font-mono tracking-wider shrink-0">
                   {sekCase.problema || (sekCase.cliente as any)?.tipo_consulta}
                 </Badge>
               )}
             </div>
-            <div className="flex items-center gap-2 sm:gap-3 mt-0.5 text-xs text-muted-foreground flex-wrap">
+            <div className="flex items-center gap-2 sm:gap-3 mt-0.5 text-[11px] sm:text-xs text-muted-foreground flex-nowrap sm:flex-wrap overflow-x-auto scrollbar-none whitespace-nowrap">
               {canalKind === "whatsapp" && (String(sekCase.customer_phone || "").includes("@lid") || String(sekCase.customer_phone || "").length > 12) ? (
                 (sekCase.cliente as any)?.telefono_real ? (
                   <span className="inline-flex items-center gap-1 text-green-500 font-medium" title="Teléfono real vinculado">
@@ -3589,7 +3590,7 @@ export function ChatView({
             <button
               onClick={handleTogglePinChat}
               className={cn(
-                "p-2 rounded-xl transition-all touch-target flex items-center gap-1 text-xs font-bold",
+                "hidden sm:flex p-2 rounded-xl transition-all touch-target items-center gap-1 text-xs font-bold",
                 isChatPinned
                   ? "bg-amber-500/20 text-amber-500 hover:bg-amber-500/30 border border-amber-500/40"
                   : "hover:bg-muted text-muted-foreground hover:text-foreground"
@@ -3606,7 +3607,7 @@ export function ChatView({
           {canViewHistoryDrawer && (
             <button
               onClick={() => setShowHistory(true)}
-              className="p-2 rounded-xl hover:bg-muted active:bg-muted/80 touch-target"
+              className="hidden sm:grid place-items-center p-2 rounded-xl hover:bg-muted active:bg-muted/80 touch-target"
               aria-label="Ver historial de conversaciones"
               title="Historial de conversaciones"
             >
@@ -3617,7 +3618,7 @@ export function ChatView({
           {/* Editar cliente */}
           <button
             onClick={startEditingCliente}
-            className="p-2 rounded-xl hover:bg-muted active:bg-muted/80 touch-target"
+            className="hidden sm:grid place-items-center p-2 rounded-xl hover:bg-muted active:bg-muted/80 touch-target"
             aria-label="Editar datos del cliente"
             title="Editar datos del cliente"
           >
@@ -3634,7 +3635,34 @@ export function ChatView({
               <MoreVertical className="h-4 w-4" />
             </button>
             {showActions && (
-              <div className="absolute right-0 top-10 z-50 w-56 rounded-xl border border-border bg-card shadow-xl py-1">
+              <div className="absolute right-0 top-10 z-50 w-56 max-h-[75dvh] overflow-y-auto rounded-xl border border-border bg-card shadow-xl py-1">
+                {/* Opciones agrupadas en móvil para despejar el header */}
+                <div className="sm:hidden">
+                  <button
+                    onClick={() => { startEditingCliente(); setShowActions(false); }}
+                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-muted transition-colors"
+                  >
+                    <User className="h-4 w-4 text-brand-500" /> Editar cliente / Equipo
+                  </button>
+                  {canViewHistoryDrawer && (
+                    <button
+                      onClick={() => { setShowHistory(true); setShowActions(false); }}
+                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-muted transition-colors"
+                    >
+                      <History className="h-4 w-4 text-sky-500" /> Historial de casos
+                    </button>
+                  )}
+                  {canInternalNotes && (
+                    <button
+                      onClick={() => { handleTogglePinChat(); setShowActions(false); }}
+                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-muted transition-colors"
+                    >
+                      <Pin className={cn("h-4 w-4", isChatPinned ? "fill-amber-500 text-amber-500" : "text-muted-foreground")} />
+                      {isChatPinned ? "Desfijar chat" : "Fijar chat arriba"}
+                    </button>
+                  )}
+                  <div className="border-t border-border/50 my-1" />
+                </div>
                 {(iaAtendiendo || (estadoLower === "abierto" && !sekCase.assigned_to)) && (
                   <>
                     <button
@@ -4561,7 +4589,40 @@ export function ChatView({
           </div>
         )}
 
-        <div className="flex items-end gap-2 p-2">
+        {/* Bandeja rápida móvil para Adjuntos / Audio / Video */}
+        {showMobileMediaTray && !isRecording && !audioPreview && !isRecordingVideo && !videoPreview && (
+          <div className="sm:hidden flex items-center gap-2 px-3 py-2 border-t border-border bg-muted/30">
+            <button
+              type="button"
+              onClick={() => { setShowMobileMediaTray(false); fileInputRef.current?.click(); }}
+              disabled={uploadingFile}
+              className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-card border border-border text-xs font-semibold"
+            >
+              <Paperclip className="h-3.5 w-3.5 text-brand-500" />
+              <span>Archivo</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowMobileMediaTray(false); startRecording(); }}
+              disabled={uploadingFile}
+              className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-card border border-border text-xs font-semibold"
+            >
+              <Mic className="h-3.5 w-3.5 text-rose-500" />
+              <span>Audio</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => { setShowMobileMediaTray(false); startVideoRecording(); }}
+              disabled={uploadingFile}
+              className="flex-1 flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-card border border-border text-xs font-semibold"
+            >
+              <Video className="h-3.5 w-3.5 text-violet-500" />
+              <span>Video</span>
+            </button>
+          </div>
+        )}
+
+        <div className="flex items-end flex-wrap sm:flex-nowrap gap-1.5 sm:gap-2 p-2">
           {/* Adjuntar archivo */}
           <input
             ref={fileInputRef}
@@ -4571,9 +4632,25 @@ export function ChatView({
             onChange={handleFile}
           />
           <button
+            type="button"
+            onClick={() => setShowMobileMediaTray(v => !v)}
+            disabled={uploadingFile || isRecording || isRecordingVideo}
+            className={cn(
+              "sm:hidden h-10 w-10 grid place-items-center rounded-xl transition-colors shrink-0 disabled:opacity-50",
+              showMobileMediaTray ? "bg-brand-600 text-white" : "text-muted-foreground hover:bg-muted"
+            )}
+            aria-label="Más opciones multimedia"
+          >
+            {uploadingFile ? (
+              <span className="h-4 w-4 border-2 border-current border-t-transparent rounded-full animate-spin" />
+            ) : (
+              <Plus className={cn("h-4 w-4 transition-transform", showMobileMediaTray && "rotate-45")} />
+            )}
+          </button>
+          <button
             onClick={() => fileInputRef.current?.click()}
             disabled={uploadingFile || isRecording}
-            className="h-10 w-10 grid place-items-center rounded-lg text-muted-foreground hover:bg-muted disabled:opacity-50"
+            className="hidden sm:grid h-10 w-10 place-items-center rounded-lg text-muted-foreground hover:bg-muted disabled:opacity-50 shrink-0"
             aria-label="Adjuntar archivo"
             title="Adjuntar archivo"
           >
@@ -4584,8 +4661,8 @@ export function ChatView({
             )}
           </button>
           {audioPreview ? (
-            <div className="flex items-center gap-1 bg-muted rounded-lg px-2 py-1">
-              <audio src={audioPreview} controls className="h-8" style={{ maxWidth: 180 }} />
+            <div className="flex items-center gap-1 bg-muted rounded-lg px-2 py-1 max-w-full">
+              <audio src={audioPreview} controls className="h-8 max-w-[160px] sm:max-w-[180px]" />
               <button
                 onClick={cancelAudioPreview}
                 disabled={uploadingFile}
@@ -4632,7 +4709,7 @@ export function ChatView({
             <button
               onClick={startRecording}
               disabled={uploadingFile || isRecordingVideo}
-              className="h-10 w-10 grid place-items-center rounded-lg transition-colors disabled:opacity-50 select-none text-muted-foreground hover:bg-muted"
+              className="hidden sm:grid h-10 w-10 place-items-center rounded-lg transition-colors disabled:opacity-50 select-none text-muted-foreground hover:bg-muted shrink-0"
               aria-label="Grabar audio"
               title="Click para grabar audio"
             >
@@ -4688,7 +4765,7 @@ export function ChatView({
             <button
               onClick={startVideoRecording}
               disabled={uploadingFile || isRecording}
-              className="h-10 w-10 grid place-items-center rounded-lg transition-colors disabled:opacity-50 select-none text-muted-foreground hover:bg-muted"
+              className="hidden sm:grid h-10 w-10 place-items-center rounded-lg transition-colors disabled:opacity-50 select-none text-muted-foreground hover:bg-muted shrink-0"
               aria-label="Grabar video"
               title="Click para grabar video"
             >
@@ -5227,7 +5304,7 @@ function MediaPreview({ url, type, name, onImageClick, onHikvisionInspect }: {
 
   return (
     <div className={cn(
-      "mt-1.5 flex flex-col rounded-xl border p-3 min-w-[280px] max-w-[460px] w-full shadow-md transition-all bg-gradient-to-br",
+      "mt-1.5 flex flex-col rounded-xl border p-3 min-w-0 max-w-[460px] w-full shadow-md transition-all bg-gradient-to-br",
       cardBg
     )}>
       {isPdfDoc && (

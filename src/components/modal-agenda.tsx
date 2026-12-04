@@ -20,11 +20,11 @@ export function ModalAgenda({ isOpen, onClose, currentAgent }: ModalAgendaProps)
 
   return (
     <div
-      className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-md flex items-center justify-center p-2 sm:p-6 animate-in fade-in duration-200"
+      className="fixed inset-0 z-[80] bg-black/80 backdrop-blur-md flex items-end sm:items-center justify-center p-0 sm:p-6 animate-in fade-in duration-200"
       onClick={onClose}
     >
       <div
-        className="w-full max-w-6xl h-[92vh] bg-card border border-border rounded-3xl shadow-2xl flex flex-col overflow-hidden relative"
+        className="w-full max-w-6xl h-[94dvh] sm:h-[92dvh] bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden relative pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
         <button

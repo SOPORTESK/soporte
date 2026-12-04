@@ -3,7 +3,7 @@
   "name": "Chat Sekunet - Panel de Agentes",
   "short_name": "Chat Sekunet",
   "description": "Panel de soporte técnico especializado de Sekunet para agentes",
-  "start_url": "/inbox?source=pwa",
+  "start_url": "/mi-gestion?source=pwa",
   "scope": "/",
   "display": "standalone",
   "orientation": "any",

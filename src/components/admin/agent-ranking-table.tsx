@@ -153,7 +153,70 @@ export function AgentRankingTable({ agentes }: { agentes: AgentRankingItem[] }) 
           size="xs"
         />
       </div>
-      <div className="overflow-x-auto">
+      {/* Vista en tarjetas para móvil/tablet (< lg) en lugar de tabla 1200px */}
+      <div className="lg:hidden divide-y divide-border/60">
+        {agentesFiltrados.length === 0 ? (
+          <p className="py-12 text-center text-sm text-muted-foreground">Sin datos de atención registrados.</p>
+        ) : agentesFiltrados.map((a, i) => {
+          const isTop = i === 0 && agentes.length > 1;
+          const initials = (a.nombre || a.email || "Agente").split(" ").filter(Boolean).map(n => n[0]).join("").substring(0, 2).toUpperCase() || "AG";
+          const scoreColor = a.score >= 75 ? "text-emerald-500" : a.score >= 50 ? "text-amber-400" : "text-rose-500";
+          const scoreBg = a.score >= 75 ? "bg-emerald-500/10" : a.score >= 50 ? "bg-amber-400/10" : "bg-rose-500/10";
+          const isOpen = expanded === a.email;
+          return (
+            <div key={`mob-rank-${a.email}`} className="p-3.5 space-y-2.5">
+              <div
+                onClick={() => setExpanded(isOpen ? null : a.email)}
+                className="flex items-center justify-between gap-2.5 cursor-pointer"
+              >
+                <div className="flex items-center gap-2.5 min-w-0">
+                  {isTop
+                    ? <div className="h-7 w-7 rounded-full bg-gradient-to-br from-amber-400 to-amber-600 grid place-items-center shrink-0"><Award className="h-3.5 w-3.5 text-white" /></div>
+                    : <span className="text-xs font-black text-muted-foreground/60 w-6 text-center shrink-0">#{i + 1}</span>}
+                  <div className="h-8 w-8 rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white text-[10px] font-black grid place-items-center shrink-0">
+                    {initials}
+                  </div>
+                  <div className="min-w-0">
+                    <p className="font-bold text-sm truncate">{a.nombre}</p>
+                    <p className="text-[11px] text-muted-foreground">{a.totalAtendidos} casos · {a.tasa}% res.</p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-2 shrink-0">
+                  {a.scoreValido && (
+                    <span className={`px-2 py-1 rounded-xl text-xs font-black tabular-nums ${scoreBg} ${scoreColor}`}>
+                      {a.score} pts
+                    </span>
+                  )}
+                  <ChevronDown className={`h-4 w-4 text-muted-foreground transition-transform ${isOpen ? "rotate-180 text-brand-500" : ""}`} />
+                </div>
+              </div>
+
+              <div className="grid grid-cols-3 gap-2 text-center text-[11px]">
+                <div className="p-2 rounded-xl bg-muted/30">
+                  <p className="text-[9px] text-muted-foreground">AHT</p>
+                  <p className="font-bold text-violet-500">{a.avgEfectivo > 0 ? formatSLA(a.avgEfectivo) : "—"}</p>
+                </div>
+                <div className="p-2 rounded-xl bg-muted/30">
+                  <p className="text-[9px] text-muted-foreground">SLA</p>
+                  <p className="font-bold text-sky-500">{formatSLA(a.avgSLA)}</p>
+                </div>
+                <div className="p-2 rounded-xl bg-muted/30">
+                  <p className="text-[9px] text-muted-foreground">Calif.</p>
+                  <p className="font-bold text-amber-400">{a.avgCalificacionCliente}</p>
+                </div>
+              </div>
+
+              {isOpen && (
+                <div className="border-l-2 border-brand-500/50 pl-2">
+                  <AgentCasesPanel casos={a.casos} />
+                </div>
+              )}
+            </div>
+          );
+        })}
+      </div>
+
+      <div className="hidden lg:block overflow-x-auto">
       <table className="w-full text-sm min-w-[1200px]">
         <thead>
           <tr className="border-b border-border bg-muted/10">

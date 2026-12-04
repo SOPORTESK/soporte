@@ -354,7 +354,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-background text-foreground overflow-hidden">
       {/* ── Encabezado Premium ── */}
-      <div className="px-6 py-4 border-b border-border/70 bg-card/60 backdrop-blur-sm shrink-0 space-y-3">
+      <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-border/70 bg-card/60 backdrop-blur-sm shrink-0 space-y-3">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
@@ -463,7 +463,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
       </div>
 
       {/* ── Barra de Búsqueda y Filtros ── */}
-      <div className="px-6 py-2.5 border-b border-border/40 bg-card/20 flex flex-wrap items-center justify-between gap-3 shrink-0">
+      <div className="px-3 sm:px-6 py-2.5 border-b border-border/40 bg-card/20 flex flex-wrap items-center justify-between gap-2 sm:gap-3 shrink-0">
         <div className="flex items-center gap-2 flex-1 max-w-sm">
           <div className="relative w-full">
             <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
@@ -605,7 +605,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
                       <div
                         key={cd.dateStr}
                         onClick={() => setSelectedDate(cd.dateStr)}
-                        className={`min-h-[96px] p-2 flex flex-col transition-all cursor-pointer ${
+                        className={`min-h-[54px] md:min-h-[96px] p-1 md:p-2 flex flex-col transition-all cursor-pointer ${
                           !cd.isCurrentMonth
                             ? "bg-muted/10 opacity-40 hover:opacity-75"
                             : isSelected
@@ -614,7 +614,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
                         }`}
                       >
                         {/* Número del día */}
-                        <div className="flex items-center justify-between mb-1.5">
+                        <div className="flex flex-col md:flex-row items-center md:justify-between gap-0.5 mb-0.5 md:mb-1.5">
                           <span
                             className={`text-xs font-bold h-6 w-6 grid place-items-center rounded-full ${
                               isToday
@@ -640,8 +640,8 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
                           )}
                         </div>
 
-                        {/* Chips de eventos dentro de la celda (máx 2 visibles) */}
-                        <div className="flex-1 space-y-1 overflow-hidden">
+                        {/* Chips de eventos dentro de la celda (solo en md+, en móvil se ve el panel inferior) */}
+                        <div className="hidden md:block flex-1 space-y-1 overflow-hidden">
                           {dayEvents.slice(0, 2).map((evt) => {
                             const catStyle = CATEGORY_COLORS[evt.category] || CATEGORY_COLORS.otro;
                             return (
@@ -1142,7 +1142,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
           onClick={() => setShowEventModal(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl border border-border bg-card shadow-2xl p-6 space-y-4"
+            className="w-full max-w-lg rounded-2xl border border-border bg-card shadow-2xl p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-border/70 pb-3">
@@ -1217,7 +1217,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-muted-foreground mb-1">
                     Categoría
@@ -1255,7 +1255,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
                 </div>
               </div>
 
-              <div className="grid grid-cols-3 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-muted-foreground mb-1">
                     Fecha
@@ -1345,7 +1345,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
           onClick={() => setShowTaskModal(false)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl border border-border bg-card shadow-2xl p-6 space-y-4"
+            className="w-full max-w-lg rounded-2xl border border-border bg-card shadow-2xl p-4 sm:p-6 space-y-4 max-h-[90dvh] overflow-y-auto"
             onClick={(e) => e.stopPropagation()}
           >
             <div className="flex items-center justify-between border-b border-border/70 pb-3">
@@ -1418,7 +1418,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
                 />
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-muted-foreground mb-1">
                     Prioridad
@@ -1450,7 +1450,7 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
                 </div>
               </div>
 
-              <div className="grid grid-cols-2 gap-3">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-semibold text-muted-foreground mb-1">
                     Fecha límite (Due Date)

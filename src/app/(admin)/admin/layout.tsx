@@ -244,17 +244,42 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             </div>
           </aside>
 
-          <header className="lg:hidden flex items-center justify-between p-4 border-b border-border bg-card">
-            <div className="flex items-center gap-2">
-              <MobileNav isAdmin={isAdmin} isTecnico={isTecnico} />
-              <Link href="/inbox" className="flex items-center gap-2 text-sm text-muted-foreground">
-                <ArrowLeft className="h-4 w-4" /> Bandeja
+          <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 pt-safe px-safe border-b border-border bg-card/95 backdrop-blur-md">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <MobileNav
+                isAdmin={isAdmin}
+                isTecnico={isTecnico}
+                canViewResumen={isSuperadmin || userPerms.stats?.subcategories?.resumen_general === true}
+                canViewActividad={isSuperadmin || (userPerms as any).activity?.subcategories?.registro_actividad === true}
+                canViewEquipo={isSuperadmin || userPerms.team?.view === true || isTecnico}
+                canViewInventario={isSuperadmin || userPerms.inventory?.view === true}
+                canViewGarantias={isSuperadmin || (userPerms as any).garantias?.view === true || (isAdmin && (userPerms as any).garantias?.view !== false)}
+                canViewManuales={isSuperadmin || userPerms.manuals?.view === true}
+                canViewCanales={isSuperadmin || Boolean(userPerms.settings?.subcategories?.manage_channels) || (userPerms.settings?.view === true && isAdmin)}
+                canViewIA={isSuperadmin || userPerms.ai?.view === true}
+                canViewFlujos={isSuperadmin || Boolean(userPerms.ai?.subcategories?.flujos_bot) || (userPerms.ai?.view === true && isAdmin)}
+                canViewSettings={isSuperadmin || userPerms.settings?.view === true}
+                agent={{ email: a.email, nombre: a.nombre, apellido: a.apellido, rol: a.rol, avatar_url: a.avatar_url, status: a.status }}
+                agentName={fullName}
+                onlineAgents={onlineAgents || []}
+                canViewActivityTracker={canViewActivityTracker}
+                canViewAgenda={canViewAgenda}
+                canViewMisGarantias={canViewMisGarantias}
+                canCreateGarantias={canCreateGarantias}
+                canEditGarantias={canEditGarantias}
+                canManageManualTasks={canManageManualTasks}
+                canViewInternalChat={canViewInternalChat}
+              />
+              <Link href="/mi-gestion" className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground px-2 py-1.5 rounded-lg hover:bg-muted">
+                <ArrowLeft className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Bandejas</span>
               </Link>
             </div>
-            <div className="flex items-center gap-2 font-semibold">
-              <ShieldCheck className="h-4 w-4 text-brand-700 dark:text-brand-300" /> Admin
+            <div className="flex items-center gap-1.5 font-semibold text-sm truncate">
+              <ShieldCheck className="h-4 w-4 text-brand-700 dark:text-brand-300 shrink-0" />
+              <span className="truncate">Admin</span>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 shrink-0">
               <ThemeToggle />
               <LogoutButton />
             </div>

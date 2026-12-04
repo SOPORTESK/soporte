@@ -102,12 +102,14 @@ export function FloatingTechAssistant() {
 
   React.useEffect(() => {
     const bubbleSize = 56;
-    const padding = 24;
+    const isNarrow = window.innerWidth < 768;
+    const paddingX = isNarrow ? 14 : 24;
+    const bottomOffset = isNarrow ? 92 : 24;
     setBubblePosition((prev) => {
       if (prev.x !== 0 || prev.y !== 0) return prev;
       return {
-        x: Math.max(padding, window.innerWidth - bubbleSize - padding),
-        y: Math.max(padding, window.innerHeight - bubbleSize - padding),
+        x: Math.max(paddingX, window.innerWidth - bubbleSize - paddingX),
+        y: Math.max(12, window.innerHeight - bubbleSize - bottomOffset),
       };
     });
   }, []);
@@ -128,9 +130,10 @@ export function FloatingTechAssistant() {
 
   const clampPosition = (pos: Position, size: number, padding: number): Position => {
     if (typeof window === "undefined") return pos;
+    const bottomSafe = window.innerWidth < 768 ? 84 : padding;
     return {
       x: Math.max(padding, Math.min(pos.x, window.innerWidth - size - padding)),
-      y: Math.max(padding, Math.min(pos.y, window.innerHeight - size - padding)),
+      y: Math.max(padding, Math.min(pos.y, window.innerHeight - size - bottomSafe)),
     };
   };
 
@@ -663,8 +666,8 @@ export function FloatingTechAssistant() {
       const vw = window.innerWidth;
       const vh = window.innerHeight;
       const desiredW = wideMode ? 720 : 560;
-      const width = vw < 640 ? Math.max(320, vw - 16) : Math.min(desiredW, vw - 24);
-      const height = Math.min(wideMode ? 580 : 520, Math.max(360, vh - 36));
+      const width = vw < 640 ? vw - 16 : Math.min(desiredW, vw - 24);
+      const height = vw < 640 ? Math.max(360, vh - 24) : Math.min(wideMode ? 580 : 520, Math.max(360, vh - 36));
       return { width, height };
     },
     [isWide]
@@ -724,7 +727,12 @@ export function FloatingTechAssistant() {
         onStop={handleBubbleDragStop}
         bounds={
           typeof window !== "undefined"
-            ? { left: 8, top: 8, right: window.innerWidth - 64, bottom: window.innerHeight - 64 }
+            ? {
+                left: 8,
+                top: 8,
+                right: window.innerWidth - 64,
+                bottom: window.innerWidth < 768 ? window.innerHeight - 132 : window.innerHeight - 64,
+              }
             : undefined
         }
         handle=".sek-tech-drag-handle"
@@ -734,7 +742,7 @@ export function FloatingTechAssistant() {
           suppressHydrationWarning
           onMouseDown={handleBubbleMouseDown}
           onClick={handleBubbleClick}
-          className="sek-tech-drag-handle fixed top-0 left-0 z-50 flex h-14 w-14 items-center justify-center rounded-full bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-xl shadow-violet-600/35 ring-1 ring-white/20 hover:from-violet-500 hover:to-indigo-500 transition-all hover:scale-105"
+          className="sek-tech-drag-handle fixed top-0 left-0 z-40 flex h-12 w-12 sm:h-14 sm:w-14 items-center justify-center rounded-full bg-gradient-to-br from-violet-600 to-indigo-600 text-white shadow-xl shadow-violet-600/35 ring-1 ring-white/20 hover:from-violet-500 hover:to-indigo-500 transition-all hover:scale-105"
           aria-label="Asistente técnico"
         >
           <MessageCircle className="h-6 w-6" />
@@ -769,24 +777,24 @@ export function FloatingTechAssistant() {
           suppressHydrationWarning
           style={
             isMinimized
-              ? { width: 320, height: 52 }
-              : { width: activeW, height: activeH, maxHeight: "calc(100dvh - 24px)", maxWidth: "calc(100vw - 24px)" }
+              ? { width: typeof window !== "undefined" && window.innerWidth < 640 ? "calc(100vw - 24px)" : 320, height: 52 }
+              : { width: activeW, height: activeH, maxHeight: "calc(100dvh - 24px)", maxWidth: "calc(100vw - 16px)" }
           }
           className="fixed top-0 left-0 z-50 flex flex-col rounded-2xl border border-border/80 bg-card/98 backdrop-blur-md shadow-2xl overflow-hidden transition-[width,height] duration-150"
         >
-          {/* Header Premium de 1 sola línea garantizada (sin solapamientos ni cortes) */}
-          <div className="sek-tech-drag-handle flex items-center justify-between gap-2 px-3 h-[50px] shrink-0 bg-gradient-to-r from-violet-600 via-violet-600 to-indigo-600 text-white cursor-grab active:cursor-grabbing select-none border-b border-white/10">
+          {/* Header responsivo (sin solapamientos ni cortes en móvil) */}
+          <div className="sek-tech-drag-handle flex items-center justify-between gap-2 px-3 min-h-[50px] py-1.5 shrink-0 bg-gradient-to-r from-violet-600 via-violet-600 to-indigo-600 text-white cursor-grab active:cursor-grabbing select-none border-b border-white/10">
             <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
-              <GripVertical className="h-4 w-4 opacity-60 shrink-0" />
+              <GripVertical className="h-4 w-4 opacity-60 shrink-0 hidden sm:block" />
               <div className="h-7 w-7 rounded-lg bg-white/15 flex items-center justify-center shrink-0 ring-1 ring-white/20">
                 <Sparkles className="h-3.5 w-3.5 text-white" />
               </div>
-              <span className="text-[13px] font-semibold tracking-tight whitespace-nowrap shrink-0">
+              <span className="text-[13px] font-semibold tracking-tight truncate">
                 Asistente Técnico
               </span>
               {caseId && !isMinimized && (
                 <span
-                  className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-[10px] font-medium text-emerald-100 whitespace-nowrap shrink-0"
+                  className="hidden sm:inline-flex items-center gap-1 px-1.5 py-0.5 rounded-full bg-emerald-400/20 border border-emerald-300/30 text-[10px] font-medium text-emerald-100 whitespace-nowrap shrink-0"
                   title="Sincronizado con el caso en pantalla"
                 >
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-300 animate-pulse shrink-0" />
@@ -804,7 +812,7 @@ export function FloatingTechAssistant() {
                     disabled={loading}
                     onMouseDown={(e) => e.stopPropagation()}
                     onTouchStart={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white text-violet-700 hover:bg-violet-50 disabled:opacity-50 px-2 py-1 rounded-lg cursor-pointer transition-all shadow-xs whitespace-nowrap shrink-0"
+                    className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold bg-white text-violet-700 hover:bg-violet-50 disabled:opacity-50 px-2 py-1 rounded-lg cursor-pointer transition-all shadow-xs whitespace-nowrap shrink-0"
                     title="Diagnosticar el caso en pantalla contra la base de datos y manuales"
                   >
                     <Sparkles className="h-3 w-3 shrink-0" />
@@ -816,11 +824,11 @@ export function FloatingTechAssistant() {
                     disabled={loading}
                     onMouseDown={(e) => e.stopPropagation()}
                     onTouchStart={(e) => e.stopPropagation()}
-                    className="inline-flex items-center gap-1 text-[11px] font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/20 disabled:opacity-50 px-2 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap shrink-0"
+                    className="hidden sm:inline-flex items-center gap-1 text-[11px] font-semibold bg-white/15 hover:bg-white/25 text-white border border-white/20 disabled:opacity-50 px-2 py-1 rounded-lg cursor-pointer transition-all whitespace-nowrap shrink-0"
                     title="Buscar videos, manuales, fichas técnicas PDF y foros para este caso (solo chat privado)"
                   >
                     <Video className="h-3 w-3 shrink-0" />
-                    <span className="hidden sm:inline">Recursos</span>
+                    <span>Recursos</span>
                   </button>
                 </>
               )}
@@ -890,6 +898,34 @@ export function FloatingTechAssistant() {
               </button>
             </div>
           </div>
+
+          {/* Sub-barra de acciones en móvil cuando hay caso en pantalla */}
+          {!isMinimized && caseId && (
+            <div className="sm:hidden flex items-center gap-1.5 px-3 py-1.5 bg-violet-500/10 border-b border-violet-500/20 shrink-0">
+              <span className="inline-flex items-center gap-1 text-[10px] font-semibold text-emerald-600 dark:text-emerald-400 mr-auto">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-400 animate-pulse" />
+                Caso activo
+              </span>
+              <button
+                type="button"
+                onClick={startNewCaseChat}
+                disabled={loading}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold bg-violet-600 text-white px-2.5 py-1 rounded-lg disabled:opacity-50"
+              >
+                <Sparkles className="h-3 w-3" />
+                Analizar Caso
+              </button>
+              <button
+                type="button"
+                onClick={findCaseResources}
+                disabled={loading}
+                className="inline-flex items-center gap-1 text-[11px] font-semibold bg-card border border-border text-foreground px-2.5 py-1 rounded-lg disabled:opacity-50"
+              >
+                <Video className="h-3 w-3 text-rose-500" />
+                Recursos
+              </button>
+            </div>
+          )}
 
           {!isMinimized && (
             <>

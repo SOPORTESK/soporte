@@ -257,18 +257,18 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
 
   return (
     <div
-      className="fixed inset-0 z-[99999] flex items-center justify-center p-3 sm:p-5 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={(e) => {
         if (e.target === e.currentTarget) onClose();
       }}
     >
       <div
-        className="w-[98vw] max-w-[1480px] h-[92vh] max-h-[940px] bg-card border border-border rounded-2xl shadow-2xl flex flex-col overflow-hidden text-foreground animate-in zoom-in-95 duration-200"
+        className="w-full sm:w-[98vw] max-w-[1480px] h-[94dvh] sm:h-[92dvh] max-h-[940px] bg-card border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-foreground animate-in zoom-in-95 duration-200 pb-safe"
         role="dialog"
         aria-modal="true"
       >
         {/* ── Encabezado nativo de la ventana ── */}
-        <div className="px-6 py-4 border-b border-border bg-muted/20 flex items-center justify-between shrink-0 gap-3">
+        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border bg-muted/20 flex items-center justify-between shrink-0 gap-2 sm:gap-3">
           <div className="flex items-center gap-3.5 min-w-0">
             <div className="h-11 w-11 rounded-2xl bg-brand-500/10 text-brand-500 border border-brand-500/20 flex items-center justify-center shrink-0 shadow-sm">
               <ShieldCheck className="h-6 w-6" />
@@ -294,11 +294,11 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
               <button
                 type="button"
                 onClick={() => setShowCreateModal(true)}
-                className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold shadow-sm transition-all cursor-pointer active:scale-95 shrink-0"
+                className="flex items-center gap-1.5 px-2.5 sm:px-3.5 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white text-xs font-bold shadow-sm transition-all cursor-pointer active:scale-95 shrink-0"
                 title="Registrar nueva boleta de salida oficial"
               >
                 <Plus className="h-4 w-4 stroke-[2.5]" />
-                <span>Nuevo Registro</span>
+                <span className="hidden sm:inline">Nuevo Registro</span>
               </button>
             )}
             <button
@@ -319,45 +319,48 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
           </div>
         </div>
 
-        {/* ── Barra de Métricas Rápidas del Propietario (3 columnas amplias) ── */}
-        <div className="px-6 py-4 bg-muted/10 border-b border-border grid grid-cols-1 sm:grid-cols-3 gap-4 shrink-0">
-          <div className="p-4 rounded-2xl bg-card border border-border/80 flex items-center justify-between shadow-xs">
-            <div className="space-y-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                Total Mis Registros
+        {/* ── Barra de Métricas Rápidas del Propietario (compacta en móvil) ── */}
+        <div className="px-3 py-2.5 sm:px-6 sm:py-4 bg-muted/10 border-b border-border grid grid-cols-3 gap-2 sm:gap-4 shrink-0">
+          <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-card border border-border/80 flex items-center justify-between shadow-xs">
+            <div className="space-y-0.5 sm:space-y-1 min-w-0">
+              <span className="text-[9px] sm:text-[11px] font-bold uppercase tracking-wider text-muted-foreground block truncate">
+                <span className="sm:hidden">Total</span>
+                <span className="hidden sm:inline">Total Mis Registros</span>
               </span>
-              <div className="text-2xl font-black text-foreground tabular-nums">{stats.total}</div>
+              <div className="text-lg sm:text-2xl font-black text-foreground tabular-nums">{stats.total}</div>
             </div>
-            <div className="h-11 w-11 rounded-xl bg-blue-500/10 text-blue-500 flex items-center justify-center shrink-0">
+            <div className="hidden sm:flex h-11 w-11 rounded-xl bg-blue-500/10 text-blue-500 items-center justify-center shrink-0">
               <Layers className="h-5 w-5" />
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-card border border-border/80 flex items-center justify-between shadow-xs">
-            <div className="space-y-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                Salidas Definitivas
+          <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-card border border-border/80 flex items-center justify-between shadow-xs">
+            <div className="space-y-0.5 sm:space-y-1 min-w-0">
+              <span className="text-[9px] sm:text-[11px] font-bold uppercase tracking-wider text-muted-foreground block truncate">
+                <span className="sm:hidden">Definitivas</span>
+                <span className="hidden sm:inline">Salidas Definitivas</span>
               </span>
-              <div className="text-2xl font-black text-emerald-600 flex items-center gap-2 tabular-nums">
+              <div className="text-lg sm:text-2xl font-black text-emerald-600 flex items-center gap-1.5 sm:gap-2 tabular-nums">
                 {stats.defTotal}
-                <span className="text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
+                <span className="hidden sm:inline-block text-xs font-semibold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 border border-emerald-500/20">
                   {stats.defAprobadas} aprobadas
                 </span>
               </div>
             </div>
-            <div className="h-11 w-11 rounded-xl bg-emerald-500/10 text-emerald-500 flex items-center justify-center shrink-0">
+            <div className="hidden sm:flex h-11 w-11 rounded-xl bg-emerald-500/10 text-emerald-500 items-center justify-center shrink-0">
               <CheckCircle2 className="h-5 w-5" />
             </div>
           </div>
 
-          <div className="p-4 rounded-2xl bg-card border border-border/80 flex items-center justify-between shadow-xs">
-            <div className="space-y-1">
-              <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground whitespace-nowrap">
-                Salidas Temporales
+          <div className="p-2.5 sm:p-4 rounded-xl sm:rounded-2xl bg-card border border-border/80 flex items-center justify-between shadow-xs">
+            <div className="space-y-0.5 sm:space-y-1 min-w-0">
+              <span className="text-[9px] sm:text-[11px] font-bold uppercase tracking-wider text-muted-foreground block truncate">
+                <span className="sm:hidden">Temporales</span>
+                <span className="hidden sm:inline">Salidas Temporales</span>
               </span>
-              <div className="text-2xl font-black text-amber-500 tabular-nums">{stats.tempTotal}</div>
+              <div className="text-lg sm:text-2xl font-black text-amber-500 tabular-nums">{stats.tempTotal}</div>
             </div>
-            <div className="h-11 w-11 rounded-xl bg-amber-500/10 text-amber-500 flex items-center justify-center shrink-0">
+            <div className="hidden sm:flex h-11 w-11 rounded-xl bg-amber-500/10 text-amber-500 items-center justify-center shrink-0">
               <Clock className="h-5 w-5" />
             </div>
           </div>
@@ -442,7 +445,69 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
               </p>
             </div>
           ) : (
-            <table className="w-full text-left border-collapse text-xs">
+            <>
+              {/* Tarjetas móviles para Garantías (< md) */}
+              <div className="md:hidden p-3 space-y-2.5">
+                {filteredRecords.map((r) => {
+                  const rid = String(r.id);
+                  const isExpanded = expandedId === rid;
+                  const devVal = (r.dev || "").toString().trim();
+                  const hasDev = devVal !== "" && devVal !== "—";
+                  const isDef = r.tipo === "salida_definitiva";
+                  return (
+                    <div
+                      key={`mob-gar-${rid}`}
+                      onClick={() => setExpandedId(isExpanded ? null : rid)}
+                      className="rounded-2xl border border-border bg-card p-3.5 space-y-2 shadow-2xs"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="px-2 py-0.5 rounded-lg text-xs font-mono font-bold border bg-brand-500/10 text-brand-600 dark:text-brand-400 border-brand-500/25">
+                          {r.boleta || "—"}
+                        </span>
+                        <span className="text-[11px] text-muted-foreground font-mono">
+                          {r.fecha_creacion ? r.fecha_creacion.slice(0, 10) : "—"} {r.ticket ? `· #${r.ticket}` : ""}
+                        </span>
+                      </div>
+                      <div className="text-xs font-bold text-foreground">{r.nombre || "—"}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {r.serie || r.descripcion || "—"} {r.numero_serie ? `· S/N: ${r.numero_serie}` : ""}
+                      </div>
+                      <div className="flex items-center justify-between gap-2 pt-1">
+                        {isDef ? (
+                          <span className={`px-2 py-0.5 rounded-lg text-[11px] font-bold border ${hasDev ? "bg-emerald-500/10 text-emerald-600 border-emerald-500/25" : "bg-amber-500/10 text-amber-600 border-amber-500/25"}`}>
+                            {hasDev ? `Aprobado • ${r.dev}` : "Sin DEV"}
+                          </span>
+                        ) : (
+                          <span className="px-2 py-0.5 rounded-lg text-[11px] font-medium bg-muted border border-border">
+                            {hasDev ? r.dev : r.estatus ? (KPI_ESTATUS_LABELS[r.estatus] || r.estatus) : "Temporal"}
+                          </span>
+                        )}
+                        {canEdit && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setEditingRecord(r);
+                            }}
+                            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-amber-500/10 text-amber-500 text-xs font-bold border border-amber-500/25"
+                          >
+                            <Edit className="h-3 w-3" /> Editar
+                          </button>
+                        )}
+                      </div>
+                      {isExpanded && (r.falla || (r as any).observaciones || r.sede || r.factura) && (
+                        <div className="pt-2 mt-2 border-t border-border/60 text-[11px] text-muted-foreground space-y-1">
+                          {(r.sede || r.factura) && <div>Sede/Factura: {[r.sede, r.factura].filter(Boolean).join(" · ")}</div>}
+                          {r.falla && <div>Falla: {r.falla}</div>}
+                          {(r as any).observaciones && <div>Obs: {(r as any).observaciones}</div>}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+
+              <table className="hidden md:table w-full text-left border-collapse text-xs">
               <thead className="bg-muted/40 sticky top-0 z-10 border-b border-border backdrop-blur-sm text-[11px] font-bold text-muted-foreground uppercase tracking-wider">
                 <tr>
                   <th className="py-2.5 px-2 w-7 text-center"></th>
@@ -647,6 +712,7 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
                 })}
               </tbody>
             </table>
+            </>
           )}
         </div>
 

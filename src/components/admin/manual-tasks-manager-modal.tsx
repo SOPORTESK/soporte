@@ -1062,7 +1062,7 @@ export function ManualTasksManagerModal({
 
   return (
     <div className="fixed inset-0 z-[999999] bg-black/70 backdrop-blur-xs flex items-center justify-center p-3 animate-in fade-in duration-150">
-      <div className="bg-card border border-border shadow-2xl rounded-2xl w-full max-w-2xl max-h-[92vh] flex flex-col overflow-hidden text-foreground">
+      <div className="bg-card border border-border shadow-2xl rounded-t-3xl sm:rounded-2xl w-full max-w-2xl max-h-[92dvh] flex flex-col overflow-hidden text-foreground pb-safe">
         
         {/* Cabecera del Panel */}
         <div className="flex items-center justify-between px-5 py-4 border-b border-border/70 bg-muted/20">

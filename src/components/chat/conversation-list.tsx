@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Search, MessageSquarePlus, ShieldCheck, ChevronDown, Users, Star, Clock, Trash2, Smartphone, Globe, Loader2, X, Send, Pin, User, Plus } from "lucide-react";
+import { Search, MessageSquarePlus, ShieldCheck, ChevronDown, Users, Star, Clock, Trash2, Smartphone, Globe, Loader2, X, Send, Pin, User, Plus, MoreVertical } from "lucide-react";
 import { toast } from "sonner";
 import { Avatar, Badge } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
@@ -157,6 +157,7 @@ export function ConversationList({
   const [tick, setTick] = React.useState(0);
   const [deletingId, setDeletingId] = React.useState<string | null>(null);
   const [confirmId, setConfirmId] = React.useState<string | null>(null);
+  const [mobileMenuId, setMobileMenuId] = React.useState<string | null>(null);
 
   const [open, setOpen] = React.useState(false);
   const [channel, setChannel] = React.useState<"whatsapp" | "widget">("whatsapp");
@@ -772,21 +773,21 @@ export function ConversationList({
                 key={tab.key}
                 onClick={() => setChannelFilter(tab.key)}
                 className={cn(
-                  "flex-1 flex items-center justify-center gap-1.5 px-2 py-1.5 rounded-lg text-xs font-medium transition-all",
+                  "flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 sm:px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all",
                   active
                     ? "bg-card shadow-sm text-foreground"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
                 )}
               >
-                {tab.icon && <span className={active ? tab.activeText : "text-muted-foreground"}>{tab.icon}</span>}
-                <span className={active ? tab.activeText : ""}>{tab.label}</span>
+                {tab.icon && <span className={cn("shrink-0", active ? tab.activeText : "text-muted-foreground")}>{tab.icon}</span>}
+                <span className={cn("truncate", active ? tab.activeText : "")}>{tab.label}</span>
                 <span className={cn(
-                  "ml-0.5 px-1.5 py-0 rounded-full text-[10px] font-bold min-w-[18px] text-center",
+                  "px-1 sm:px-1.5 py-0 rounded-full text-[10px] font-bold min-w-[18px] text-center shrink-0",
                   active ? tab.activeBadge : "bg-background/70 text-muted-foreground"
                 )}>
                   {tab.count}
                 </span>
-                {active && <span className={cn("h-1.5 w-1.5 rounded-full shrink-0", tab.activeDot)} />}
+                {active && <span className={cn("hidden sm:inline-block h-1.5 w-1.5 rounded-full shrink-0", tab.activeDot)} />}
               </button>
             );
           })}
@@ -945,8 +946,8 @@ export function ConversationList({
                 </div>
               </button>
 
-              {/* Acciones de la conversación: Fijar Chat + Eliminar */}
-              <div className="shrink-0 flex items-center px-1.5 border-l border-border/30 bg-transparent gap-0.5">
+              {/* Acciones en escritorio (visibles en md+) */}
+              <div className="hidden md:flex shrink-0 items-center px-1.5 border-l border-border/30 bg-transparent gap-0.5">
                 {canPinCases && (
                   <button
                     onClick={(e) => handleTogglePinCase(e, id)}
@@ -993,6 +994,73 @@ export function ConversationList({
                   </>
                 )}
               </div>
+
+              {/* Acción compacta en móvil (< md) para no robar ~96px de ancho al chat */}
+              {(canPinCases || canDeleteCases) && (
+                <div className="md:hidden relative shrink-0 flex items-center pr-1.5">
+                  <button
+                    type="button"
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      setMobileMenuId(mobileMenuId === id ? null : id);
+                    }}
+                    className="p-1.5 rounded-lg text-muted-foreground hover:bg-muted touch-target flex items-center justify-center"
+                    aria-label="Opciones de conversación"
+                  >
+                    <MoreVertical className="h-4 w-4" />
+                  </button>
+                  {mobileMenuId === id && (
+                    <div
+                      className="absolute right-2 top-10 z-40 w-44 rounded-xl border border-border bg-card shadow-xl py-1"
+                      onClick={(e) => e.stopPropagation()}
+                    >
+                      {canPinCases && (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            setMobileMenuId(null);
+                            handleTogglePinCase(e, id);
+                          }}
+                          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium hover:bg-muted text-left"
+                        >
+                          <Pin className={cn("h-3.5 w-3.5", isCasePinned && "fill-amber-500 text-amber-500")} />
+                          <span>{isCasePinned ? "Desfijar chat" : "Fijar arriba"}</span>
+                        </button>
+                      )}
+                      {canDeleteCases && (
+                        confirmId === id ? (
+                          <div className="px-3 py-2 flex items-center gap-1.5">
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setMobileMenuId(null); handleDelete(id); }}
+                              disabled={deletingId === id}
+                              className="flex-1 text-[11px] py-1 rounded bg-red-600 text-white font-semibold"
+                            >
+                              {deletingId === id ? "..." : "Confirmar"}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setConfirmId(null); setMobileMenuId(null); }}
+                              className="flex-1 text-[11px] py-1 rounded bg-muted"
+                            >
+                              No
+                            </button>
+                          </div>
+                        ) : (
+                          <button
+                            type="button"
+                            onClick={(e) => { e.stopPropagation(); setConfirmId(id); }}
+                            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-500 hover:bg-muted text-left"
+                          >
+                            <Trash2 className="h-3.5 w-3.5" />
+                            <span>Eliminar chat</span>
+                          </button>
+                        )
+                      )}
+                    </div>
+                  )}
+                </div>
+              )}
             </li>
           );
         })}

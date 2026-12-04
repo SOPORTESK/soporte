@@ -200,7 +200,7 @@ export function SmartScheduleHub({
   const kpis = data?.teamKpis;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+    <div className="p-3 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5 sm:space-y-6">
       <div>
         <Link
           href="/admin/equipo"
@@ -565,7 +565,97 @@ export function SmartScheduleHub({
                 No hay colaboradores que coincidan con el filtro.
               </div>
             ) : (
-              <div className="overflow-x-auto">
+              <>
+                {/* Vista en tarjetas para móvil (< md) */}
+                <div className="md:hidden divide-y divide-border/50">
+                  {filteredAgents.map((ag) => {
+                    const today = ag.today;
+                    const reqMin = today?.requiredDailyMinutes || Math.round(ag.schedule.targetDailyHours * 60);
+                    const actMin = today?.activeMinutes || 0;
+                    const pct = reqMin > 0 ? Math.min(100, Math.round((actMin / reqMin) * 100)) : 100;
+                    const balMin = ag.summary.netHoursBalanceMinutes || 0;
+                    const sug = ag.insights.shiftSuggestion;
+                    return (
+                      <div key={`mob-sched-${ag.email}`} className="p-3.5 space-y-2.5">
+                        <div className="flex items-start justify-between gap-2">
+                          <div className="flex items-center gap-2 min-w-0">
+                            <span
+                              className={`h-2.5 w-2.5 rounded-full shrink-0 ${
+                                ag.presenceStatus === "active"
+                                  ? "bg-emerald-400 animate-pulse"
+                                  : ag.presenceStatus === "away"
+                                  ? "bg-amber-400"
+                                  : "bg-muted-foreground/40"
+                              }`}
+                            />
+                            <div className="min-w-0">
+                              <p className="font-bold text-sm text-foreground truncate">{ag.name}</p>
+                              <p className="text-[11px] text-muted-foreground">
+                                {ag.schedule.isWorkDayToday
+                                  ? `${fmt12(ag.schedule.scheduledStart)} – ${fmt12(ag.schedule.scheduledEnd)} (${ag.schedule.targetDailyHours}h)`
+                                  : ag.schedule.isHolidayToday
+                                  ? `Feriado (${ag.schedule.holidayNameToday})`
+                                  : "Día libre"}
+                              </p>
+                            </div>
+                          </div>
+                          <span
+                            className={`font-mono font-bold text-xs shrink-0 ${
+                              balMin >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
+                            }`}
+                          >
+                            {balMin >= 0 ? `+${fmtMin(balMin)}` : `-${fmtMin(Math.abs(balMin))}`}
+                          </span>
+                        </div>
+
+                        <div className="flex items-center justify-between text-xs">
+                          <span className="text-muted-foreground">
+                            Entrada: <strong className="font-mono text-foreground">{today?.firstLoginHHMM ? fmt12(today.firstLoginHHMM) : "Sin registro"}</strong>
+                          </span>
+                          <span className="font-mono font-bold text-foreground">
+                            {fmtMin(actMin)} / {fmtMin(reqMin)} ({pct}%)
+                          </span>
+                        </div>
+
+                        <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                          <div
+                            className={`h-full rounded-full ${pct >= 100 ? "bg-emerald-500" : ag.insights.shiftChangeDetectedToday ? "bg-sky-500" : "bg-brand-500"}`}
+                            style={{ width: `${pct}%` }}
+                          />
+                        </div>
+
+                        <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
+                          {sug && (
+                            <button
+                              type="button"
+                              disabled={applyingEmail === ag.email}
+                              onClick={() => handleApplySuggestedShift(ag)}
+                              className="px-2.5 py-1.5 rounded-lg bg-sky-600 text-white text-[11px] font-bold disabled:opacity-50"
+                            >
+                              Adoptar {fmt12(sug.detectedStart)}
+                            </button>
+                          )}
+                          <button
+                            type="button"
+                            onClick={() => openAgentSection(ag.email, "asistencia")}
+                            className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-[11px] font-bold text-foreground"
+                          >
+                            Bitácora
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => openAgentSection(ag.email, "turnos")}
+                            className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-[11px] font-bold text-foreground"
+                          >
+                            Turno
+                          </button>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+
+                <div className="hidden md:block overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
                     <tr className="bg-muted/30 border-b border-border text-[10px] font-black uppercase tracking-wider text-muted-foreground">
@@ -766,6 +856,7 @@ export function SmartScheduleHub({
                   </tbody>
                 </table>
               </div>
+              </>
             )}
           </section>
         </div>
