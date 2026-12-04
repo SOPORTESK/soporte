@@ -157,6 +157,8 @@ export function AgentActivityPerformancePanel({
           r.idleMinutes > 0 ||
           r.breakMinutes > 0 ||
           r.justifiedMinutes > 0 ||
+          r.status === "vacaciones" ||
+          r.status === "permiso" ||
           r.isToday
       ),
     [records]
@@ -166,7 +168,13 @@ export function AgentActivityPerformancePanel({
   const chartSeries = useMemo(() => {
     const chron = [...records].reverse();
     const withDataOrWorkday = chron.filter(
-      (r) => r.isWorkDay || r.activeMinutes > 0 || r.idleMinutes > 0 || r.breakMinutes > 0
+      (r) =>
+        r.isWorkDay ||
+        r.status === "vacaciones" ||
+        r.status === "permiso" ||
+        r.activeMinutes > 0 ||
+        r.idleMinutes > 0 ||
+        r.breakMinutes > 0
     );
     return withDataOrWorkday.length > 0 ? withDataOrWorkday : chron;
   }, [records]);
@@ -466,10 +474,19 @@ export function AgentActivityPerformancePanel({
                         <span className="font-semibold text-foreground">
                           {inspectedRecord.dayLabel} {inspectedRecord.dateFormatted}:
                         </span>{" "}
-                        Activo <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{fmtMin(inspectedRecord.activeMinutes)}</span> ·{" "}
-                        Descanso <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{fmtMin(inspectedRecord.restBreakMinutes ?? inspectedRecord.breakMinutes)}</span> ·{" "}
-                        Sanitaria <span className="font-mono font-bold text-violet-600 dark:text-violet-400">{fmtMin(inspectedRecord.sanitaryMinutes ?? 0)}</span> ·{" "}
-                        Inact. <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{fmtMin(inspectedRecord.idleMinutes)}</span>
+                        {inspectedRecord.status === "vacaciones" || inspectedRecord.status === "permiso" ? (
+                          <span className="font-bold text-teal-600 dark:text-teal-400">
+                            {inspectedRecord.status === "vacaciones" ? "Vacaciones aprobadas (HR)" : "Permiso aprobado (HR)"}
+                            {inspectedRecord.compensationDetail ? ` · ${inspectedRecord.compensationDetail}` : ""}
+                          </span>
+                        ) : (
+                          <>
+                            Activo <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{fmtMin(inspectedRecord.activeMinutes)}</span> ·{" "}
+                            Descanso <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{fmtMin(inspectedRecord.restBreakMinutes ?? inspectedRecord.breakMinutes)}</span> ·{" "}
+                            Sanitaria <span className="font-mono font-bold text-violet-600 dark:text-violet-400">{fmtMin(inspectedRecord.sanitaryMinutes ?? 0)}</span> ·{" "}
+                            Inact. <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{fmtMin(inspectedRecord.idleMinutes)}</span>
+                          </>
+                        )}
                       </p>
                     )}
                   </div>
@@ -487,6 +504,9 @@ export function AgentActivityPerformancePanel({
                     </span>
                     <span className="inline-flex items-center gap-1">
                       <span className="h-2 w-2 rounded-xs bg-amber-500" /> Inactivo
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-xs bg-teal-400" /> Vacaciones/HR
                     </span>
                   </div>
                 </div>
@@ -548,7 +568,12 @@ export function AgentActivityPerformancePanel({
                             }`}
                           >
                             <div className="w-full max-w-[26px] h-full flex flex-col justify-end overflow-hidden rounded-t-md">
-                              {daySum === 0 ? (
+                              {r.status === "vacaciones" || r.status === "permiso" ? (
+                                <div
+                                  title={r.compensationDetail || "Vacaciones / Permiso HR"}
+                                  className="w-full h-3 rounded-t-sm bg-teal-400/80 border-t-2 border-teal-500"
+                                />
+                              ) : daySum === 0 ? (
                                 <div className="w-full h-1 rounded-full bg-muted/60" />
                               ) : (
                                 <>

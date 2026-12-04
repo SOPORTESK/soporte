@@ -302,7 +302,7 @@ export function buildDateRangeCR(startDate: string, endDate: string): string[] {
   const endObj = new Date(Date.UTC(ey, em - 1, ed, 12, 0, 0));
   const dates: string[] = [];
 
-  while (cur <= endObj && dates.length < 120) {
+  while (cur <= endObj && dates.length < 450) {
     dates.push(
       `${cur.getUTCFullYear()}-${String(cur.getUTCMonth() + 1).padStart(2, "0")}-${String(cur.getUTCDate()).padStart(2, "0")}`
     );
@@ -656,11 +656,66 @@ export function evaluateAgentAttendancePeriod(params: {
 
     const activeMinutes = Math.round(productiveMs / 60000);
     const workdayMinutes = Math.round(totalWorkdayMs / 60000);
-    const idleMinutes = Math.round(idleMs / 60000);
+    let idleMinutes = Math.round(idleMs / 60000);
     const restBreakMinutes = Math.round(breakMs / 60000);
     const sanitaryMinutes = Math.round(sanitaryMs / 60000);
     const breakMinutes = restBreakMinutes + sanitaryMinutes;
     const justifiedMinutes = Math.round(justifiedMs / 60000);
+
+    // Si tiene vacación o permiso APROBADO en Acción de Personal y no laboró (< 30 min activos),
+    // ignorar inactividad sintética (ej. PC bloqueada en oficina) y marcar la jornada como exonerada.
+    if (isApprovedLeave && activeMinutes < 30) {
+      records.push({
+        date: dateStr,
+        dayOfWeek: shift.dayOfWeek,
+        dayLabel: shift.dayLabel,
+        dateFormatted: shift.dateFormatted,
+        isToday,
+        isWorkDay: false,
+        isHoliday: shift.isHoliday,
+        holidayName: shift.holidayName,
+        scheduledStart: shift.scheduledStart,
+        scheduledEnd: shift.scheduledEnd,
+        targetDailyHours: shift.targetDailyHours,
+        firstLoginTime: null,
+        lastLogoutTime: null,
+        firstLoginHHMM: null,
+        lastLogoutHHMM: null,
+        isShiftActive: false,
+        lateMinutes: 0,
+        rawLateMinutes: 0,
+        compensatedLateMinutes: 0,
+        netLateMinutes: 0,
+        compensationDetail: `${hrLeave!.tipoAccion}${hrLeave!.approvedBy ? ` · ${hrLeave!.approvedBy}` : ""}`,
+        earlyLeaveMinutes: 0,
+        activeMinutes,
+        workdayMinutes: activeMinutes,
+        idleMinutes: 0,
+        breakMinutes,
+        restBreakMinutes,
+        sanitaryMinutes,
+        justifiedMinutes,
+        expectedBreakMinutes: shift.expectedBreakMinutes,
+        requiredDailyMinutes: 0,
+        remainingDailyMinutes: 0,
+        dailyBalanceMinutes: activeMinutes,
+        scheduleChangeDetected: false,
+        entryDeltaMinutes: 0,
+        dynamicTargetEndHHMM: null,
+        projectedEndHHMM: null,
+        compliancePercent: 100,
+        overtimeMinutes: activeMinutes >= 5 ? activeMinutes : 0,
+        outsideWindowMinutes: activeMinutes >= 5 ? activeMinutes : 0,
+        overTargetMinutes: activeMinutes >= 5 ? activeMinutes : 0,
+        overtimeStatus: otReq ? otReq.status : activeMinutes >= 5 ? "pending" : "none",
+        overtimeRequestId: otReq ? otReq.id : null,
+        overtimeNotes: otReq ? otReq.notes || null : null,
+        overtimeReviewedBy: otReq ? otReq.reviewed_by || null : null,
+        leaveInfo: leaveInfoPayload,
+        status: hrLeave!.kind === "vacaciones" ? "vacaciones" : "permiso",
+      });
+      continue;
+    }
 
     const lateGap = computed.detectedGaps.find((g) => g.id === "gap-entrada-tarde");
     const earlyGap = computed.detectedGaps.find((g) => g.id === "gap-salida-anticipada");
