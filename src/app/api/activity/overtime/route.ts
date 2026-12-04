@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import {
+  getActivityTimeline,
   getOvertimeRequests,
   requestOvertime,
   updateOvertimeStatus,
@@ -15,6 +16,7 @@ import {
   resolveEffectiveShift,
   computeOffScheduleOvertime,
   isoToCRDateStr,
+  markScheduleMutated,
 } from "@/lib/schedule-engine";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +33,19 @@ export async function GET(req: NextRequest) {
     const agent = rawAgent && rawAgent !== "all" ? rawAgent.trim().toLowerCase() : undefined;
     const forceRefresh = searchParams.get("force") === "true";
 
-    const cacheKey = `${date || "recent"}_${agent || "all"}`;
+    const todayCR = getTodayCostaRica();
+    const endDateParam = searchParams.get("endDate") || date || todayCR;
+    let startDateParam = searchParams.get("startDate") || date || "";
+    const daysParam = Math.min(45, Math.max(1, parseInt(searchParams.get("days") || "15", 10) || 15));
+
+    if (!startDateParam) {
+      const [ey, em, ed] = endDateParam.split("-").map(Number);
+      const startObj = new Date(Date.UTC(ey, em - 1, ed, 12, 0, 0));
+      startObj.setUTCDate(startObj.getUTCDate() - (daysParam - 1));
+      startDateParam = `${startObj.getUTCFullYear()}-${String(startObj.getUTCMonth() + 1).padStart(2, "0")}-${String(startObj.getUTCDate()).padStart(2, "0")}`;
+    }
+
+    const cacheKey = `${date || `${startDateParam}_${endDateParam}`}_${agent || "all"}`;
     if (!forceRefresh) {
       const cached = overtimeCache.get(cacheKey);
       if (cached && Date.now() < cached.expires) {
@@ -80,26 +94,13 @@ export async function GET(req: NextRequest) {
       });
     }
 
-    // Auto-detectar horas extras de los últimos 3 días en activity_log para ahorrar ancho de banda de Supabase
-    const todayCR = getTodayCostaRica();
-    const [ty, tm, td] = todayCR.split("-").map(Number);
-    const startObj = new Date(Date.UTC(ty, tm - 1, td, 12, 0, 0));
-    startObj.setUTCDate(startObj.getUTCDate() - 3);
-    const startStr = `${startObj.getUTCFullYear()}-${String(startObj.getUTCMonth() + 1).padStart(2, "0")}-${String(startObj.getUTCDate()).padStart(2, "0")}`;
-
-    let logQuery = supabase
-      .from("activity_log")
-      .select("id, agent_email, agent_name, action, category, metadata, duration_ms, created_at")
-      .gte("created_at", `${date || startStr}T00:00:00-06:00`)
-      .lte("created_at", `${date || todayCR}T23:59:59.999-06:00`)
-      .order("created_at", { ascending: true })
-      .limit(2500);
-
-    if (agent) {
-      logQuery = logQuery.ilike("agent_email", agent);
-    }
-
-    const { data: recentLogs } = await logQuery;
+    // Auto-detectar horas extras en el mismo rango de fechas reutilizando la caché de getActivityTimeline
+    const recentLogs = await getActivityTimeline(
+      agent,
+      startDateParam,
+      endDateParam,
+      forceRefresh
+    );
 
     if (recentLogs && recentLogs.length > 0) {
       // Agrupar por email y fecha CR
@@ -188,6 +189,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   try {
     overtimeCache.clear();
+    markScheduleMutated();
     const body = await req.json();
     const { action } = body;
 

@@ -14,6 +14,16 @@ import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { findActiveHoliday, getCostaRicaHolidays } from "@/lib/cr-holidays";
 import type { HrLeaveAction, HrLeaveKind } from "@/lib/hr-personal-db";
 
+let lastScheduleMutationTs = 0;
+
+export function markScheduleMutated(): void {
+  lastScheduleMutationTs = Date.now();
+}
+
+export function getLastScheduleMutationTs(): number {
+  return lastScheduleMutationTs;
+}
+
 export type AttendanceStatus =
   | "en_curso"
   | "puntual"

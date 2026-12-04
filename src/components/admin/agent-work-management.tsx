@@ -154,6 +154,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
           params.set("days", periodPreset === "custom" ? "15" : periodPreset);
         }
 
+        if (silent) params.set("force", "true");
         const res = await fetch(`/api/activity/attendance?${params.toString()}`);
         const data = await res.json();
         if (data?.success) {
@@ -1185,7 +1186,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
       )}
       {/* ── CONTENIDO DE PESTAÑA 2: APROBACIÓN E HISTORIAL DE HORAS EXTRAS ── */}
       {activeSubTab === "horas_extras" && (
-        <AgentOvertimeCard agentEmail={selectedEmail} agentName={selectedName} />
+        <AgentOvertimeCard agentEmail={selectedEmail} agentName={selectedName} days={periodPreset === "custom" ? undefined : periodPreset} startDate={periodPreset === "custom" ? customStart : undefined} endDate={periodPreset === "custom" ? customEnd : undefined} onOvertimeUpdated={() => fetchAttendance(true)} />
       )}
 
       {/* ── CONTENIDO DE PESTAÑA 3: CONFIGURACIÓN DE HORARIO DE TRABAJO ── */}

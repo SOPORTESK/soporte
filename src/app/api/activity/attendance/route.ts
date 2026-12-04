@@ -13,6 +13,7 @@ import { getHrLeavesForAgent } from "@/lib/hr-personal-db";
 import {
   computePeriodCalendarStatus,
   evaluateAgentAttendancePeriod,
+  getLastScheduleMutationTs,
   isoToCRDateStr,
   type AttendanceDayRecord,
   type AttendanceSummary,
@@ -25,7 +26,7 @@ export type { AttendanceDayRecord, AttendanceSummary, AgentSmartInsights, Period
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
-const attendanceCache = new Map<string, { data: any; expires: number }>();
+const attendanceCache = new Map<string, { data: any; expires: number; cachedAt: number }>();
 const ATTENDANCE_CACHE_TTL_MS = 90000; // 90s para cuidar el Egress de Supabase
 
 export async function GET(req: NextRequest) {
@@ -53,7 +54,7 @@ export async function GET(req: NextRequest) {
     const cacheKey = `${normEmail}|${startDate}|${endDate}`;
     if (!forceRefresh) {
       const cached = attendanceCache.get(cacheKey);
-      if (cached && Date.now() < cached.expires) {
+      if (cached && Date.now() < cached.expires && cached.cachedAt >= getLastScheduleMutationTs()) {
         const res = NextResponse.json(cached.data);
         res.headers.set("X-Cache", "HIT");
         return res;
@@ -142,6 +143,7 @@ export async function GET(req: NextRequest) {
     attendanceCache.set(cacheKey, {
       data: payload,
       expires: Date.now() + ATTENDANCE_CACHE_TTL_MS,
+      cachedAt: Date.now(),
     });
 
     const res = NextResponse.json(payload);

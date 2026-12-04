@@ -32,9 +32,20 @@ interface OvertimeItem {
 interface AgentOvertimeCardProps {
   agentEmail: string;
   agentName?: string;
+  days?: string;
+  startDate?: string;
+  endDate?: string;
+  onOvertimeUpdated?: () => void;
 }
 
-export function AgentOvertimeCard({ agentEmail, agentName }: AgentOvertimeCardProps) {
+export function AgentOvertimeCard({
+  agentEmail,
+  agentName,
+  days,
+  startDate,
+  endDate,
+  onOvertimeUpdated,
+}: AgentOvertimeCardProps) {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [records, setRecords] = useState<OvertimeItem[]>([]);
@@ -58,11 +69,20 @@ export function AgentOvertimeCard({ agentEmail, agentName }: AgentOvertimeCardPr
     return `${h}h ${rem > 0 ? `${rem}m` : ""}`.trim();
   };
 
-  const fetchOvertimeRecords = useCallback(async () => {
+  const fetchOvertimeRecords = useCallback(async (force = false) => {
     if (!agentEmail) return;
     try {
       setRefreshing(true);
-      const res = await fetch(`/api/activity/overtime?agent=${encodeURIComponent(agentEmail)}`);
+      const params = new URLSearchParams({ agent: agentEmail });
+      if (startDate && endDate) {
+        params.set("startDate", startDate);
+        params.set("endDate", endDate);
+      } else if (days) {
+        params.set("days", days);
+      }
+      if (force) params.set("force", "true");
+
+      const res = await fetch(`/api/activity/overtime?${params.toString()}`);
       const data = await res.json();
       if (data?.success && Array.isArray(data.requests)) {
         const sorted = [...data.requests].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
@@ -74,7 +94,7 @@ export function AgentOvertimeCard({ agentEmail, agentName }: AgentOvertimeCardPr
       setLoading(false);
       setRefreshing(false);
     }
-  }, [agentEmail]);
+  }, [agentEmail, days, startDate, endDate]);
 
   useEffect(() => {
     fetchOvertimeRecords();
@@ -110,7 +130,8 @@ export function AgentOvertimeCard({ agentEmail, agentName }: AgentOvertimeCardPr
           ? "Tiempo extra AUTORIZADO y sumado a la jornada."
           : "Tiempo extra RECHAZADO (no se sumará a la jornada)."
       );
-      await fetchOvertimeRecords();
+      await fetchOvertimeRecords(true);
+      onOvertimeUpdated?.();
     } catch (err: any) {
       toast.error(err.message || "Error al procesar solicitud");
     } finally {
@@ -159,7 +180,8 @@ export function AgentOvertimeCard({ agentEmail, agentName }: AgentOvertimeCardPr
 
       toast.success("Tiempo extra registrado y aprobado.");
       setShowAddModal(false);
-      await fetchOvertimeRecords();
+      await fetchOvertimeRecords(true);
+      onOvertimeUpdated?.();
     } catch (err: any) {
       toast.error(err.message || "Error al registrar");
     } finally {
@@ -208,7 +230,7 @@ export function AgentOvertimeCard({ agentEmail, agentName }: AgentOvertimeCardPr
         <div className="flex items-center gap-2 self-start sm:self-auto shrink-0">
           <button
             type="button"
-            onClick={fetchOvertimeRecords}
+            onClick={() => fetchOvertimeRecords(true)}
             disabled={refreshing}
             className="p-2 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-all cursor-pointer"
             title="Refrescar lista"
