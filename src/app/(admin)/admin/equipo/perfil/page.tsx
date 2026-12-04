@@ -66,7 +66,7 @@ export default async function AgentProfilePage({
       async () => {
         const { data, error } = await supabase
           .from("sek_cases")
-          .select("id, estado, calificacion, created_at, updated_at, closed_at, title, canal, cat, last_message_at, cliente, customer_phone")
+          .select("id, estado, calificacion, created_at, updated_at, closed_at, accepted_at, escalado_at, title, canal, cat, last_message_at, cliente, customer_phone")
           .ilike("assigned_to", targetEmail)
           .neq("canal", "simulator")
           .neq("es_test", true)
@@ -95,10 +95,16 @@ export default async function AgentProfilePage({
     (c) => c.estado === "abierto" || c.estado === "asignado" || c.estado === "pendiente"
   );
   const cals = (casos || []).filter((c) => c.calificacion).map((c) => c.calificacion as number);
+  const isSystemIa = targetEmail.toLowerCase() === "system_prompt@sekunet.com";
   const tiempos = resueltos
-    .filter((c) => c.created_at && c.updated_at)
-    .map((c) => Math.round((new Date(c.updated_at).getTime() - new Date(c.created_at).getTime()) / 60000))
-    .filter((t) => t > 0);
+    .map((c: any) => {
+      const startTs = isSystemIa ? c.created_at : (c.accepted_at || c.created_at);
+      const endTs = isSystemIa ? (c.escalado_at || c.closed_at) : c.closed_at;
+      if (!startTs || !endTs) return null;
+      const diff = Math.round((new Date(endTs).getTime() - new Date(startTs).getTime()) / 60000);
+      return diff >= 0 && diff < 10080 ? diff : null;
+    })
+    .filter((t): t is number => t !== null);
 
   const avgCal = cals.length > 0 ? (cals.reduce((a, b) => a + b, 0) / cals.length).toFixed(1) : null;
   const avgSLA = tiempos.length > 0 ? Math.round(tiempos.reduce((a, b) => a + b, 0) / tiempos.length) : 0;
@@ -264,7 +270,7 @@ export default async function AgentProfilePage({
                   label: "Satisfacción",
                   value: avgCal ? `${avgCal}/5` : "—",
                   icon: Star,
-                  color: "text-amber-400",
+                  color: "text-amber-500 dark:text-amber-400",
                   bg: "bg-amber-400/10",
                   sub: `${cals.length} calificaciones`,
                 },
@@ -393,7 +399,7 @@ export default async function AgentProfilePage({
                 {cals.length > 0 ? (
                   <div className="flex items-center gap-4">
                     <div>
-                      <span className="text-3xl font-black text-amber-400 tabular-nums">{avgCal}</span>
+                      <span className="text-3xl font-black text-amber-500 dark:text-amber-400 tabular-nums">{avgCal}</span>
                       <span className="text-xs text-muted-foreground">/5.0</span>
                     </div>
                     <div className="flex-1 space-y-1">

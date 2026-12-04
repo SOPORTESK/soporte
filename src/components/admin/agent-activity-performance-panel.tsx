@@ -14,6 +14,7 @@ import {
   ArrowUpRight,
   CheckCircle2,
   AlertTriangle,
+  BarChart3,
 } from "lucide-react";
 import type {
   AttendanceDayRecord,
@@ -77,6 +78,7 @@ export function AgentActivityPerformancePanel({
   const [summary, setSummary] = useState<AttendanceSummary | null>(null);
   const [insights, setInsights] = useState<AgentSmartInsights | null>(null);
   const [periodCalendar, setPeriodCalendar] = useState<PeriodCalendarStatus | null>(null);
+  const [hoveredDate, setHoveredDate] = useState<string | null>(null);
   const [resolvedWindow, setResolvedWindow] = useState<{ start: string; end: string }>({
     start: todayCR.slice(0, 8) + "01",
     end: todayCR,
@@ -147,41 +149,116 @@ export function AgentActivityPerformancePanel({
   }, [summary, records]);
 
   const variationLogs = insights?.variationLogs || [];
-  const activeRecords = records.filter(
-    (r) =>
-      r.activeMinutes > 0 ||
-      r.idleMinutes > 0 ||
-      r.breakMinutes > 0 ||
-      r.justifiedMinutes > 0 ||
-      r.isToday
+  const activeRecords = useMemo(
+    () =>
+      records.filter(
+        (r) =>
+          r.activeMinutes > 0 ||
+          r.idleMinutes > 0 ||
+          r.breakMinutes > 0 ||
+          r.justifiedMinutes > 0 ||
+          r.isToday
+      ),
+    [records]
   );
 
+  // Serie cronológica (más antiguo -> más reciente) para la gráfica
+  const chartSeries = useMemo(() => {
+    const chron = [...records].reverse();
+    const withDataOrWorkday = chron.filter(
+      (r) => r.isWorkDay || r.activeMinutes > 0 || r.idleMinutes > 0 || r.breakMinutes > 0
+    );
+    return withDataOrWorkday.length > 0 ? withDataOrWorkday : chron;
+  }, [records]);
+
+  const maxDayTotalMin = useMemo(() => {
+    let maxVal = 60;
+    for (const r of chartSeries) {
+      const sum =
+        r.activeMinutes +
+        (r.restBreakMinutes ?? r.breakMinutes) +
+        (r.sanitaryMinutes ?? 0) +
+        r.idleMinutes;
+      const req = r.requiredDailyMinutes || 0;
+      maxVal = Math.max(maxVal, sum, req);
+    }
+    return Math.ceil(maxVal / 60) * 60;
+  }, [chartSeries]);
+
+  const inspectedRecord = useMemo(() => {
+    if (!hoveredDate) return activeRecords[0] || null;
+    return chartSeries.find((r) => r.date === hoveredDate) || activeRecords[0] || null;
+  }, [hoveredDate, chartSeries, activeRecords]);
+
+  // Segmentos Donut SVG
+  const donutSegments = useMemo(() => {
+    const t = totals.grandTotal;
+    const radius = 52;
+    const circumference = 2 * Math.PI * radius;
+    const items = [
+      { key: "active", label: "Tiempo Activo", value: totals.active, color: "#10b981", textClass: "text-emerald-600 dark:text-emerald-400", dotClass: "bg-emerald-500" },
+      { key: "rest", label: "Descanso", value: totals.rest, color: "#0ea5e9", textClass: "text-sky-600 dark:text-sky-400", dotClass: "bg-sky-500" },
+      { key: "sanitary", label: "Pausa Sanitaria", value: totals.sanitary, color: "#8b5cf6", textClass: "text-violet-600 dark:text-violet-400", dotClass: "bg-violet-500" },
+      { key: "idle", label: "Inactividad", value: totals.idle, color: "#f59e0b", textClass: "text-amber-600 dark:text-amber-400", dotClass: "bg-amber-500" },
+    ];
+    let cumulativeOffset = 0;
+    return items.map((it) => {
+      const pct = t > 0 ? it.value / t : 0;
+      const dashLen = pct * circumference;
+      const offset = -cumulativeOffset;
+      cumulativeOffset += dashLen;
+      return {
+        ...it,
+        pct: Math.round(pct * 100),
+        dashArray: `${dashLen} ${circumference}`,
+        dashOffset: offset,
+      };
+    });
+  }, [totals]);
+
   return (
-    <section className="rounded-2xl border border-border bg-card overflow-hidden">
-      {/* Header + Barra Compacta de Filtros de Tiempo */}
-      <div className="p-4 sm:p-5 border-b border-border/70 flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5">
-          <div className="h-8 w-8 rounded-xl bg-brand-500/15 border border-brand-500/30 text-brand-500 grid place-items-center shrink-0">
-            <Activity className="h-4 w-4" />
+    <section className="rounded-2xl border border-border bg-card shadow-xs overflow-hidden">
+      {/* Cabecera en 2 bandas limpias sin compresión de columnas */}
+      <div className="px-5 py-4 border-b border-border/70 flex flex-wrap items-center justify-between gap-3">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-brand-500/12 border border-brand-500/25 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+            <BarChart3 className="h-4.5 w-4.5" />
           </div>
-          <div>
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-sm font-black text-foreground tracking-tight">
-                Actividad, Descansos y Variaciones de Horario
-              </h2>
-              <span className="text-[10px] font-mono text-muted-foreground bg-muted px-2 py-0.5 rounded-md">
-                {resolvedWindow.start} → {resolvedWindow.end}
-              </span>
-            </div>
-            <p className="text-[11px] text-muted-foreground">
-              Desglose de actividad, inactividad, descansos, pausas sanitarias y justificaciones de {agentName}.
+          <div className="min-w-0">
+            <h2 className="text-sm font-bold text-foreground tracking-tight truncate">
+              Actividad, Descansos y Variaciones de Horario
+            </h2>
+            <p className="text-[11px] text-muted-foreground truncate">
+              Tiempo activo, inactividad, descansos y pausas sanitarias de {agentName}
             </p>
           </div>
         </div>
 
-        {/* Selector de Filtros: Por Día | Por Mes | 7d | 15d | Rango */}
+        <div className="flex items-center gap-2 shrink-0">
+          <button
+            type="button"
+            onClick={() => fetchActivity(true)}
+            disabled={refreshing}
+            title="Actualizar métricas"
+            className="p-1.5 rounded-lg border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+          >
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-brand-500" : ""}`} />
+          </button>
+
+          <Link
+            href={`/admin/horario?tab=asistencia&agent=${encodeURIComponent(agentEmail)}`}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors whitespace-nowrap"
+          >
+            <span>Control de Horario</span>
+            <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
+          </Link>
+        </div>
+      </div>
+
+      {/* Barra dedicada de Filtros de Tiempo (1 sola fila limpia) */}
+      <div className="px-5 py-2.5 bg-muted/20 border-b border-border/70 flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
-          <div className="inline-flex items-center rounded-xl border border-border bg-muted/40 p-1">
+          <div className="inline-flex items-center rounded-lg border border-border bg-muted/60 p-0.5">
             {(
               [
                 { id: "day", label: "Por Día" },
@@ -195,9 +272,9 @@ export function AgentActivityPerformancePanel({
                 key={opt.id}
                 type="button"
                 onClick={() => setMode(opt.id)}
-                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                className={`px-2.5 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer whitespace-nowrap ${
                   mode === opt.id
-                    ? "bg-card text-foreground shadow-xs border border-border/80"
+                    ? "bg-card text-foreground shadow-xs border border-border/60"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
@@ -212,7 +289,7 @@ export function AgentActivityPerformancePanel({
               value={selectedDay}
               max={todayCR}
               onChange={(e) => setSelectedDay(e.target.value)}
-              className="px-2.5 py-1 rounded-xl border border-border bg-background text-xs font-mono font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+              className="px-2.5 py-1 rounded-lg border border-border bg-card text-xs font-mono font-bold text-foreground focus:outline-none focus:ring-1 focus:ring-brand-500"
             />
           )}
 
@@ -222,7 +299,7 @@ export function AgentActivityPerformancePanel({
               value={selectedMonth}
               max={todayCR.slice(0, 7)}
               onChange={(e) => setSelectedMonth(e.target.value)}
-              className="px-2.5 py-1 rounded-xl border border-border bg-background text-xs font-mono font-bold text-foreground focus:outline-none focus:ring-2 focus:ring-brand-500/40"
+              className="px-2.5 py-1 rounded-lg border border-border bg-card text-xs font-mono font-bold text-foreground focus:outline-none focus:ring-1 focus:ring-brand-500"
             />
           )}
 
@@ -233,7 +310,7 @@ export function AgentActivityPerformancePanel({
                 value={rangeStart}
                 max={todayCR}
                 onChange={(e) => setRangeStart(e.target.value)}
-                className="px-2 py-1 rounded-xl border border-border bg-background text-[11px] font-mono font-bold text-foreground"
+                className="px-2 py-1 rounded-lg border border-border bg-card text-[11px] font-mono font-bold text-foreground"
               />
               <span className="text-[11px] text-muted-foreground">–</span>
               <input
@@ -242,44 +319,30 @@ export function AgentActivityPerformancePanel({
                 min={rangeStart}
                 max={todayCR}
                 onChange={(e) => setRangeEnd(e.target.value)}
-                className="px-2 py-1 rounded-xl border border-border bg-background text-[11px] font-mono font-bold text-foreground"
+                className="px-2 py-1 rounded-lg border border-border bg-card text-[11px] font-mono font-bold text-foreground"
               />
             </div>
           )}
-
-          <button
-            type="button"
-            onClick={() => fetchActivity(true)}
-            disabled={refreshing}
-            title="Actualizar métricas"
-            className="p-1.5 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-          >
-            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-brand-500" : ""}`} />
-          </button>
-
-          <Link
-            href={`/admin/horario?tab=asistencia&agent=${encodeURIComponent(agentEmail)}`}
-            className="inline-flex items-center gap-1 px-2.5 py-1 rounded-xl border border-border bg-background hover:bg-muted text-[11px] font-bold text-foreground transition-colors"
-          >
-            Control de Horario
-            <ArrowUpRight className="h-3 w-3" />
-          </Link>
         </div>
+
+        <span className="text-[11px] font-mono font-semibold text-muted-foreground bg-card border border-border/70 px-2.5 py-1 rounded-lg whitespace-nowrap">
+          {resolvedWindow.start} → {resolvedWindow.end}
+        </span>
       </div>
 
-      {/* Contenido Principal */}
-      <div className="p-4 sm:p-5 space-y-5">
+      {/* Contenido */}
+      <div className="p-5 space-y-5">
         {loading ? (
-          <div className="py-10 text-center text-xs text-muted-foreground animate-pulse">
-            Cargando métricas de actividad y control de horario...
+          <div className="py-12 text-center text-xs text-muted-foreground animate-pulse">
+            Cargando gráficas de actividad, descansos y variaciones de horario...
           </div>
         ) : (
           <>
             {/* Indicador de Días Faltantes y Feriados */}
             {periodCalendar && (
-              <div className="rounded-xl border border-border/80 bg-muted/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+              <div className="rounded-xl border border-border/80 bg-muted/30 px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <div className="flex items-center gap-2 flex-wrap">
-                  <Calendar className="h-3.5 w-3.5 text-brand-500 shrink-0" />
+                  <Calendar className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400 shrink-0" />
                   <span className="font-bold text-foreground">
                     {periodCalendar.monthLabel}:{" "}
                     {periodCalendar.remainingWorkDaysInMonth === 1
@@ -294,14 +357,14 @@ export function AgentActivityPerformancePanel({
 
                 <div className="flex items-center gap-2 flex-wrap">
                   {periodCalendar.remainingHolidaysInMonth.length > 0 && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[10px] font-bold">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-amber-500/12 border border-amber-500/25 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
                       {periodCalendar.remainingHolidaysInMonth.length === 1
                         ? `1 feriado descontado: ${periodCalendar.remainingHolidaysInMonth[0].name} (${periodCalendar.remainingHolidaysInMonth[0].dateFormatted})`
                         : `${periodCalendar.remainingHolidaysInMonth.length} feriados descontados este mes`}
                     </span>
                   )}
                   {periodCalendar.nextHoliday && (
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/25 text-sky-400 text-[10px] font-bold">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-md bg-sky-500/12 border border-sky-500/25 text-sky-700 dark:text-sky-300 text-[10px] font-bold">
                       {periodCalendar.nextHoliday.daysUntil === 0
                         ? `Hoy es feriado: ${periodCalendar.nextHoliday.name}`
                         : `Próximo feriado: ${periodCalendar.nextHoliday.name} en ${periodCalendar.nextHoliday.daysUntil}d (${periodCalendar.nextHoliday.dateFormatted})`}
@@ -311,70 +374,277 @@ export function AgentActivityPerformancePanel({
               </div>
             )}
 
-            {/* 4 Tarjetas Compactas: Actividad | Inactividad | Descanso | Pausas Sanitarias */}
+            {/* 4 Tarjetas KPI Limpias */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-              <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                    Actividad
+              <div className="rounded-xl border border-border bg-background/60 p-3.5 flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Tiempo Activo
                   </span>
-                  <Activity className="h-3.5 w-3.5 text-emerald-500" />
+                  <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">
+                    {fmtMin(totals.active)}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                    {totals.grandTotal > 0
+                      ? `${Math.round((totals.active / totals.grandTotal) * 100)}% del total`
+                      : "Sin actividad"}
+                  </p>
                 </div>
-                <p className="text-2xl font-black text-emerald-500 tabular-nums mt-1">
-                  {fmtMin(totals.active)}
-                </p>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  {totals.grandTotal > 0
-                    ? `${Math.round((totals.active / totals.grandTotal) * 100)}% del tiempo registrado`
-                    : "Sin tiempo activo"}
-                </p>
+                <div className="h-7 w-7 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 grid place-items-center shrink-0">
+                  <Activity className="h-3.5 w-3.5" />
+                </div>
               </div>
 
-              <div className="rounded-xl border border-amber-500/25 bg-amber-500/5 p-3.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+              <div className="rounded-xl border border-border bg-background/60 p-3.5 flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                     Inactividad
                   </span>
-                  <PauseCircle className="h-3.5 w-3.5 text-amber-500" />
+                  <p className="text-2xl font-black text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">
+                    {fmtMin(totals.idle)}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5">
+                    {totals.grandTotal > 0
+                      ? `${Math.round((totals.idle / totals.grandTotal) * 100)}% del total`
+                      : "Sin inactividad"}
+                  </p>
                 </div>
-                <p className="text-2xl font-black text-amber-500 tabular-nums mt-1">
-                  {fmtMin(totals.idle)}
-                </p>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  {totals.grandTotal > 0
-                    ? `${Math.round((totals.idle / totals.grandTotal) * 100)}% del tiempo registrado`
-                    : "Sin inactividad"}
-                </p>
+                <div className="h-7 w-7 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 grid place-items-center shrink-0">
+                  <PauseCircle className="h-3.5 w-3.5" />
+                </div>
               </div>
 
-              <div className="rounded-xl border border-sky-500/25 bg-sky-500/5 p-3.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                    Tiempo Descanso
+              <div className="rounded-xl border border-border bg-background/60 p-3.5 flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Descanso
                   </span>
-                  <Coffee className="h-3.5 w-3.5 text-sky-500" />
+                  <p className="text-2xl font-black text-sky-600 dark:text-sky-400 tabular-nums mt-0.5">
+                    {fmtMin(totals.rest)}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5">Almuerzo y breaks</p>
                 </div>
-                <p className="text-2xl font-black text-sky-500 tabular-nums mt-1">
-                  {fmtMin(totals.rest)}
-                </p>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  Almuerzo y descansos de turno
-                </p>
+                <div className="h-7 w-7 rounded-lg bg-sky-500/12 text-sky-600 dark:text-sky-400 grid place-items-center shrink-0">
+                  <Coffee className="h-3.5 w-3.5" />
+                </div>
               </div>
 
-              <div className="rounded-xl border border-violet-500/25 bg-violet-500/5 p-3.5">
-                <div className="flex items-center justify-between">
-                  <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+              <div className="rounded-xl border border-border bg-background/60 p-3.5 flex items-start justify-between gap-2">
+                <div>
+                  <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
                     Pausas Sanitarias
                   </span>
-                  <Droplets className="h-3.5 w-3.5 text-violet-400" />
+                  <p className="text-2xl font-black text-violet-600 dark:text-violet-400 tabular-nums mt-0.5">
+                    {fmtMin(totals.sanitary)}
+                  </p>
+                  <p className="text-[10px] text-muted-foreground mt-0.5">Categoría sanitaria</p>
                 </div>
-                <p className="text-2xl font-black text-violet-400 tabular-nums mt-1">
-                  {fmtMin(totals.sanitary)}
-                </p>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  Registradas por categoría sanitaria
-                </p>
+                <div className="h-7 w-7 rounded-lg bg-violet-500/12 text-violet-600 dark:text-violet-400 grid place-items-center shrink-0">
+                  <Droplets className="h-3.5 w-3.5" />
+                </div>
+              </div>
+            </div>
+
+            {/* ── GRÁFICA VISUAL INTERACTIVA (BARRAS APILADAS POR DÍA + DONUT PROPORCIONAL) ── */}
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-4">
+              {/* Gráfica de Barras Apiladas (8 columnas) */}
+              <div className="lg:col-span-8 rounded-xl border border-border bg-background/50 p-4 flex flex-col justify-between gap-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-foreground">
+                      {chartSeries.length <= 1
+                        ? "Comparativa del Día por Categoría"
+                        : `Gráfica Diaria de Tiempos (${chartSeries.length} días)`}
+                    </h3>
+                    {inspectedRecord && (
+                      <p className="text-[11px] text-muted-foreground mt-0.5">
+                        <span className="font-semibold text-foreground">
+                          {inspectedRecord.dayLabel} {inspectedRecord.dateFormatted}:
+                        </span>{" "}
+                        Activo <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400">{fmtMin(inspectedRecord.activeMinutes)}</span> ·{" "}
+                        Descanso <span className="font-mono font-bold text-sky-600 dark:text-sky-400">{fmtMin(inspectedRecord.restBreakMinutes ?? inspectedRecord.breakMinutes)}</span> ·{" "}
+                        Sanitaria <span className="font-mono font-bold text-violet-600 dark:text-violet-400">{fmtMin(inspectedRecord.sanitaryMinutes ?? 0)}</span> ·{" "}
+                        Inact. <span className="font-mono font-bold text-amber-600 dark:text-amber-400">{fmtMin(inspectedRecord.idleMinutes)}</span>
+                      </p>
+                    )}
+                  </div>
+
+                  {/* Leyenda Compacta */}
+                  <div className="flex items-center gap-3 text-[10px] font-semibold text-muted-foreground flex-wrap">
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-xs bg-emerald-500" /> Activo
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-xs bg-sky-500" /> Descanso
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-xs bg-violet-500" /> Sanitaria
+                    </span>
+                    <span className="inline-flex items-center gap-1">
+                      <span className="h-2 w-2 rounded-xs bg-amber-500" /> Inactivo
+                    </span>
+                  </div>
+                </div>
+
+                {chartSeries.length === 0 || totals.grandTotal === 0 ? (
+                  <div className="h-44 grid place-items-center text-xs text-muted-foreground">
+                    Sin actividad registrada para graficar en este rango.
+                  </div>
+                ) : chartSeries.length === 1 ? (
+                  /* Modo 1 solo día: barras horizontales comparativas de precisión */
+                  <div className="space-y-3 py-2">
+                    {[
+                      { label: "Tiempo Activo", min: totals.active, color: "bg-emerald-500", text: "text-emerald-600 dark:text-emerald-400" },
+                      { label: "Descanso", min: totals.rest, color: "bg-sky-500", text: "text-sky-600 dark:text-sky-400" },
+                      { label: "Pausas Sanitarias", min: totals.sanitary, color: "bg-violet-500", text: "text-violet-600 dark:text-violet-400" },
+                      { label: "Inactividad", min: totals.idle, color: "bg-amber-500", text: "text-amber-600 dark:text-amber-400" },
+                    ].map((bar) => {
+                      const pct = totals.grandTotal > 0 ? Math.round((bar.min / totals.grandTotal) * 100) : 0;
+                      const widthPct = maxDayTotalMin > 0 ? Math.min(100, Math.round((bar.min / maxDayTotalMin) * 100)) : pct;
+                      return (
+                        <div key={bar.label} className="space-y-1">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold text-foreground">{bar.label}</span>
+                            <span className={`font-mono font-bold tabular-nums ${bar.text}`}>
+                              {fmtMin(bar.min)} ({pct}%)
+                            </span>
+                          </div>
+                          <div className="h-3 w-full rounded-full bg-muted overflow-hidden">
+                            <div
+                              className={`h-full ${bar.color} rounded-full transition-all duration-300`}
+                              style={{ width: `${Math.max(bar.min > 0 ? 3 : 0, widthPct)}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })}
+                  </div>
+                ) : (
+                  /* Modo multi-día: barras apiladas interactivas */
+                  <div className="relative pt-2">
+                    <div className="flex items-end gap-1.5 h-44 border-b border-border/80 pb-1 px-1">
+                      {chartSeries.map((r) => {
+                        const restMin = r.restBreakMinutes ?? r.breakMinutes;
+                        const sanMin = r.sanitaryMinutes ?? 0;
+                        const hActive = (r.activeMinutes / maxDayTotalMin) * 100;
+                        const hRest = (restMin / maxDayTotalMin) * 100;
+                        const hSan = (sanMin / maxDayTotalMin) * 100;
+                        const hIdle = (r.idleMinutes / maxDayTotalMin) * 100;
+                        const isHovered = hoveredDate === r.date;
+                        const daySum = r.activeMinutes + restMin + sanMin + r.idleMinutes;
+
+                        return (
+                          <div
+                            key={r.date}
+                            onMouseEnter={() => setHoveredDate(r.date)}
+                            onMouseLeave={() => setHoveredDate(null)}
+                            className={`flex-1 min-w-[14px] h-full flex flex-col justify-end items-center gap-0.5 group cursor-pointer rounded-t-md transition-colors ${
+                              isHovered ? "bg-muted/50" : "hover:bg-muted/30"
+                            }`}
+                          >
+                            <div className="w-full max-w-[26px] h-full flex flex-col justify-end overflow-hidden rounded-t-md">
+                              {daySum === 0 ? (
+                                <div className="w-full h-1 rounded-full bg-muted/60" />
+                              ) : (
+                                <>
+                                  {hIdle > 0 && (
+                                    <div
+                                      className="w-full bg-amber-500 transition-all"
+                                      style={{ height: `${Math.max(1.5, hIdle)}%` }}
+                                    />
+                                  )}
+                                  {hSan > 0 && (
+                                    <div
+                                      className="w-full bg-violet-500 transition-all"
+                                      style={{ height: `${Math.max(1.5, hSan)}%` }}
+                                    />
+                                  )}
+                                  {hRest > 0 && (
+                                    <div
+                                      className="w-full bg-sky-500 transition-all"
+                                      style={{ height: `${Math.max(1.5, hRest)}%` }}
+                                    />
+                                  )}
+                                  {hActive > 0 && (
+                                    <div
+                                      className="w-full bg-emerald-500 transition-all"
+                                      style={{ height: `${Math.max(2, hActive)}%` }}
+                                    />
+                                  )}
+                                </>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                    <div className="flex items-center justify-between px-1 pt-1.5 text-[10px] font-mono text-muted-foreground">
+                      <span>{chartSeries[0]?.dateFormatted}</span>
+                      <span>
+                        Escala máx: {Math.round(maxDayTotalMin / 60)}h
+                      </span>
+                      <span>{chartSeries[chartSeries.length - 1]?.dateFormatted}</span>
+                    </div>
+                  </div>
+                )}
+              </div>
+
+              {/* Gráfica Donut SVG de Proporciones (4 columnas) */}
+              <div className="lg:col-span-4 rounded-xl border border-border bg-background/50 p-4 flex flex-col justify-between gap-3">
+                <h3 className="text-xs font-bold text-foreground">Proporción Total del Período</h3>
+
+                <div className="flex items-center justify-center my-1">
+                  <div className="relative h-36 w-36">
+                    <svg className="h-36 w-36 -rotate-90" viewBox="0 0 132 132">
+                      <circle
+                        cx="66"
+                        cy="66"
+                        r="52"
+                        fill="none"
+                        className="stroke-muted/40"
+                        strokeWidth="15"
+                      />
+                      {totals.grandTotal > 0 &&
+                        donutSegments.map((seg) =>
+                          seg.value > 0 ? (
+                            <circle
+                              key={seg.key}
+                              cx="66"
+                              cy="66"
+                              r="52"
+                              fill="none"
+                              stroke={seg.color}
+                              strokeWidth="15"
+                              strokeDasharray={seg.dashArray}
+                              strokeDashoffset={seg.dashOffset}
+                            />
+                          ) : null
+                        )}
+                    </svg>
+                    <div className="absolute inset-0 flex flex-col items-center justify-center text-center">
+                      <span className="text-lg font-black text-foreground tabular-nums leading-tight">
+                        {fmtMin(totals.grandTotal)}
+                      </span>
+                      <span className="text-[10px] font-semibold text-muted-foreground">
+                        Registrado
+                      </span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5">
+                  {donutSegments.map((seg) => (
+                    <div key={seg.key} className="flex items-center justify-between text-[11px]">
+                      <span className="inline-flex items-center gap-1.5 text-muted-foreground font-medium">
+                        <span className={`h-2 w-2 rounded-full ${seg.dotClass}`} />
+                        {seg.label}
+                      </span>
+                      <span className={`font-mono font-bold tabular-nums ${seg.textClass}`}>
+                        {fmtMin(seg.value)} · {seg.pct}%
+                      </span>
+                    </div>
+                  ))}
+                </div>
               </div>
             </div>
 
@@ -383,7 +653,7 @@ export function AgentActivityPerformancePanel({
               {/* Tabla compacta diaria (3 cols) */}
               <div className="xl:col-span-3 rounded-xl border border-border/80 bg-background/40 overflow-hidden">
                 <div className="px-3.5 py-2.5 border-b border-border/60 flex items-center justify-between">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <Calendar className="h-3.5 w-3.5 text-brand-500" />
                     Detalle por Jornada ({activeRecords.length})
                   </span>
@@ -399,16 +669,16 @@ export function AgentActivityPerformancePanel({
                     No hay registros de actividad en el rango seleccionado.
                   </div>
                 ) : (
-                  <div className="overflow-x-auto max-h-[290px]">
+                  <div className="overflow-x-auto max-h-[270px]">
                     <table className="w-full text-left text-[11px] border-collapse">
                       <thead className="sticky top-0 bg-card/95 backdrop-blur-xs border-b border-border text-[9px] uppercase font-black tracking-wider text-muted-foreground">
                         <tr>
                           <th className="py-2 px-3">Fecha</th>
                           <th className="py-2 px-2">Entrada / Salida</th>
-                          <th className="py-2 px-2 text-emerald-500">Act.</th>
-                          <th className="py-2 px-2 text-amber-500">Inact.</th>
-                          <th className="py-2 px-2 text-sky-500">Desc.</th>
-                          <th className="py-2 px-2 text-violet-400">Sanit.</th>
+                          <th className="py-2 px-2 text-emerald-600 dark:text-emerald-400">Act.</th>
+                          <th className="py-2 px-2 text-amber-600 dark:text-amber-400">Inact.</th>
+                          <th className="py-2 px-2 text-sky-600 dark:text-sky-400">Desc.</th>
+                          <th className="py-2 px-2 text-violet-600 dark:text-violet-400">Sanit.</th>
                           <th className="py-2 px-3 text-right">Estado</th>
                         </tr>
                       </thead>
@@ -422,33 +692,33 @@ export function AgentActivityPerformancePanel({
                               {cleanTime(r.firstLoginTime)} →{" "}
                               {r.isToday && r.isShiftActive ? "En curso" : cleanTime(r.lastLogoutTime)}
                             </td>
-                            <td className="py-2 px-2 font-mono font-bold text-emerald-500">
+                            <td className="py-2 px-2 font-mono font-bold text-emerald-600 dark:text-emerald-400">
                               {fmtMin(r.activeMinutes)}
                             </td>
-                            <td className="py-2 px-2 font-mono text-amber-500">
+                            <td className="py-2 px-2 font-mono text-amber-600 dark:text-amber-400">
                               {fmtMin(r.idleMinutes)}
                             </td>
-                            <td className="py-2 px-2 font-mono text-sky-500">
+                            <td className="py-2 px-2 font-mono text-sky-600 dark:text-sky-400">
                               {fmtMin(r.restBreakMinutes ?? r.breakMinutes)}
                             </td>
-                            <td className="py-2 px-2 font-mono text-violet-400">
+                            <td className="py-2 px-2 font-mono text-violet-600 dark:text-violet-400">
                               {fmtMin(r.sanitaryMinutes ?? 0)}
                             </td>
                             <td className="py-2 px-3 text-right whitespace-nowrap">
                               {r.status === "compensado" ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-400 text-[10px] font-bold">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-teal-500/15 text-teal-700 dark:text-teal-300 text-[10px] font-bold">
                                   <CheckCircle2 className="h-2.5 w-2.5" /> Repuso
                                 </span>
                               ) : r.status === "tardia" ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-400 text-[10px] font-bold">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-amber-500/15 text-amber-700 dark:text-amber-300 text-[10px] font-bold">
                                   <AlertTriangle className="h-2.5 w-2.5" /> +{r.lateMinutes}m
                                 </span>
                               ) : r.status === "en_curso" ? (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-400 text-[10px] font-bold">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-sky-500/15 text-sky-700 dark:text-sky-300 text-[10px] font-bold">
                                   <Clock className="h-2.5 w-2.5" /> Activo
                                 </span>
                               ) : (
-                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 text-[10px] font-bold">
+                                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 text-[10px] font-bold">
                                   Cumplida
                                 </span>
                               )}
@@ -464,7 +734,7 @@ export function AgentActivityPerformancePanel({
               {/* Variaciones, Logs y Justificaciones de Horario (2 cols) */}
               <div className="xl:col-span-2 rounded-xl border border-border/80 bg-background/40 overflow-hidden flex flex-col">
                 <div className="px-3.5 py-2.5 border-b border-border/60 flex items-center justify-between">
-                  <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
+                  <span className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
                     <FileText className="h-3.5 w-3.5 text-sky-500" />
                     Variaciones y Justificaciones ({variationLogs.length})
                   </span>
@@ -475,14 +745,14 @@ export function AgentActivityPerformancePanel({
                     Sin variaciones de horario, reposiciones ni horas extras registradas en este período.
                   </div>
                 ) : (
-                  <div className="divide-y divide-border/40 overflow-y-auto max-h-[290px]">
+                  <div className="divide-y divide-border/40 overflow-y-auto max-h-[270px]">
                     {variationLogs.map((v) => (
                       <div key={v.id} className="p-3 space-y-1 hover:bg-muted/20">
                         <div className="flex items-center justify-between gap-2">
                           <span className="text-[11px] font-bold text-foreground">
                             {v.dayLabel} {v.dateFormatted} · {v.summary}
                           </span>
-                          <span className="px-1.5 py-0.5 rounded text-[9px] font-black uppercase bg-muted text-muted-foreground shrink-0">
+                          <span className="px-1.5 py-0.5 rounded text-[9px] font-bold uppercase bg-muted text-muted-foreground shrink-0">
                             {v.statusLabel}
                           </span>
                         </div>

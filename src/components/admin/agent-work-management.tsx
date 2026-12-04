@@ -360,78 +360,81 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
   return (
     <div className="space-y-6">
       {/* ── BARRA EJECUTIVA SUPERIOR DE NAVEGACIÓN INTERNA ── */}
-      <div className="rounded-2xl border border-border bg-card/90 backdrop-blur-md p-2.5 shadow-sm flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-        <div className="flex items-center gap-1.5 flex-wrap">
-          <button
-            type="button"
-            onClick={() => setActiveSubTab("asistencia")}
-            className={`px-4 py-2.5 rounded-xl text-xs font-black tracking-tight transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubTab === "asistencia"
-                ? "bg-gradient-to-r from-brand-500 to-indigo-600 text-white shadow-md shadow-brand-500/20"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-            }`}
-          >
-            <Calendar className="h-4 w-4" />
-            <span>Bitácora de Entradas, Salidas y Jornada</span>
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab("horas_extras")}
-            className={`px-4 py-2.5 rounded-xl text-xs font-black tracking-tight transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubTab === "horas_extras"
-                ? "bg-gradient-to-r from-amber-500 to-orange-600 text-white shadow-md shadow-amber-500/20"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-            }`}
-          >
-            <Timer className="h-4 w-4" />
-            <span>Aprobación de Horas Extras</span>
-            {summary.totalOvertimePendingMin > 0 && (
-              <span
-                className={`px-2 py-0.5 rounded-full text-[10px] font-black ${
-                  activeSubTab === "horas_extras"
-                    ? "bg-white/20 text-white"
-                    : "bg-amber-500/15 text-amber-400 border border-amber-500/30"
-                }`}
-              >
-                +{formatMin(summary.totalOvertimePendingMin)}
-              </span>
-            )}
-          </button>
-
-          <button
-            type="button"
-            onClick={() => setActiveSubTab("horario")}
-            className={`px-4 py-2.5 rounded-xl text-xs font-black tracking-tight transition-all flex items-center gap-2 cursor-pointer ${
-              activeSubTab === "horario"
-                ? "bg-gradient-to-r from-violet-600 to-indigo-600 text-white shadow-md shadow-violet-500/20"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-            }`}
-          >
-            <Sliders className="h-4 w-4" />
-            <span>Configuración de Horario</span>
-            <span
-              className={`px-2 py-0.5 rounded-full text-[9px] font-black uppercase ${
-                activeSubTab === "horario"
-                  ? "bg-white/20 text-white"
-                  : scheduleMeta.isCustom
-                  ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
-                  : "bg-emerald-500/15 text-emerald-400 border border-emerald-500/30"
+      <div className="rounded-2xl border border-border bg-card overflow-hidden">
+        <div className="px-4 sm:px-5 border-b border-border/70 flex items-center justify-between gap-4 overflow-x-auto scrollbar-none">
+          <div className="flex items-center gap-6 shrink-0">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab("asistencia")}
+              className={`relative py-3 text-xs font-bold tracking-tight transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer focus:outline-none ${
+                activeSubTab === "asistencia"
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {scheduleMeta.isCustom
-                ? scheduleMeta.useMixedSchedule
-                  ? "Personalizado · Mixto"
-                  : "Personalizado"
-                : "General"}
-            </span>
-          </button>
+              <Calendar className={`h-3.5 w-3.5 ${activeSubTab === "asistencia" ? "text-brand-600 dark:text-brand-400" : ""}`} />
+              <span>Bitácora de Jornada</span>
+              {activeSubTab === "asistencia" && (
+                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-600 dark:bg-brand-400" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab("horas_extras")}
+              className={`relative py-3 text-xs font-bold tracking-tight transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer focus:outline-none ${
+                activeSubTab === "horas_extras"
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Timer className={`h-3.5 w-3.5 ${activeSubTab === "horas_extras" ? "text-amber-600 dark:text-amber-400" : ""}`} />
+              <span>Horas Extras</span>
+              {summary.totalOvertimePendingMin > 0 && (
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                  +{formatMin(summary.totalOvertimePendingMin)}
+                </span>
+              )}
+              {activeSubTab === "horas_extras" && (
+                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-amber-600 dark:bg-amber-400" />
+              )}
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setActiveSubTab("horario")}
+              className={`relative py-3 text-xs font-bold tracking-tight transition-colors inline-flex items-center gap-2 whitespace-nowrap cursor-pointer focus:outline-none ${
+                activeSubTab === "horario"
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Sliders className={`h-3.5 w-3.5 ${activeSubTab === "horario" ? "text-violet-600 dark:text-violet-400" : ""}`} />
+              <span>Horario Asignado</span>
+              <span
+                className={`px-2 py-0.5 rounded-full text-[9px] font-bold uppercase ${
+                  scheduleMeta.isCustom
+                    ? "bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25"
+                    : "bg-emerald-500/15 text-emerald-700 dark:text-emerald-300 border border-emerald-500/25"
+                }`}
+              >
+                {scheduleMeta.isCustom
+                  ? scheduleMeta.useMixedSchedule
+                    ? "Personalizado · Mixto"
+                    : "Personalizado"
+                  : "Global"}
+              </span>
+              {activeSubTab === "horario" && (
+                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-violet-600 dark:bg-violet-400" />
+              )}
+            </button>
+          </div>
         </div>
 
-        {/* Controles rápidos cuando está en Bitácora */}
+        {/* Barra de Filtros y Acciones en 1 fila limpia */}
         {activeSubTab === "asistencia" && (
-          <div className="flex items-center gap-2 flex-wrap">
-            <div className="flex items-center bg-muted/60 p-1 rounded-xl border border-border">
+          <div className="px-4 sm:px-5 py-3 bg-muted/20 flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center bg-muted/70 p-0.5 rounded-lg border border-border/80">
               {(
                 [
                   { id: "7", label: "7 Días" },
@@ -444,9 +447,9 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                   key={p.id}
                   type="button"
                   onClick={() => setPeriodPreset(p.id)}
-                  className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
+                  className={`px-3 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
                     periodPreset === p.id
-                      ? "bg-card text-foreground shadow-xs border border-border/80"
+                      ? "bg-card text-foreground shadow-xs border border-border/60"
                       : "text-muted-foreground hover:text-foreground"
                   }`}
                 >
@@ -455,34 +458,36 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
               ))}
             </div>
 
-            <button
-              type="button"
-              onClick={() => fetchAttendance(true)}
-              disabled={refreshing}
-              className="p-2 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-all cursor-pointer"
-              title="Actualizar registros"
-            >
-              <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-brand-500" : ""}`} />
-            </button>
+            <div className="flex items-center gap-2 flex-wrap">
+              <button
+                type="button"
+                onClick={() => fetchAttendance(true)}
+                disabled={refreshing}
+                className="p-1.5 rounded-lg border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                title="Actualizar registros"
+              >
+                <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-brand-500" : ""}`} />
+              </button>
 
-            <button
-              type="button"
-              onClick={handleExportCSV}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl border border-border bg-background hover:bg-muted text-foreground font-bold text-xs transition-all cursor-pointer"
-              title="Exportar hoja de tiempo a Excel / CSV"
-            >
-              <Download className="h-3.5 w-3.5 text-emerald-500" />
-              <span>Exportar Planilla</span>
-            </button>
+              <button
+                type="button"
+                onClick={handleExportCSV}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-card hover:bg-muted text-foreground font-bold text-xs transition-colors cursor-pointer"
+                title="Exportar hoja de tiempo a Excel / CSV"
+              >
+                <Download className="h-3.5 w-3.5 text-emerald-600 dark:text-emerald-400" />
+                <span>Exportar Planilla</span>
+              </button>
 
-            <button
-              type="button"
-              onClick={() => setShowAddOtModal(true)}
-              className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-500 hover:bg-brand-600 text-white font-bold text-xs shadow-sm transition-all cursor-pointer"
-            >
-              <Plus className="h-3.5 w-3.5" />
-              <span>Añadir Extra</span>
-            </button>
+              <button
+                type="button"
+                onClick={() => setShowAddOtModal(true)}
+                className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white font-bold text-xs transition-colors cursor-pointer"
+              >
+                <Plus className="h-3.5 w-3.5" />
+                <span>Añadir Extra</span>
+              </button>
+            </div>
           </div>
         )}
       </div>

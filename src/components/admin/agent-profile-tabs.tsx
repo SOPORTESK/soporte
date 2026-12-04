@@ -29,74 +29,73 @@ export function AgentProfileTabs({
     }
   };
 
-  return (
-    <div className="space-y-5">
-      <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-border bg-card/80 overflow-x-auto max-w-full">
-        <button
-          type="button"
-          onClick={() => handleTabChange("rendimiento")}
-          className={`flex items-center gap-2 px-3.5 py-2 font-bold text-xs tracking-tight transition-all cursor-pointer shrink-0 rounded-lg ${
-            activeTab === "rendimiento"
-              ? "bg-brand-600 text-white shadow-xs"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-          }`}
-        >
-          <TrendingUp className="h-3.5 w-3.5" />
-          <span>Rendimiento</span>
-        </button>
+  const tabs: Array<{
+    id: "rendimiento" | "historial" | "gestion";
+    label: string;
+    icon: React.ElementType;
+    badge?: number;
+  }> = [
+    { id: "rendimiento", label: "Rendimiento", icon: TrendingUp },
+    { id: "historial", label: "Historial de Casos", icon: History, badge: casosCount },
+    { id: "gestion", label: "Gestión de Trabajo", icon: Clock },
+  ];
 
-        <button
-          type="button"
-          onClick={() => handleTabChange("historial")}
-          className={`flex items-center gap-2 px-3.5 py-2 font-bold text-xs tracking-tight transition-all cursor-pointer shrink-0 rounded-lg ${
-            activeTab === "historial"
-              ? "bg-brand-600 text-white shadow-xs"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-          }`}
-        >
-          <History className="h-3.5 w-3.5" />
-          <span>Historial de Casos</span>
-          {typeof casosCount === "number" && (
-            <span
-              className={`text-[10px] font-bold px-1.5 py-0.2 rounded-md ${
-                activeTab === "historial"
-                  ? "bg-white/20 text-white"
-                  : "bg-muted text-muted-foreground"
+  return (
+    <div className="space-y-6">
+      <div className="border-b border-border/80 flex items-center gap-6 overflow-x-auto scrollbar-none">
+        {tabs.map((tab) => {
+          const isActive = activeTab === tab.id;
+          const Icon = tab.icon;
+          return (
+            <button
+              key={tab.id}
+              type="button"
+              onClick={() => handleTabChange(tab.id)}
+              className={`group relative inline-flex items-center gap-2 py-3 text-xs font-bold tracking-tight transition-colors whitespace-nowrap shrink-0 cursor-pointer focus:outline-none ${
+                isActive
+                  ? "text-foreground"
+                  : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              {casosCount}
-            </span>
-          )}
-        </button>
-
-        <button
-          type="button"
-          onClick={() => handleTabChange("gestion")}
-          className={`flex items-center gap-2 px-3.5 py-2 font-bold text-xs tracking-tight transition-all cursor-pointer shrink-0 rounded-lg ${
-            activeTab === "gestion"
-              ? "bg-brand-600 text-white shadow-xs"
-              : "text-muted-foreground hover:text-foreground hover:bg-muted/50"
-          }`}
-        >
-          <Clock className="h-3.5 w-3.5" />
-          <span>Gestión de Trabajo</span>
-        </button>
+              <Icon
+                className={`h-3.5 w-3.5 transition-colors ${
+                  isActive ? "text-brand-600 dark:text-brand-400" : "text-muted-foreground group-hover:text-foreground"
+                }`}
+              />
+              <span>{tab.label}</span>
+              {typeof tab.badge === "number" && (
+                <span
+                  className={`text-[10px] font-bold px-1.5 py-0.5 rounded-full tabular-nums ${
+                    isActive
+                      ? "bg-brand-500/15 text-brand-700 dark:text-brand-300"
+                      : "bg-muted text-muted-foreground"
+                  }`}
+                >
+                  {tab.badge}
+                </span>
+              )}
+              {isActive && (
+                <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-600 dark:bg-brand-400" />
+              )}
+            </button>
+          );
+        })}
       </div>
 
       {activeTab === "rendimiento" && (
-        <div className="space-y-5 animate-in fade-in-50 duration-150">
+        <div className="space-y-6 animate-in fade-in-50 duration-150">
           {rendimientoContent}
         </div>
       )}
 
       {activeTab === "historial" && (
-        <div className="space-y-5 animate-in fade-in-50 duration-150">
+        <div className="space-y-6 animate-in fade-in-50 duration-150">
           {historialContent}
         </div>
       )}
 
       {activeTab === "gestion" && (
-        <div className="space-y-5 animate-in fade-in-50 duration-150">
+        <div className="space-y-6 animate-in fade-in-50 duration-150">
           {gestionContent}
         </div>
       )}
