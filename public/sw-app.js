@@ -1,11 +1,13 @@
-const CACHE_NAME = "sekunet-app-v5";
+const CACHE_NAME = "sekunet-app-v6";
 const PRECACHE = [
   "/",
   "/login",
   "/inbox",
-  "/iSoTiendaHD.png",
-  "/iSoTienda3D.png",
-  "/logoTienda3D.png",
+  "/icon-app-512.png",
+  "/icon-app-192.png",
+  "/icon-splash.png",
+  "/splash-mobile.png",
+  "/splash-desktop.png",
   "/manifest-app.json"
 ];
 

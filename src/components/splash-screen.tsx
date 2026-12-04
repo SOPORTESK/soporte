@@ -6,93 +6,111 @@ export function SplashScreen() {
   const [phase, setPhase] = useState<"visible" | "exiting" | "gone">("visible");
 
   useEffect(() => {
-    // Solo mostrar splash una vez por sesión
-    if (typeof window !== "undefined" && sessionStorage.getItem("splash_shown") === "1") {
+    const isElectron =
+      typeof window !== "undefined" &&
+      (Boolean((window as any).electronAPI?.isElectron) ||
+        navigator.userAgent.toLowerCase().includes("electron"));
+    if (isElectron || (typeof window !== "undefined" && sessionStorage.getItem("splash_shown") === "1")) {
       setPhase("gone");
       return;
     }
+
     const t1 = setTimeout(() => {
       setPhase("exiting");
-      const el = document.getElementById("sekunet-splash-root");
-      if (el) el.classList.add("splash-exit");
-    }, 2800);
+    }, 1550);
+
     const t2 = setTimeout(() => {
       setPhase("gone");
-      try { sessionStorage.setItem("splash_shown", "1"); } catch {}
-      const el = document.getElementById("sekunet-splash-root");
-      if (el) el.style.display = "none";
-    }, 3500);
-    return () => { clearTimeout(t1); clearTimeout(t2); };
+      try {
+        sessionStorage.setItem("splash_shown", "1");
+        document.documentElement.classList.add("splash-dismissed");
+      } catch {}
+    }, 2050);
+
+    return () => {
+      clearTimeout(t1);
+      clearTimeout(t2);
+    };
   }, []);
 
   if (phase === "gone") return null;
 
+  const dismissNow = () => {
+    setPhase("exiting");
+    setTimeout(() => {
+      setPhase("gone");
+      try {
+        sessionStorage.setItem("splash_shown", "1");
+        document.documentElement.classList.add("splash-dismissed");
+      } catch {}
+    }, 320);
+  };
+
   return (
-    <div 
-      id="sekunet-splash-root" 
+    <div
+      id="sekunet-splash-root"
+      onClick={dismissNow}
       className={`splash-root ${phase === "exiting" ? "splash-exit" : ""}`}
-      onClick={() => {
-        setPhase("gone");
-        try { sessionStorage.setItem("splash_shown", "1"); } catch {}
-        const el = document.getElementById("sekunet-splash-root");
-        if (el) el.style.display = "none";
-      }}
+      aria-label="Cargando Sekunet"
     >
-      {/* Shimmer lines */}
-      <div className="splash-shimmer" />
-      <div className="splash-shimmer-bottom" />
+      {/* Grid arquitectónico sutil */}
+      <div className="splash-grid" aria-hidden />
 
-      {/* Background orbs */}
-      <div className="splash-orb splash-orb-1" />
-      <div className="splash-orb splash-orb-2" />
-      <div className="splash-orb splash-orb-3" />
+      {/* Luminarias volumétricas azul zafiro y cobre */}
+      <div className="splash-orb splash-orb-1" aria-hidden />
+      <div className="splash-orb splash-orb-2" aria-hidden />
+      <div className="splash-orb splash-orb-3" aria-hidden />
 
-      {/* Floating particles */}
-      <div className="splash-particles">
-        {Array.from({ length: 20 }).map((_, i) => (
+      {/* Partículas deterministas (SSR safe) */}
+      <div className="splash-particles" aria-hidden>
+        {Array.from({ length: 16 }).map((_, i) => (
           <div
             key={i}
             className="splash-particle"
             style={{
-              left: `${(i * 37 + 11) % 100}%`,
-              width: `${2 + (i % 4) * 1.5}px`,
-              height: `${2 + (i % 4) * 1.5}px`,
-              animationDelay: `${(i * 0.7) % 5}s`,
-              animationDuration: `${4 + (i % 4) * 2}s`,
-              opacity: 0.3 + (i % 3) * 0.2,
+              left: `${(i * 41 + 9) % 94 + 3}%`,
+              width: `${2 + (i % 3) * 1.2}px`,
+              height: `${2 + (i % 3) * 1.2}px`,
+              animationDelay: `${(i * 0.45) % 4}s`,
+              animationDuration: `${4.5 + (i % 4) * 1.4}s`,
+              opacity: 0.28 + (i % 3) * 0.16,
             }}
           />
         ))}
       </div>
 
-      {/* Pulse rings */}
-      <div className="splash-ring" />
-      <div className="splash-ring" />
-      <div className="splash-ring" />
+      {/* Escena 3D con perspectiva */}
+      <div className="splash-stage-3d">
+        <div className="splash-orbit-3d splash-orbit-outer" aria-hidden />
+        <div className="splash-orbit-3d splash-orbit-inner" aria-hidden />
 
-      {/* Logo */}
-      <div className="splash-logo-wrap">
-        <img src="/icon-app-512.png" alt="Sekunet" className="splash-logo-img" />
+        <div className="splash-logo-wrap">
+          <div className="splash-logo-sheen" aria-hidden />
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src="/icon-app-512.png"
+            alt="Sekunet 3D"
+            className="splash-logo-img"
+            draggable={false}
+          />
+        </div>
+
+        <div className="splash-pedestal" aria-hidden />
       </div>
-      <div className="splash-logo-reflection" />
 
-      {/* Brand text */}
+      {/* Tipografía de marca */}
       <div className="splash-brand">
-        <div className="splash-brand-name">Sekunet</div>
+        <div className="splash-brand-name">SEKUNET</div>
       </div>
       <div className="splash-tagline">Soporte Inteligente</div>
-      <div className="splash-line" />
 
-      {/* Loading dots */}
-      <div className="splash-loader">
-        <div className="splash-loader-dot" />
-        <div className="splash-loader-dot" />
-        <div className="splash-loader-dot" />
+      {/* Barra de progreso 3D */}
+      <div className="splash-progress-track" aria-hidden>
+        <div className="splash-progress-bar" />
       </div>
 
-      {/* Bottom text */}
       <div className="splash-bottom">
-        <span className="splash-bottom-text">Experiencia Premium</span>
+        <span className="splash-bottom-text">Centro Omnicanal de Atención</span>
       </div>
     </div>
   );

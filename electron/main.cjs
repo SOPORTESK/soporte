@@ -40,7 +40,7 @@ let _reconnecting = false;
 
 const APP_ICON = fs.existsSync(path.join(__dirname, '../public/logo.ico'))
   ? path.join(__dirname, '../public/logo.ico')
-  : path.join(__dirname, '../public/iSoTienda3D.png');
+  : path.join(__dirname, '../public/icon-app-512.png');
 
 if (process.platform === 'win32') {
   app.setAppUserModelId('com.sekunet.soporte');
@@ -49,6 +49,144 @@ if (process.platform === 'win32') {
 process.env.ELECTRON_DISABLE_SECURITY_WARNINGS = 'true';
 
 let win = null;
+let splashWin = null;
+
+function getSplashHTML() {
+  let iconDataUrl = '';
+  try {
+    const iconPath = path.join(__dirname, '../public/icon-app-512.png');
+    if (fs.existsSync(iconPath)) {
+      iconDataUrl = 'data:image/png;base64,' + fs.readFileSync(iconPath).toString('base64');
+    }
+  } catch {}
+
+  return 'data:text/html;charset=utf-8,' + encodeURIComponent(`<!DOCTYPE html>
+<html lang="es">
+<head>
+  <meta charset="UTF-8" />
+  <title>Sekunet</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; user-select: none; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at 50% 42%, #09183a 0%, #030b20 48%, #01081a 100%);
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+      display: flex; flex-direction: column; align-items: center; justify-content: center;
+      perspective: 1100px;
+      border: 1px solid rgba(148, 163, 184, 0.14);
+      border-radius: 22px;
+      -webkit-app-region: drag;
+    }
+    .grid {
+      position: absolute; inset: -25%;
+      background-image:
+        linear-gradient(to right, rgba(59,130,246,0.06) 1px, transparent 1px),
+        linear-gradient(to bottom, rgba(59,130,246,0.06) 1px, transparent 1px);
+      background-size: 44px 44px;
+      mask-image: radial-gradient(circle at 50% 44%, rgba(0,0,0,0.9) 0%, transparent 65%);
+      transform: rotateX(55deg) translateY(-10%);
+      pointer-events: none;
+    }
+    .stage {
+      position: relative; width: 210px; height: 210px;
+      display: flex; align-items: center; justify-content: center;
+      transform-style: preserve-3d;
+    }
+    @keyframes spinA { from { transform: rotateX(70deg) rotateY(-16deg) rotateZ(0deg); } to { transform: rotateX(70deg) rotateY(-16deg) rotateZ(360deg); } }
+    @keyframes spinB { from { transform: rotateX(-64deg) rotateY(18deg) rotateZ(360deg); } to { transform: rotateX(-64deg) rotateY(18deg) rotateZ(0deg); } }
+    .ringA, .ringB { position: absolute; border-radius: 50%; pointer-events: none; }
+    .ringA {
+      inset: -12%; border: 1.5px solid rgba(245,158,11,0.28);
+      border-top-color: rgba(251,191,36,0.9); border-right-color: rgba(59,130,246,0.6);
+      animation: spinA 6.5s linear infinite;
+    }
+    .ringB {
+      inset: -2%; border: 1px solid rgba(59,130,246,0.28);
+      border-bottom-color: rgba(96,165,250,0.9);
+      animation: spinB 5s linear infinite;
+    }
+    @keyframes float3d {
+      0%, 100% { transform: translateY(0px) rotateY(0deg); }
+      50% { transform: translateY(-6px) rotateY(-4deg); }
+    }
+    .medallion {
+      width: 164px; height: 164px; border-radius: 30px; overflow: hidden;
+      background: #01081a;
+      border: 1px solid rgba(148,163,184,0.24);
+      box-shadow: 0 24px 55px rgba(0,0,0,0.75), 0 0 40px rgba(37,99,235,0.28), inset 0 1px 1px rgba(255,255,255,0.22);
+      animation: float3d 3.8s ease-in-out infinite;
+    }
+    .medallion img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .brand {
+      margin-top: 22px; font-size: 24px; font-weight: 900; letter-spacing: 0.28em; padding-left: 0.28em;
+      background: linear-gradient(135deg, #ffffff 0%, #cbd5e1 45%, #fbbf24 80%, #f59e0b 100%);
+      -webkit-background-clip: text; -webkit-text-fill-color: transparent;
+    }
+    .sub {
+      margin-top: 6px; font-size: 11px; font-weight: 600; letter-spacing: 0.32em; padding-left: 0.32em;
+      color: rgba(148,163,184,0.85); text-transform: uppercase;
+    }
+    .track {
+      margin-top: 22px; width: 170px; height: 3px; border-radius: 999px;
+      background: rgba(255,255,255,0.08); overflow: hidden;
+    }
+    @keyframes sweep { from { transform: translateX(-100%); } to { transform: translateX(260%); } }
+    .bar {
+      width: 42%; height: 100%; border-radius: 999px;
+      background: linear-gradient(90deg, #2563eb, #f59e0b, #fbbf24);
+      box-shadow: 0 0 12px rgba(245,158,11,0.7);
+      animation: sweep 1.2s ease-in-out infinite;
+    }
+    .foot {
+      position: absolute; bottom: 18px; font-size: 10px;
+      letter-spacing: 0.2em; color: rgba(148,163,184,0.45); text-transform: uppercase;
+    }
+  </style>
+</head>
+<body>
+  <div class="grid"></div>
+  <div class="stage">
+    <div class="ringA"></div>
+    <div class="ringB"></div>
+    <div class="medallion">${iconDataUrl ? '<img src="' + iconDataUrl + '" alt="Sekunet" />' : ''}</div>
+  </div>
+  <div class="brand">SEKUNET</div>
+  <div class="sub">Soporte Inteligente</div>
+  <div class="track"><div class="bar"></div></div>
+  <div class="foot">Iniciando plataforma</div>
+</body>
+</html>`);
+}
+
+function createSplashWindow() {
+  splashWin = new BrowserWindow({
+    width: 440,
+    height: 490,
+    frame: false,
+    transparent: false,
+    resizable: false,
+    minimizable: false,
+    maximizable: false,
+    alwaysOnTop: true,
+    center: true,
+    icon: APP_ICON,
+    backgroundColor: '#01081a',
+    webPreferences: {
+      nodeIntegration: false,
+      contextIsolation: true,
+    },
+  });
+  splashWin.loadURL(getSplashHTML());
+  splashWin.on('closed', () => { splashWin = null; });
+}
+
+function closeSplashWindow() {
+  if (splashWin && !splashWin.isDestroyed()) {
+    splashWin.close();
+  }
+  splashWin = null;
+}
 
 function getErrorHTML(url, errorDesc) {
   return `data:text/html;charset=utf-8,` + encodeURIComponent(`
@@ -124,6 +262,8 @@ async function reconnectToActiveServer() {
 }
 
 async function createWindow() {
+  createSplashWindow();
+
   win = new BrowserWindow({
     width          : 1400,
     height         : 900,
@@ -131,7 +271,7 @@ async function createWindow() {
     minHeight      : 600,
     title          : 'Soporte Sekunet',
     icon           : APP_ICON,
-    backgroundColor: '#090d16',
+    backgroundColor: '#01081a',
     show           : false, // Esperar a ready-to-show para evitar flash
     webPreferences : {
       preload         : path.join(__dirname, 'preload.cjs'),
@@ -143,13 +283,17 @@ async function createWindow() {
   });
 
   win.once('ready-to-show', () => {
-    win.show();
+    setTimeout(() => {
+      closeSplashWindow();
+      if (win && !win.isDestroyed()) win.show();
+    }, 350);
   });
   setTimeout(() => {
+    closeSplashWindow();
     if (win && !win.isDestroyed() && !win.isVisible()) {
       win.show();
     }
-  }, 5000);
+  }, 5500);
 
   const targetURL = isDev ? DEV_URL : await resolveActiveServerUrl({ forceRefresh: true });
   _activeServerUrl = targetURL;
