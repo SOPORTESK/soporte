@@ -158,7 +158,7 @@ export default async function AgentProfilePage({
   };
 
   return (
-    <div className="max-w-6xl mx-auto w-full p-4 sm:p-6 space-y-5">
+    <div className="max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-5">
       {/* Barra superior compacta */}
       <header className="flex items-center justify-between gap-3 flex-wrap">
         <Link

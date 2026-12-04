@@ -58,7 +58,6 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
   const [customEnd, setCustomEnd] = useState<string>("");
   const [rowFilter, setRowFilter] = useState<RowFilter>("all");
   const [currentPage, setCurrentPage] = useState<number>(1);
-  const PAGE_SIZE_QUINCENA = 15;
 
   const [agentsList, setAgentsList] = useState<Array<{ email: string; name: string }>>([]);
   const [selectedEmail, setSelectedEmail] = useState<string>(agentEmail);
@@ -363,12 +362,35 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
     setCurrentPage(1);
   }, [rowFilter, periodPreset, selectedEmail, records.length]);
 
-  const totalPages = Math.max(1, Math.ceil(filteredRecords.length / PAGE_SIZE_QUINCENA));
+  const quincenaPages = React.useMemo(() => {
+    const monthNames = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
+    const groups = new Map<string, { key: string; shortLabel: string; fullLabel: string; rows: AttendanceDayRecord[] }>();
+    for (const r of filteredRecords) {
+      const [yStr, mStr, dStr] = (r.date || "").split("-");
+      const y = parseInt(yStr, 10);
+      const m = parseInt(mStr, 10);
+      const d = parseInt(dStr, 10);
+      if (!y || !m || !d) continue;
+      const isFirstHalf = d <= 15;
+      const lastDay = new Date(Date.UTC(y, m, 0)).getUTCDate();
+      const key = `${yStr}-${mStr}-${isFirstHalf ? "1" : "2"}`;
+      const mon = monthNames[(m - 1) % 12] || mStr;
+      const shortLabel = isFirstHalf ? `1–15 ${mon}` : `16–${lastDay} ${mon}`;
+      const fullLabel = `${isFirstHalf ? "1ra Quincena" : "2da Quincena"} ${mon} ${y} (${shortLabel})`;
+      let g = groups.get(key);
+      if (!g) {
+        g = { key, shortLabel, fullLabel, rows: [] };
+        groups.set(key, g);
+      }
+      g.rows.push(r);
+    }
+    return Array.from(groups.values());
+  }, [filteredRecords]);
+
+  const totalPages = Math.max(1, quincenaPages.length);
   const safePage = Math.min(currentPage, totalPages);
-  const paginatedRecords = React.useMemo(() => {
-    const start = (safePage - 1) * PAGE_SIZE_QUINCENA;
-    return filteredRecords.slice(start, start + PAGE_SIZE_QUINCENA);
-  }, [filteredRecords, safePage]);
+  const activeQuincena = quincenaPages[safePage - 1] || null;
+  const paginatedRecords = activeQuincena ? activeQuincena.rows : filteredRecords;
 
   return (
     <div className="space-y-6">
@@ -706,16 +728,16 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                 </p>
               </div>
             ) : (
-              <div className="overflow-auto max-h-[520px]">
+              <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="sticky top-0 z-10 bg-muted/95 backdrop-blur-xs border-b border-border/80 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
-                      <th className="py-2.5 px-3.5 whitespace-nowrap">Fecha</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Turno / Regla</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Entrada → Salida</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Jornada y Tiempos</th>
-                      <th className="py-2.5 px-3 whitespace-nowrap">Horas Extras</th>
-                      <th className="py-2.5 px-3.5 text-right whitespace-nowrap">Estado</th>
+                    <tr className="bg-muted/40 border-b border-border/80 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
+                      <th className="py-2.5 pl-4 pr-2 whitespace-nowrap">Fecha</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">Turno / Regla</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">Entrada → Salida</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">Jornada y Tiempos</th>
+                      <th className="py-2.5 px-2 whitespace-nowrap">Horas Extras</th>
+                      <th className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">Estado</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/50">
@@ -744,7 +766,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                           }`}
                         >
                           {/* 1. Fecha compacta */}
-                          <td className="py-2.5 px-3.5 whitespace-nowrap">
+                          <td className="py-2.5 pl-4 pr-2 whitespace-nowrap">
                             <div className="flex items-center gap-2">
                               <span
                                 className={`inline-flex items-center justify-center w-8 h-7 rounded-lg font-bold text-[10px] border shrink-0 ${
@@ -772,7 +794,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                           </td>
 
                           {/* 2. Turno / Regla */}
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className="py-2.5 px-2 whitespace-nowrap">
                             {row.status === "vacaciones" ? (
                               <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400">
                                 Vacaciones (HR)
@@ -819,7 +841,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                           </td>
 
                           {/* 3. Entrada -> Salida en una columna limpia */}
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className="py-2.5 px-2 whitespace-nowrap">
                             {row.firstLoginTime ? (
                               <div className="space-y-0.5">
                                 <div className="font-mono font-semibold text-foreground text-[11px] flex items-center gap-1.5">
@@ -870,7 +892,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                           </td>
 
                           {/* 4. Jornada y Tiempos (sin micro-píldoras neón ilegibles) */}
-                          <td className="py-2.5 px-3 whitespace-nowrap min-w-[205px]">
+                          <td className="py-2.5 px-2 min-w-[175px]">
                             {row.workdayMinutes > 0 || row.activeMinutes > 0 ? (
                               <div className="space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
@@ -938,7 +960,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                           </td>
 
                           {/* 5. Horas Extras (>= 5m para evitar ruido de +1m) */}
-                          <td className="py-2.5 px-3 whitespace-nowrap">
+                          <td className="py-2.5 px-2 whitespace-nowrap">
                             {row.overtimeMinutes >= 5 ? (
                               <div className="inline-flex items-center gap-1.5">
                                 <span className="font-mono font-bold text-xs text-violet-700 dark:text-violet-300 tabular-nums">
@@ -983,7 +1005,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                           </td>
 
                           {/* 6. Estado compacto siempre visible sin corte */}
-                          <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
+                          <td className="py-2.5 pl-2 pr-4 text-right whitespace-nowrap">
                             {row.status === "vacaciones" && (
                               <span
                                 title={row.compensationDetail || "Vacaciones aprobadas en Acción de Personal"}
@@ -1057,20 +1079,15 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
               </div>
             )}
 
-            {filteredRecords.length > 0 && (
+            {filteredRecords.length > 0 && activeQuincena && (
               <div className="px-4 sm:px-5 py-2.5 border-t border-border/70 bg-muted/20 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-[11px] text-muted-foreground">
-                  Mostrando{" "}
-                  <span className="font-bold text-foreground">
-                    {(safePage - 1) * PAGE_SIZE_QUINCENA + 1}–
-                    {Math.min(safePage * PAGE_SIZE_QUINCENA, filteredRecords.length)}
-                  </span>{" "}
-                  de <span className="font-bold text-foreground">{filteredRecords.length}</span> días · Quincena{" "}
-                  <span className="font-bold text-foreground">{safePage}</span> de {totalPages}
+                  <span className="font-bold text-foreground">{activeQuincena.fullLabel}</span> ·{" "}
+                  {paginatedRecords.length} de {filteredRecords.length} días
                 </span>
 
                 {totalPages > 1 && (
-                  <div className="inline-flex items-center gap-1">
+                  <div className="inline-flex items-center gap-1 flex-wrap">
                     <button
                       type="button"
                       disabled={safePage <= 1}
@@ -1079,20 +1096,23 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                     >
                       Anterior
                     </button>
-                    {Array.from({ length: totalPages }, (_, idx) => idx + 1).map((pNum) => (
-                      <button
-                        key={pNum}
-                        type="button"
-                        onClick={() => setCurrentPage(pNum)}
-                        className={`px-2 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
-                          safePage === pNum
-                            ? "bg-brand-600 text-white"
-                            : "border border-border bg-card hover:bg-muted text-muted-foreground"
-                        }`}
-                      >
-                        Q{pNum}
-                      </button>
-                    ))}
+                    {quincenaPages.map((qGroup, idx) => {
+                      const pNum = idx + 1;
+                      return (
+                        <button
+                          key={qGroup.key}
+                          type="button"
+                          onClick={() => setCurrentPage(pNum)}
+                          className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
+                            safePage === pNum
+                              ? "bg-brand-600 text-white"
+                              : "border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground"
+                          }`}
+                        >
+                          {qGroup.shortLabel}
+                        </button>
+                      );
+                    })}
                     <button
                       type="button"
                       disabled={safePage >= totalPages}
@@ -1104,8 +1124,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                   </div>
                 )}
               </div>
-            )}
-          </section>
+            )}          </section>
         </div>
       )}
       {/* ── CONTENIDO DE PESTAÑA 2: APROBACIÓN E HISTORIAL DE HORAS EXTRAS ── */}
