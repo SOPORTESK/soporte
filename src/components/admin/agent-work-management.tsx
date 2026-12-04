@@ -567,9 +567,21 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
 {/* ── CONTENIDO DE PESTAÑA 1: BITÁCORA COMPACTA DE JORNADA ── */}
       {activeSubTab === "asistencia" && (
         <div className="space-y-4">
-          {/* 4 TARJETAS KPI COMPACTAS */}
+          {/* 4 TARJETAS KPI INTERACTIVAS CON ACCESO DIRECTO A SUS DATOS */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
-            <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRowFilter((prev) => (prev === "worked" ? "all" : "worked"));
+                document.getElementById("bitacora-tabla")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }}
+              className={`group text-left rounded-xl border bg-card p-4 flex items-start justify-between gap-2 transition-all cursor-pointer hover:border-emerald-500/40 hover:shadow-xs ${
+                rowFilter === "worked"
+                  ? "border-emerald-500/60 ring-2 ring-emerald-500/15"
+                  : "border-border"
+              }`}
+              title="Filtrar días laborados en la bitácora"
+            >
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
                   Puntualidad
@@ -582,16 +594,31 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                     ({summary.attendedDays}/{summary.totalWorkDays}d)
                   </span>
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  {summary.punctualDays} días cumplidos en período
+                <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
+                  <span>{summary.punctualDays} días cumplidos</span>
+                  <span className="text-emerald-600 dark:text-emerald-400 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
+                    · Ver →
+                  </span>
                 </p>
               </div>
               <div className="h-8 w-8 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 grid place-items-center shrink-0">
                 <ShieldCheck className="h-4 w-4" />
               </div>
-            </div>
+            </button>
 
-            <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRowFilter((prev) => (prev === "late" ? "all" : "late"));
+                document.getElementById("bitacora-tabla")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }}
+              className={`group text-left rounded-xl border bg-card p-4 flex items-start justify-between gap-2 transition-all cursor-pointer hover:border-amber-500/40 hover:shadow-xs ${
+                rowFilter === "late"
+                  ? "border-amber-500/60 ring-2 ring-amber-500/15"
+                  : "border-border"
+              }`}
+              title="Filtrar llegadas tardías en la bitácora"
+            >
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
                   Entradas Tardías
@@ -604,22 +631,37 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                   >
                     {summary.lateDaysCount}
                   </span>
-                  <span className="text-[11px] font-semibold text-muted-foreground">
-                    {summary.lateDaysCount === 1 ? "por reponer" : "por reponer"}
-                  </span>
+                  <span className="text-[11px] font-semibold text-muted-foreground">por reponer</span>
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  {summary.totalLateMinutes > 0
-                    ? `${formatMin(summary.totalLateMinutes)} de retraso acumulado`
-                    : "Sin tardías pendientes"}
+                <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
+                  <span>
+                    {summary.totalLateMinutes > 0
+                      ? `${formatMin(summary.totalLateMinutes)} acumulado`
+                      : "Sin tardías pendientes"}
+                  </span>
+                  <span className="text-amber-600 dark:text-amber-400 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
+                    · Filtrar →
+                  </span>
                 </p>
               </div>
               <div className="h-8 w-8 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 grid place-items-center shrink-0">
                 <LogIn className="h-4 w-4" />
               </div>
-            </div>
+            </button>
 
-            <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => {
+                setRowFilter((prev) => (prev === "absent" ? "all" : "absent"));
+                document.getElementById("bitacora-tabla")?.scrollIntoView({ behavior: "smooth", block: "nearest" });
+              }}
+              className={`group text-left rounded-xl border bg-card p-4 flex items-start justify-between gap-2 transition-all cursor-pointer hover:border-rose-500/40 hover:shadow-xs ${
+                rowFilter === "absent"
+                  ? "border-rose-500/60 ring-2 ring-rose-500/15"
+                  : "border-border"
+              }`}
+              title="Filtrar ausencias y salidas anticipadas en la bitácora"
+            >
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
                   Incidencias
@@ -636,16 +678,26 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                   </span>
                   <span className="text-[11px] font-semibold text-muted-foreground">eventos</span>
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  {summary.absentDaysCount} ausencias · {summary.earlyLeaveCount} salidas antes
+                <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
+                  <span>
+                    {summary.absentDaysCount} ausencias · {summary.earlyLeaveCount} salidas antes
+                  </span>
+                  <span className="text-rose-600 dark:text-rose-400 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
+                    · Ver →
+                  </span>
                 </p>
               </div>
               <div className="h-8 w-8 rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-400 grid place-items-center shrink-0">
                 <LogOut className="h-4 w-4" />
               </div>
-            </div>
+            </button>
 
-            <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-2">
+            <button
+              type="button"
+              onClick={() => setActiveSubTab("horas_extras")}
+              className="group text-left rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-2 transition-all cursor-pointer hover:border-violet-500/40 hover:shadow-xs"
+              title="Ir a la gestión y aprobación de horas extras"
+            >
               <div>
                 <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
                   Horas Extras
@@ -658,20 +710,24 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                     aprob.
                   </span>
                 </div>
-                <p className="text-[10px] text-muted-foreground mt-0.5">
-                  {summary.totalOvertimePendingMin > 0
-                    ? `+${formatMin(summary.totalOvertimePendingMin)} por autorizar`
-                    : "Sin horas pendientes"}
+                <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
+                  <span>
+                    {summary.totalOvertimePendingMin > 0
+                      ? `+${formatMin(summary.totalOvertimePendingMin)} por autorizar`
+                      : "Sin horas pendientes"}
+                  </span>
+                  <span className="text-violet-600 dark:text-violet-400 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
+                    · Abrir →
+                  </span>
                 </p>
               </div>
               <div className="h-8 w-8 rounded-lg bg-violet-500/12 text-violet-600 dark:text-violet-400 grid place-items-center shrink-0">
                 <Timer className="h-4 w-4" />
               </div>
-            </div>
+            </button>
           </div>
-
           {/* ── TABLA COMPACTA SIN RECORTE HORIZONTAL ── */}
-          <section className="rounded-2xl border border-border bg-card overflow-hidden">
+          <section id="bitacora-tabla" className="scroll-mt-4 rounded-2xl border border-border bg-card overflow-hidden">
             <div className="px-4 sm:px-5 py-3 border-b border-border/80 flex flex-wrap items-center justify-between gap-3">
               <div className="flex items-center gap-2.5 min-w-0">
                 <div className="h-7 w-7 rounded-lg bg-brand-500/12 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
