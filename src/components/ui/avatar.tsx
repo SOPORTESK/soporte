@@ -114,16 +114,6 @@ function fetchWhatsAppProfilePic(rawPhone: string, forceRefresh = false): Promis
   return p;
 }
 
-function resolveInitialAvatarSrc(src?: string | null, phone?: string | null): string | null {
-  if (isSafeAvatarSrc(src)) return src;
-  if (!phone || typeof window === "undefined") return null;
-  ensureSessionPicCache();
-  const cleanPhone = phone.replace(/\D/g, "");
-  if (cleanPhone.length < 8) return null;
-  const key = cleanPhone.length === 8 ? `506${cleanPhone}` : cleanPhone;
-  return clientProfilePicCache.get(key) ?? null;
-}
-
 export const Avatar = React.memo(function Avatar({
   src,
   name,
@@ -144,7 +134,8 @@ export const Avatar = React.memo(function Avatar({
   zoomOnClick?: boolean;
 }) {
   const safeInitialSrc = isSafeAvatarSrc(src) ? src : null;
-  const [resolvedSrc, setResolvedSrc] = React.useState<string | null>(() => resolveInitialAvatarSrc(src, phone));
+  // Inicializar igual que SSR para evitar React #418/#423 al hidratar caché de sessionStorage
+  const [resolvedSrc, setResolvedSrc] = React.useState<string | null>(safeInitialSrc);
   const [imgFailed, setImgFailed] = React.useState(false);
   const [retriedLive, setRetriedLive] = React.useState(false);
   const [zoomed, setZoomed] = React.useState(false);

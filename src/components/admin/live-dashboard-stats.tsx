@@ -227,7 +227,7 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
             <div key={item.label} className="space-y-1.5">
               <div className="flex justify-between text-sm">
                 <span className="text-muted-foreground">{item.label}</span>
-                <span className="font-bold tabular-nums">{item.value.toLocaleString()}</span>
+                <span suppressHydrationWarning className="font-bold tabular-nums">{item.value.toLocaleString()}</span>
               </div>
               <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                 <div className={`h-full ${item.color} rounded-full transition-all`}
@@ -281,7 +281,7 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
                     c.estado === "ia_atendiendo" ? "bg-violet-500/10 text-violet-600" :
                     "bg-sky-500/10 text-sky-600"
                   }`}>{estadoLabel(c.estado)}</span>
-                  <span className="text-[10px] text-muted-foreground tabular-nums">
+                  <span suppressHydrationWarning className="text-[10px] text-muted-foreground tabular-nums">
                     {new Date(c.created_at).toLocaleDateString("es-CR", { day: "2-digit", month: "short" })}
                   </span>
                 </div>
@@ -331,7 +331,7 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
               ].map(item => (
                 <div key={item.label} className="flex items-center justify-between py-2 border-b border-border last:border-0">
                   <span className="text-xs text-muted-foreground">{item.label}</span>
-                  <span className={`text-sm font-bold tabular-nums ${item.color} transition-all`}>{item.value}</span>
+                  <span suppressHydrationWarning className={`text-sm font-bold tabular-nums ${item.color} transition-all`}>{item.value}</span>
                 </div>
               ))}
             </div>

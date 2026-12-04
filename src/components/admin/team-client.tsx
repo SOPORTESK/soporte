@@ -164,7 +164,7 @@ export function TeamClient({ humanAgents, sekaAgent, isSuperadmin }: TeamClientP
                   <div className="flex items-center gap-2">
                     <p className="font-semibold truncate">{fullName}</p>
                     {a.last_login && (
-                      <span className="text-[10px] text-muted-foreground shrink-0">
+                      <span suppressHydrationWarning className="text-[10px] text-muted-foreground shrink-0">
                         {new Date(a.last_login).toLocaleDateString()}
                       </span>
                     )}

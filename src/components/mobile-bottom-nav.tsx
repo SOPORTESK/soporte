@@ -85,7 +85,7 @@ const FALLBACK_MANUAL_TASKS: ManualTaskItem[] = [
 
 export function MobileBottomNav(props: MobileBottomNavProps) {
   return (
-    <Suspense fallback={<MobileBottomNavInner {...props} />}>
+    <Suspense fallback={null}>
       <MobileBottomNavInner {...props} />
     </Suspense>
   );

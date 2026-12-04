@@ -711,32 +711,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
   const [showActivityModal, setShowActivityModal] = useState(false);
   const [syncing, setSyncing] = useState(false);
   const [lastUpdate, setLastUpdate] = useState<Date | null>(null);
-  const [manualTask, setManualTask] = useState<{ type: string; label: string; subcategory?: string; start: number } | null>(() => {
-    if (typeof window === "undefined") return null;
-    try {
-      const saved = localStorage.getItem("sekunet_manual_task");
-      if (!saved) return null;
-      const parsed = JSON.parse(saved);
-      if (parsed?.start) {
-        const isSameDay = new Date(parsed.start).toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" }) === new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
-        if (!isSameDay || (Date.now() - parsed.start > 8 * 3600 * 1000)) {
-          localStorage.removeItem("sekunet_manual_task");
-          return null;
-        }
-      }
-      const stoppedRaw = localStorage.getItem("sekunet_manual_task_stopped");
-      if (stoppedRaw) {
-        const stopped = JSON.parse(stoppedRaw);
-        if (stopped?.label?.toLowerCase() === parsed?.label?.toLowerCase() && (parsed.start <= stopped.stoppedAt || Date.now() - stopped.stoppedAt < 60000)) {
-          localStorage.removeItem("sekunet_manual_task");
-          return null;
-        }
-      }
-      return parsed;
-    } catch {
-      return null;
-    }
-  });
+  const [manualTask, setManualTask] = useState<{ type: string; label: string; subcategory?: string; start: number } | null>(null);
   const [hoveredManualTask, setHoveredManualTask] = useState<any>(null);
   const isStoppingTaskRef = useRef(false);
   const stoppedTombstoneRef = useRef<{ label: string; stoppedAt: number } | null>(null);

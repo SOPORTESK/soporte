@@ -211,7 +211,7 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
                   <File className="h-4 w-4 text-red-500 shrink-0" />
                   <div className="truncate">
                     <p className="text-sm font-medium truncate">{d.name}</p>
-                    <p className="text-xs text-muted-foreground">
+                    <p suppressHydrationWarning className="text-xs text-muted-foreground">
                       {d.size ? `${(d.size / 1024).toFixed(1)} KB` : ""}
                       {(d.date || d.created_at) && ` · ${new Date(d.date || d.created_at!).toLocaleDateString()}`}
                     </p>
