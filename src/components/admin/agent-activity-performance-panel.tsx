@@ -1,7 +1,6 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
-import Link from "next/link";
 import {
   Activity,
   PauseCircle,
@@ -11,7 +10,6 @@ import {
   RefreshCw,
   Clock,
   FileText,
-  ArrowUpRight,
   CheckCircle2,
   AlertTriangle,
   BarChart3,
@@ -252,14 +250,6 @@ export function AgentActivityPerformancePanel({
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-brand-500" : ""}`} />
           </button>
-
-          <Link
-            href={`/admin/horario?tab=asistencia&agent=${encodeURIComponent(agentEmail)}`}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors whitespace-nowrap"
-          >
-            <span>Control de Horario</span>
-            <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
-          </Link>
         </div>
       </div>
 

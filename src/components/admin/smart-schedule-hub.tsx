@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import Link from "next/link";
 import {
   Clock,
   Users,
@@ -9,6 +10,7 @@ import {
   CheckCircle2,
   AlertTriangle,
   RefreshCw,
+  ArrowLeft,
   ArrowRight,
   Sliders,
   ShieldCheck,
@@ -199,6 +201,16 @@ export function SmartScheduleHub({
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-6">
+      <div>
+        <Link
+          href="/admin/equipo"
+          className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors"
+        >
+          <ArrowLeft className="h-3.5 w-3.5" />
+          Volver a Equipo
+        </Link>
+      </div>
+
       {/* Encabezado Unificado */}
       <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border/60 pb-5">
         <div className="flex items-start gap-3.5">

@@ -13,7 +13,6 @@ import {
   Phone,
   Calendar,
   Lock,
-  ArrowUpRight,
 } from "lucide-react";
 import { AgentCasesHistory } from "@/components/admin/agent-cases-history";
 import { AgentWorkManagement } from "@/components/admin/agent-work-management";
@@ -167,14 +166,6 @@ export default async function AgentProfilePage({
         >
           <ArrowLeft className="h-3.5 w-3.5" />
           Volver a Equipo
-        </Link>
-        <Link
-          href={`/admin/horario?tab=asistencia&agent=${encodeURIComponent(targetEmail)}`}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition-colors"
-        >
-          <Clock className="h-3.5 w-3.5 text-brand-500" />
-          Control de Horario
-          <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground" />
         </Link>
       </header>
 
