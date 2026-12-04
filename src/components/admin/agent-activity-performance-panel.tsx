@@ -19,6 +19,7 @@ import type {
   AttendanceDayRecord,
   AttendanceSummary,
   AgentSmartInsights,
+  PeriodCalendarStatus,
 } from "@/lib/schedule-engine";
 
 type TimeFilterMode = "day" | "month" | "7" | "15" | "range";
@@ -75,6 +76,7 @@ export function AgentActivityPerformancePanel({
   const [records, setRecords] = useState<AttendanceDayRecord[]>([]);
   const [summary, setSummary] = useState<AttendanceSummary | null>(null);
   const [insights, setInsights] = useState<AgentSmartInsights | null>(null);
+  const [periodCalendar, setPeriodCalendar] = useState<PeriodCalendarStatus | null>(null);
   const [resolvedWindow, setResolvedWindow] = useState<{ start: string; end: string }>({
     start: todayCR.slice(0, 8) + "01",
     end: todayCR,
@@ -113,6 +115,7 @@ export function AgentActivityPerformancePanel({
           setRecords(Array.isArray(json.records) ? json.records : []);
           setSummary(json.summary || null);
           setInsights(json.insights || null);
+          setPeriodCalendar(json.periodCalendar || null);
           if (json.startDate && json.endDate) {
             setResolvedWindow({ start: json.startDate, end: json.endDate });
           }
@@ -272,6 +275,42 @@ export function AgentActivityPerformancePanel({
           </div>
         ) : (
           <>
+            {/* Indicador de Días Faltantes y Feriados */}
+            {periodCalendar && (
+              <div className="rounded-xl border border-border/80 bg-muted/25 px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <Calendar className="h-3.5 w-3.5 text-brand-500 shrink-0" />
+                  <span className="font-bold text-foreground">
+                    {periodCalendar.monthLabel}:{" "}
+                    {periodCalendar.remainingWorkDaysInMonth === 1
+                      ? "Falta 1 día hábil"
+                      : `Faltan ${periodCalendar.remainingWorkDaysInMonth} días hábiles`}
+                  </span>
+                  <span className="text-[11px] text-muted-foreground">
+                    ({periodCalendar.elapsedWorkDaysInMonth}/{periodCalendar.totalWorkDaysInMonth} laborales ·{" "}
+                    {periodCalendar.remainingRestDaysInMonth} libres restantes)
+                  </span>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                  {periodCalendar.remainingHolidaysInMonth.length > 0 && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/15 border border-amber-500/30 text-amber-400 text-[10px] font-bold">
+                      {periodCalendar.remainingHolidaysInMonth.length === 1
+                        ? `1 feriado descontado: ${periodCalendar.remainingHolidaysInMonth[0].name} (${periodCalendar.remainingHolidaysInMonth[0].dateFormatted})`
+                        : `${periodCalendar.remainingHolidaysInMonth.length} feriados descontados este mes`}
+                    </span>
+                  )}
+                  {periodCalendar.nextHoliday && (
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/25 text-sky-400 text-[10px] font-bold">
+                      {periodCalendar.nextHoliday.daysUntil === 0
+                        ? `Hoy es feriado: ${periodCalendar.nextHoliday.name}`
+                        : `Próximo feriado: ${periodCalendar.nextHoliday.name} en ${periodCalendar.nextHoliday.daysUntil}d (${periodCalendar.nextHoliday.dateFormatted})`}
+                    </span>
+                  )}
+                </div>
+              </div>
+            )}
+
             {/* 4 Tarjetas Compactas: Actividad | Inactividad | Descanso | Pausas Sanitarias */}
             <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
               <div className="rounded-xl border border-emerald-500/25 bg-emerald-500/5 p-3.5">

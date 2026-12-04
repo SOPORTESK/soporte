@@ -23,6 +23,7 @@ import { AgentWorkManagement } from "@/components/admin/agent-work-management";
 import { AgentScheduleCard } from "@/components/admin/agent-schedule-card";
 import { CompanySchedulePanel } from "@/components/admin/company-schedule-panel";
 import type { ScheduleTeamAgentItem } from "@/app/api/schedule/overview/route";
+import type { PeriodCalendarStatus } from "@/lib/schedule-engine";
 
 type HubTab = "radar" | "asistencia" | "turnos" | "global";
 
@@ -33,6 +34,7 @@ interface OverviewResponse {
   endDate: string;
   todayCR: string;
   generatedAt: string;
+  monthCalendar?: PeriodCalendarStatus;
   globalSchedule: {
     scheduleStart: string;
     scheduleEnd: string;
@@ -314,6 +316,41 @@ export function SmartScheduleHub({
       {/* ── PESTAÑA 1: RADAR DEL EQUIPO EN VIVO E INTELIGENTE ── */}
       {activeTab === "radar" && (
         <div className="space-y-6">
+          {/* Indicador Mensual de Días Hábiles Faltantes y Feriados */}
+          {data?.monthCalendar && (
+            <div className="rounded-2xl border border-border bg-card px-4 py-3 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 flex-wrap">
+                <Calendar className="h-4 w-4 text-brand-400 shrink-0" />
+                <span className="text-xs font-black text-foreground">
+                  {data.monthCalendar.monthLabel}:{" "}
+                  {data.monthCalendar.remainingWorkDaysInMonth === 1
+                    ? "Falta 1 día laboral por completar"
+                    : `Faltan ${data.monthCalendar.remainingWorkDaysInMonth} días laborales por completar`}
+                </span>
+                <span className="text-[11px] text-muted-foreground">
+                  ({data.monthCalendar.elapsedWorkDaysInMonth} de {data.monthCalendar.totalWorkDaysInMonth} hábiles transcurridos ·{" "}
+                  {data.monthCalendar.remainingRestDaysInMonth} libres)
+                </span>
+              </div>
+
+              <div className="flex items-center gap-2 flex-wrap">
+                {data.monthCalendar.remainingHolidaysInMonth.length > 0 && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-[11px] font-bold">
+                    {data.monthCalendar.remainingHolidaysInMonth.map((h) => `${h.dateFormatted}: ${h.name}`).join(" · ")}
+                    {" "}(descontado{data.monthCalendar.remainingHolidaysInMonth.length > 1 ? "s" : ""})
+                  </span>
+                )}
+                {data.monthCalendar.nextHoliday && (
+                  <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-sky-500/10 border border-sky-500/25 text-sky-400 text-[11px] font-bold">
+                    {data.monthCalendar.nextHoliday.daysUntil === 0
+                      ? `Hoy feriado: ${data.monthCalendar.nextHoliday.name}`
+                      : `Próximo feriado en ${data.monthCalendar.nextHoliday.daysUntil} días · ${data.monthCalendar.nextHoliday.name} (${data.monthCalendar.nextHoliday.dateFormatted})`}
+                  </span>
+                )}
+              </div>
+            </div>
+          )}
+
           {/* 4 KPIs de Jornada */}
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="rounded-2xl border border-border bg-card p-5 space-y-1.5">

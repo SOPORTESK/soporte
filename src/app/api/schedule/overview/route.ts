@@ -11,6 +11,7 @@ import {
   type OvertimeRequest,
 } from "@/lib/activity-db";
 import {
+  computePeriodCalendarStatus,
   evaluateAgentAttendancePeriod,
   isoToCRDateStr,
   resolveAgentScheduleConfig,
@@ -18,6 +19,7 @@ import {
   type AttendanceDayRecord,
   type AttendanceSummary,
   type AgentSmartInsights,
+  type PeriodCalendarStatus,
 } from "@/lib/schedule-engine";
 import { findActiveHoliday } from "@/lib/cr-holidays";
 
@@ -254,6 +256,12 @@ export async function GET(req: NextRequest) {
       0
     );
 
+    const monthCalendar: PeriodCalendarStatus = computePeriodCalendarStatus({
+      schedule: globalSchedule,
+      referenceDateCR: todayCR,
+      todayCR,
+    });
+
     const payload = {
       success: true,
       days: daysParam,
@@ -261,6 +269,7 @@ export async function GET(req: NextRequest) {
       endDate,
       todayCR,
       generatedAt: new Date(nowMs).toISOString(),
+      monthCalendar,
       globalSchedule: {
         scheduleStart: globalSchedule.scheduleStart,
         scheduleEnd: globalSchedule.scheduleEnd,

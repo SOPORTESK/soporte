@@ -9,14 +9,16 @@ import {
   type OvertimeRequest,
 } from "@/lib/activity-db";
 import {
+  computePeriodCalendarStatus,
   evaluateAgentAttendancePeriod,
   isoToCRDateStr,
   type AttendanceDayRecord,
   type AttendanceSummary,
   type AgentSmartInsights,
+  type PeriodCalendarStatus,
 } from "@/lib/schedule-engine";
 
-export type { AttendanceDayRecord, AttendanceSummary, AgentSmartInsights };
+export type { AttendanceDayRecord, AttendanceSummary, AgentSmartInsights, PeriodCalendarStatus };
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -90,6 +92,12 @@ export async function GET(req: NextRequest) {
       appMappings,
     });
 
+    const periodCalendar = computePeriodCalendarStatus({
+      schedule,
+      referenceDateCR: endDate,
+      todayCR,
+    });
+
     const payload = {
       success: true,
       startDate,
@@ -105,6 +113,7 @@ export async function GET(req: NextRequest) {
       },
       summary,
       insights,
+      periodCalendar,
       records,
     };
 

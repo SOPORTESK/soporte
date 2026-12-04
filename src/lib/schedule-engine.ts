@@ -11,7 +11,7 @@ import {
   getTodayCostaRica,
 } from "@/lib/activity-db";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
-import { findActiveHoliday } from "@/lib/cr-holidays";
+import { findActiveHoliday, getCostaRicaHolidays } from "@/lib/cr-holidays";
 
 export type AttendanceStatus =
   | "en_curso"
@@ -142,6 +142,28 @@ export interface SmartScheduleAlert {
   title: string;
   detail: string;
   date?: string;
+}
+
+export interface HolidayCountdownItem {
+  date: string;
+  dateFormatted: string;
+  name: string;
+  mandatory: boolean;
+  daysUntil: number;
+}
+
+export interface PeriodCalendarStatus {
+  monthLabel: string;
+  monthStart: string;
+  monthEnd: string;
+  totalWorkDaysInMonth: number;
+  elapsedWorkDaysInMonth: number;
+  remainingWorkDaysInMonth: number;
+  remainingCalendarDaysInMonth: number;
+  remainingRestDaysInMonth: number;
+  holidaysInMonth: HolidayCountdownItem[];
+  remainingHolidaysInMonth: HolidayCountdownItem[];
+  nextHoliday: HolidayCountdownItem | null;
 }
 
 export interface ScheduleVariationLog {
@@ -909,6 +931,123 @@ export function evaluateAgentAttendancePeriod(params: {
     records: records.reverse(), // más reciente primero
     summary,
     insights,
+  };
+}
+
+/**
+ * Calcula los días laborales que faltan del mes (o período de referencia), descontando días libres
+ * y días feriados activos configurados, además del próximo feriado.
+ */
+export function computePeriodCalendarStatus(params: {
+  schedule: WorkScheduleConfig;
+  referenceDateCR?: string;
+  todayCR?: string;
+}): PeriodCalendarStatus {
+  const { schedule, todayCR = getTodayCostaRica(), referenceDateCR } = params;
+  const refDate = referenceDateCR || todayCR;
+  const [yr, mo] = refDate.split("-").map(Number);
+  const year = yr || parseInt(todayCR.slice(0, 4), 10);
+  const month = mo || parseInt(todayCR.slice(5, 7), 10);
+
+  const monthNames = [
+    "Enero", "Febrero", "Marzo", "Abril", "Mayo", "Junio",
+    "Julio", "Agosto", "Septiembre", "Octubre", "Noviembre", "Diciembre",
+  ];
+  const monthLabel = `${monthNames[(month - 1) % 12] || ""} ${year}`;
+  const lastDay = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  const monthStart = `${year}-${String(month).padStart(2, "0")}-01`;
+  const monthEnd = `${year}-${String(month).padStart(2, "0")}-${String(lastDay).padStart(2, "0")}`;
+
+  const [ty, tm, td] = todayCR.split("-").map(Number);
+  const todayUtc = Date.UTC(ty, tm - 1, td, 12, 0, 0);
+
+  const workDays =
+    Array.isArray(schedule.workDays) && schedule.workDays.length > 0
+      ? schedule.workDays
+      : [1, 2, 3, 4, 5];
+
+  const allDates = buildDateRangeCR(monthStart, monthEnd);
+  let totalWorkDaysInMonth = 0;
+  let elapsedWorkDaysInMonth = 0;
+  let remainingWorkDaysInMonth = 0;
+  let remainingCalendarDaysInMonth = 0;
+  let remainingRestDaysInMonth = 0;
+  const holidaysInMonth: HolidayCountdownItem[] = [];
+  const remainingHolidaysInMonth: HolidayCountdownItem[] = [];
+
+  for (const dStr of allDates) {
+    const [y, m, d] = dStr.split("-").map(Number);
+    const utcMs = Date.UTC(y, m - 1, d, 12, 0, 0);
+    const dow = new Date(utcMs).getUTCDay();
+    const daysUntil = Math.round((utcMs - todayUtc) / 86400000);
+    const holiday = findActiveHoliday(dStr, schedule.holidays);
+    const isConfiguredWorkDay = workDays.includes(dow);
+
+    if (holiday) {
+      const item: HolidayCountdownItem = {
+        date: dStr,
+        dateFormatted: `${String(d).padStart(2, "0")} ${MONTH_LABELS[(m - 1) % 12] || ""}`,
+        name: holiday.name,
+        mandatory: holiday.mandatory,
+        daysUntil,
+      };
+      holidaysInMonth.push(item);
+      if (dStr > todayCR) {
+        remainingHolidaysInMonth.push(item);
+      }
+    }
+
+    const isEffectiveWorkDay = isConfiguredWorkDay && !holiday;
+    if (isEffectiveWorkDay) {
+      totalWorkDaysInMonth++;
+      if (dStr <= todayCR) elapsedWorkDaysInMonth++;
+    }
+
+    if (dStr > todayCR) {
+      remainingCalendarDaysInMonth++;
+      if (isEffectiveWorkDay) {
+        remainingWorkDaysInMonth++;
+      } else if (!holiday) {
+        remainingRestDaysInMonth++;
+      }
+    }
+  }
+
+  // Buscar próximo feriado desde todayCR (incluyendo inicio del próximo año si ya pasó el 25 dic)
+  const currentYearHolidays = Array.isArray(schedule.holidays) && schedule.holidays.length > 0
+    ? schedule.holidays
+    : getCostaRicaHolidays(ty);
+  const nextYearHolidays = getCostaRicaHolidays(ty + 1);
+  const combinedHolidays = [...currentYearHolidays, ...nextYearHolidays]
+    .filter((h) => h && h.enabled !== false && h.date >= todayCR)
+    .sort((a, b) => a.date.localeCompare(b.date));
+
+  let nextHoliday: HolidayCountdownItem | null = null;
+  if (combinedHolidays.length > 0) {
+    const nh = combinedHolidays[0];
+    const [ny, nm, nd] = nh.date.split("-").map(Number);
+    const nUtc = Date.UTC(ny, nm - 1, nd, 12, 0, 0);
+    nextHoliday = {
+      date: nh.date,
+      dateFormatted: `${String(nd).padStart(2, "0")} ${MONTH_LABELS[(nm - 1) % 12] || ""}`,
+      name: nh.name,
+      mandatory: nh.mandatory,
+      daysUntil: Math.max(0, Math.round((nUtc - todayUtc) / 86400000)),
+    };
+  }
+
+  return {
+    monthLabel,
+    monthStart,
+    monthEnd,
+    totalWorkDaysInMonth,
+    elapsedWorkDaysInMonth,
+    remainingWorkDaysInMonth,
+    remainingCalendarDaysInMonth,
+    remainingRestDaysInMonth,
+    holidaysInMonth,
+    remainingHolidaysInMonth,
+    nextHoliday,
   };
 }
 
