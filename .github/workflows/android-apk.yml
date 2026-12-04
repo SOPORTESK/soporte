@@ -1,0 +1,58 @@
+name: Build Android APK
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'android/**'
+      - '.github/workflows/android-apk.yml'
+  workflow_dispatch:
+
+jobs:
+  build-apk:
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.7'
+
+      - name: Build Android APK
+        working-directory: android
+        run: gradle assembleRelease --no-daemon
+
+      - name: Prepare APK artifact
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk Soporte-Sekunet-Android.apk
+          ls -lh Soporte-Sekunet-Android.apk
+
+      - name: Upload workflow artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: Soporte-Sekunet-Android
+          path: Soporte-Sekunet-Android.apk
+
+      - name: Publish Android Release (sin afectar latest.yml de Electron PC)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if gh release view android-latest --repo "${{ github.repository }}" >/dev/null 2>&1; then
+            gh release upload android-latest Soporte-Sekunet-Android.apk --clobber --repo "${{ github.repository }}"
+          else
+            gh release create android-latest Soporte-Sekunet-Android.apk \
+              --prerelease \
+              --title "Soporte Sekunet Android APK" \
+              --notes "APK Android con Splash 3D y auto-descubrimiento de servidor en Supabase." \
+              --repo "${{ github.repository }}"
+          fi

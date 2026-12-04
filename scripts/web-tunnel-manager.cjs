@@ -189,7 +189,7 @@ function startCloudflared() {
   console.log('[web-tunnel] Iniciando cloudflared hacia', LOCAL_APP_URL);
   child = spawn(
     CLOUDFLARED_EXE,
-    ['tunnel', '--url', LOCAL_APP_URL, '--metrics', METRICS_ADDR, '--no-autoupdate'],
+    ['tunnel', '--url', LOCAL_APP_URL, '--protocol', 'http2', '--metrics', METRICS_ADDR, '--no-autoupdate'],
     {
       cwd: ROOT_DIR,
       windowsHide: true,

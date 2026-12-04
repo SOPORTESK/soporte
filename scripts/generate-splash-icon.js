@@ -86,6 +86,32 @@ async function generateSplashAssets() {
     .png()
     .toFile(path.join(PUBLIC_DIR, "splash-desktop.png"));
 
+  // Android mipmaps & native splash asset
+  const ANDROID_RES = path.join(__dirname, "..", "android", "app", "src", "main", "res");
+  const ANDROID_ASSETS = path.join(__dirname, "..", "android", "app", "src", "main", "assets");
+  const icon512 = path.join(PUBLIC_DIR, "icon-app-512.png");
+  const densities = [
+    ["mipmap-mdpi", 48],
+    ["mipmap-hdpi", 72],
+    ["mipmap-xhdpi", 96],
+    ["mipmap-xxhdpi", 144],
+    ["mipmap-xxxhdpi", 192],
+  ];
+  for (const [folder, size] of densities) {
+    const dir = path.join(ANDROID_RES, folder);
+    fs.mkdirSync(dir, { recursive: true });
+    await sharp(icon512).resize(size, size).png().toFile(path.join(dir, "ic_launcher.png"));
+    const r = Math.floor(size / 2);
+    const circleSvg = Buffer.from(`<svg width="${size}" height="${size}"><circle cx="${r}" cy="${r}" r="${r}" fill="white"/></svg>`);
+    await sharp(icon512)
+      .resize(size, size)
+      .composite([{ input: circleSvg, blend: "dest-in" }])
+      .png()
+      .toFile(path.join(dir, "ic_launcher_round.png"));
+  }
+  fs.mkdirSync(ANDROID_ASSETS, { recursive: true });
+  fs.copyFileSync(icon512, path.join(ANDROID_ASSETS, "icon-app-512.png"));
+
   console.log("OK cornerBg:", cornerBg);
 }
 
