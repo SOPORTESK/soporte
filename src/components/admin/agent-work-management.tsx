@@ -529,153 +529,136 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
         </div>
       )}
 
-      {/* ── CONTENIDO DE PESTAÑA 1: BITÁCORA DE ASISTENCIA, ENTRADAS, SALIDAS Y HORAS EXTRAS ── */}
+{/* ── CONTENIDO DE PESTAÑA 1: BITÁCORA COMPACTA DE JORNADA ── */}
       {activeSubTab === "asistencia" && (
-        <div className="space-y-6">
-          {/* 4 TARJETAS KPI EJECUTIVAS */}
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-            {/* 1. Asistencia y Puntualidad */}
-            <div className="relative rounded-2xl border border-border bg-card p-5 overflow-hidden shadow-xs">
-              <div className="absolute -top-8 -right-8 h-24 w-24 rounded-full bg-emerald-500/10 blur-2xl pointer-events-none" />
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block">
-                    Asistencia y Puntualidad
+        <div className="space-y-4">
+          {/* 4 TARJETAS KPI COMPACTAS */}
+          <div className="grid grid-cols-2 lg:grid-cols-4 gap-3">
+            <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                  Puntualidad
+                </span>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span className="text-2xl font-black tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400">
+                    {summary.punctualityRate}%
                   </span>
-                  <div className="flex items-baseline gap-2 mt-1.5">
-                    <span className="text-3xl font-black tracking-tight tabular-nums text-emerald-400">
-                      {summary.punctualityRate}%
-                    </span>
-                    <span className="text-xs font-bold text-muted-foreground">
-                      ({summary.attendedDays}/{summary.totalWorkDays} días)
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    {summary.punctualDays} entradas a tiempo en el período
-                  </p>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    ({summary.attendedDays}/{summary.totalWorkDays}d)
+                  </span>
                 </div>
-                <div className="h-10 w-10 rounded-xl bg-emerald-500/15 border border-emerald-500/25 text-emerald-400 grid place-items-center shrink-0">
-                  <ShieldCheck className="h-5 w-5" />
-                </div>
+                <p className="text-[10px] text-muted-foreground mt-0.5">
+                  {summary.punctualDays} días cumplidos en período
+                </p>
+              </div>
+              <div className="h-8 w-8 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 grid place-items-center shrink-0">
+                <ShieldCheck className="h-4 w-4" />
               </div>
             </div>
 
-            {/* 2. Historial de Tardías */}
-            <div className="relative rounded-2xl border border-border bg-card p-5 overflow-hidden shadow-xs">
-              <div className="absolute -top-8 -right-8 h-24 w-24 rounded-full bg-amber-500/10 blur-2xl pointer-events-none" />
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block">
-                    Entradas Tardías
+            <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                  Entradas Tardías
+                </span>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span
+                    className={`text-2xl font-black tracking-tight tabular-nums ${
+                      summary.lateDaysCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"
+                    }`}
+                  >
+                    {summary.lateDaysCount}
                   </span>
-                  <div className="flex items-baseline gap-2 mt-1.5">
-                    <span
-                      className={`text-3xl font-black tracking-tight tabular-nums ${
-                        summary.lateDaysCount > 0 ? "text-amber-400" : "text-foreground"
-                      }`}
-                    >
-                      {summary.lateDaysCount}
-                    </span>
-                    <span className="text-xs font-bold text-muted-foreground">
-                      {summary.lateDaysCount === 1 ? "llegada tardía" : "llegadas tardías"}
-                    </span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    {summary.totalLateMinutes > 0
-                      ? `${formatMin(summary.totalLateMinutes)} acumulados de retraso`
-                      : "Sin retrasos en hora de entrada"}
-                  </p>
+                  <span className="text-[11px] font-semibold text-muted-foreground">
+                    {summary.lateDaysCount === 1 ? "por reponer" : "por reponer"}
+                  </span>
                 </div>
-                <div className="h-10 w-10 rounded-xl bg-amber-500/15 border border-amber-500/25 text-amber-400 grid place-items-center shrink-0">
-                  <LogIn className="h-5 w-5" />
-                </div>
+                <p className="text-[10px] text-muted-foreground mt-0.5">
+                  {summary.totalLateMinutes > 0
+                    ? `${formatMin(summary.totalLateMinutes)} de retraso acumulado`
+                    : "Sin tardías pendientes"}
+                </p>
+              </div>
+              <div className="h-8 w-8 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 grid place-items-center shrink-0">
+                <LogIn className="h-4 w-4" />
               </div>
             </div>
 
-            {/* 3. Salidas Anticipadas y Ausencias */}
-            <div className="relative rounded-2xl border border-border bg-card p-5 overflow-hidden shadow-xs">
-              <div className="absolute -top-8 -right-8 h-24 w-24 rounded-full bg-rose-500/10 blur-2xl pointer-events-none" />
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block">
-                    Salidas Anticipadas / Ausencias
+            <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                  Incidencias
+                </span>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span
+                    className={`text-2xl font-black tracking-tight tabular-nums ${
+                      summary.earlyLeaveCount + summary.absentDaysCount > 0
+                        ? "text-rose-600 dark:text-rose-400"
+                        : "text-foreground"
+                    }`}
+                  >
+                    {summary.earlyLeaveCount + summary.absentDaysCount}
                   </span>
-                  <div className="flex items-baseline gap-2 mt-1.5">
-                    <span
-                      className={`text-3xl font-black tracking-tight tabular-nums ${
-                        summary.earlyLeaveCount + summary.absentDaysCount > 0
-                          ? "text-rose-400"
-                          : "text-foreground"
-                      }`}
-                    >
-                      {summary.earlyLeaveCount + summary.absentDaysCount}
-                    </span>
-                    <span className="text-xs font-bold text-muted-foreground">incidencias</span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    {summary.absentDaysCount} ausencias · {summary.earlyLeaveCount} salidas antes de hora
-                  </p>
+                  <span className="text-[11px] font-semibold text-muted-foreground">eventos</span>
                 </div>
-                <div className="h-10 w-10 rounded-xl bg-rose-500/15 border border-rose-500/25 text-rose-400 grid place-items-center shrink-0">
-                  <LogOut className="h-5 w-5" />
-                </div>
+                <p className="text-[10px] text-muted-foreground mt-0.5">
+                  {summary.absentDaysCount} ausencias · {summary.earlyLeaveCount} salidas antes
+                </p>
+              </div>
+              <div className="h-8 w-8 rounded-lg bg-rose-500/12 text-rose-600 dark:text-rose-400 grid place-items-center shrink-0">
+                <LogOut className="h-4 w-4" />
               </div>
             </div>
 
-            {/* 4. Horas Extras del Período */}
-            <div className="relative rounded-2xl border border-border bg-card p-5 overflow-hidden shadow-xs">
-              <div className="absolute -top-8 -right-8 h-24 w-24 rounded-full bg-violet-500/10 blur-2xl pointer-events-none" />
-              <div className="flex items-start justify-between gap-3">
-                <div>
-                  <span className="text-[10px] font-black uppercase tracking-widest text-muted-foreground block">
-                    Horas Extras del Período
+            <div className="rounded-xl border border-border bg-card p-4 flex items-start justify-between gap-2">
+              <div>
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">
+                  Horas Extras
+                </span>
+                <div className="flex items-baseline gap-1.5 mt-1">
+                  <span className="text-2xl font-black tracking-tight tabular-nums text-violet-600 dark:text-violet-400">
+                    +{formatMin(summary.totalOvertimeApprovedMin)}
                   </span>
-                  <div className="flex items-baseline gap-2 mt-1.5">
-                    <span className="text-3xl font-black tracking-tight tabular-nums text-violet-400">
-                      +{formatMin(summary.totalOvertimeApprovedMin)}
-                    </span>
-                    <span className="text-xs font-bold text-emerald-400">aprobadas</span>
-                  </div>
-                  <p className="text-[11px] text-muted-foreground mt-1">
-                    {summary.totalOvertimePendingMin > 0
-                      ? `+${formatMin(summary.totalOvertimePendingMin)} pendientes de autorizar`
-                      : "Todas las horas extras al día"}
-                  </p>
+                  <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
+                    aprob.
+                  </span>
                 </div>
-                <div className="h-10 w-10 rounded-xl bg-violet-500/15 border border-violet-500/25 text-violet-400 grid place-items-center shrink-0">
-                  <Timer className="h-5 w-5" />
-                </div>
+                <p className="text-[10px] text-muted-foreground mt-0.5">
+                  {summary.totalOvertimePendingMin > 0
+                    ? `+${formatMin(summary.totalOvertimePendingMin)} por autorizar`
+                    : "Sin horas pendientes"}
+                </p>
+              </div>
+              <div className="h-8 w-8 rounded-lg bg-violet-500/12 text-violet-600 dark:text-violet-400 grid place-items-center shrink-0">
+                <Timer className="h-4 w-4" />
               </div>
             </div>
           </div>
 
-          {/* ── TABLA TIMESHEET DE CONTROL DE ASISTENCIA DIARIA ── */}
-          <section className="rounded-2xl border border-border bg-card overflow-hidden shadow-sm">
-            {/* Cabecera de la tabla con filtros de fila en una sola barra segmentada */}
-            <div className="px-6 py-4 border-b border-border/80 bg-gradient-to-r from-card via-card to-muted/20 flex flex-col xl:flex-row xl:items-center justify-between gap-4">
-              <div className="min-w-0">
-                <div className="flex items-center gap-2.5">
-                  <div className="h-8 w-8 rounded-xl bg-brand-500/15 border border-brand-500/30 text-brand-400 grid place-items-center shrink-0">
-                    <FileSpreadsheet className="h-4 w-4" />
-                  </div>
-                  <div>
-                    <h3 className="text-sm font-black tracking-tight text-foreground">
-                      Historial Diario de Entradas, Salidas y Horas Extras
-                    </h3>
-                    <p className="text-[11px] text-muted-foreground">
-                      Control independiente de cumplimiento de horario y tiempo activo fuera de jornada
-                    </p>
-                  </div>
+          {/* ── TABLA COMPACTA SIN RECORTE HORIZONTAL ── */}
+          <section className="rounded-2xl border border-border bg-card overflow-hidden">
+            <div className="px-4 sm:px-5 py-3 border-b border-border/80 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-7 w-7 rounded-lg bg-brand-500/12 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+                  <FileSpreadsheet className="h-3.5 w-3.5" />
+                </div>
+                <div>
+                  <h3 className="text-xs font-bold tracking-tight text-foreground">
+                    Historial Diario de Entradas, Salidas y Horas Extras
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground">
+                    Cumplimiento de turno, descansos, vacaciones HR y tiempo fuera de jornada
+                  </p>
                 </div>
               </div>
 
-              <div className="inline-flex items-center p-1 rounded-xl bg-muted/50 border border-border/80 gap-1 overflow-x-auto max-w-full shrink-0">
+              <div className="inline-flex items-center p-0.5 rounded-lg bg-muted/60 border border-border/80 gap-0.5 overflow-x-auto max-w-full shrink-0">
                 {(
                   [
                     { id: "all", label: "Todos" },
                     { id: "worked", label: "Laborados" },
-                    { id: "late", label: `Con Tardía (${summary.lateDaysCount})` },
-                    { id: "overtime", label: "Horas Extras" },
+                    { id: "late", label: `Tardías (${summary.lateDaysCount})` },
+                    { id: "overtime", label: "Extras" },
                     { id: "absent", label: "Incidencias" },
                   ] as { id: RowFilter; label: string }[]
                 ).map((f) => (
@@ -683,10 +666,10 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                     key={f.id}
                     type="button"
                     onClick={() => setRowFilter(f.id)}
-                    className={`px-3 py-1.5 rounded-lg text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer ${
+                    className={`px-2.5 py-1 rounded-md text-[11px] font-bold whitespace-nowrap transition-all cursor-pointer ${
                       rowFilter === f.id
-                        ? "bg-brand-500 text-white shadow-xs"
-                        : "text-muted-foreground hover:text-foreground hover:bg-card/60"
+                        ? "bg-card text-foreground shadow-xs border border-border/70"
+                        : "text-muted-foreground hover:text-foreground"
                     }`}
                   >
                     {f.label}
@@ -696,16 +679,16 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
             </div>
 
             {loading ? (
-              <div className="p-12 text-center text-sm text-muted-foreground animate-pulse">
+              <div className="p-10 text-center text-xs text-muted-foreground animate-pulse">
                 Calculando bitácora de entradas, salidas y horas extras...
               </div>
             ) : filteredRecords.length === 0 ? (
-              <div className="p-12 text-center space-y-2">
-                <Calendar className="h-8 w-8 text-muted-foreground/50 mx-auto" />
-                <p className="text-sm font-bold text-foreground">
+              <div className="p-10 text-center space-y-1.5">
+                <Calendar className="h-7 w-7 text-muted-foreground/50 mx-auto" />
+                <p className="text-xs font-bold text-foreground">
                   No hay registros para el filtro seleccionado
                 </p>
-                <p className="text-xs text-muted-foreground">
+                <p className="text-[11px] text-muted-foreground">
                   Cambia el filtro superior o amplía el rango de fechas para revisar más jornadas.
                 </p>
               </div>
@@ -713,14 +696,13 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
               <div className="overflow-x-auto">
                 <table className="w-full text-left text-xs border-collapse">
                   <thead>
-                    <tr className="bg-muted/30 border-b border-border/80 text-[10px] uppercase font-black tracking-wider text-muted-foreground">
-                      <th className="py-3.5 px-5 whitespace-nowrap">Fecha / Día</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Turno Asignado</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Entrada Real</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Salida Real</th>
-                      <th className="py-3.5 px-5 whitespace-nowrap min-w-[270px]">Cumplimiento de Jornada</th>
-                      <th className="py-3.5 px-4 whitespace-nowrap">Horas Extras (Activo)</th>
-                      <th className="py-3.5 px-5 text-right whitespace-nowrap">Estado de Jornada</th>
+                    <tr className="bg-muted/30 border-b border-border/80 text-[10px] uppercase font-bold tracking-wider text-muted-foreground">
+                      <th className="py-2.5 px-3.5 whitespace-nowrap">Fecha</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Turno / Regla</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Entrada → Salida</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Jornada y Tiempos</th>
+                      <th className="py-2.5 px-3 whitespace-nowrap">Horas Extras</th>
+                      <th className="py-2.5 px-3.5 text-right whitespace-nowrap">Estado</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-border/50">
@@ -739,141 +721,135 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                         return `${String(h12).padStart(2, "0")}:${mStr} ${suffix}`;
                       };
 
+                      const isOffOrLeave = !row.isWorkDay && row.activeMinutes === 0;
+
                       return (
                         <tr
                           key={row.date}
                           className={`transition-colors ${
-                            !row.isWorkDay && row.activeMinutes === 0
-                              ? "bg-muted/10 opacity-60 hover:opacity-100"
-                              : "hover:bg-muted/25"
+                            isOffOrLeave ? "bg-muted/10 text-muted-foreground" : "hover:bg-muted/20"
                           }`}
                         >
-                          {/* 1. Fecha y Día */}
-                          <td className="py-4 px-5 whitespace-nowrap">
-                            <div className="flex items-center gap-3">
-                              <div
-                                className={`h-9 w-9 rounded-xl grid place-items-center font-black text-[11px] shrink-0 border ${
+                          {/* 1. Fecha compacta */}
+                          <td className="py-2.5 px-3.5 whitespace-nowrap">
+                            <div className="flex items-center gap-2">
+                              <span
+                                className={`inline-flex items-center justify-center w-8 h-7 rounded-lg font-bold text-[10px] border shrink-0 ${
                                   row.isToday
-                                    ? "bg-brand-500/15 text-brand-400 border-brand-500/35 shadow-xs"
-                                    : row.isWorkDay
-                                    ? "bg-muted/60 text-foreground border-border"
-                                    : "bg-muted/30 text-muted-foreground border-border/50"
+                                    ? "bg-brand-500/15 text-brand-600 dark:text-brand-400 border-brand-500/30"
+                                    : "bg-muted/60 text-foreground border-border/70"
                                 }`}
                               >
                                 {row.dayLabel}
-                              </div>
+                              </span>
                               <div>
                                 <div className="flex items-center gap-1.5">
-                                  <span className="font-black text-foreground text-xs">{row.dateFormatted}</span>
+                                  <span className="font-bold text-foreground text-xs">{row.dateFormatted}</span>
                                   {row.isToday && (
-                                    <span className="px-1.5 py-0.5 rounded-md text-[9px] font-black uppercase bg-brand-500/20 text-brand-400 border border-brand-500/30">
+                                    <span className="px-1.5 py-0.2 rounded text-[9px] font-bold uppercase bg-brand-600 text-white">
                                       Hoy
                                     </span>
                                   )}
                                 </div>
-                                <span className="text-[10px] font-mono text-muted-foreground tabular-nums block mt-0.5">
+                                <span className="text-[10px] font-mono text-muted-foreground">
                                   {row.date}
                                 </span>
                               </div>
                             </div>
                           </td>
 
-                          {/* 2. Turno Asignado */}
-                          <td className="py-4 px-4 whitespace-nowrap">
-                            {row.isWorkDay ? (
-                              <div className="space-y-1">
-                                <span className="font-mono font-bold text-foreground text-xs tabular-nums block">
+                          {/* 2. Turno / Regla */}
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {row.status === "vacaciones" ? (
+                              <span className="text-[11px] font-bold text-teal-600 dark:text-teal-400">
+                                Vacaciones (HR)
+                              </span>
+                            ) : row.status === "permiso" ? (
+                              <span className="text-[11px] font-bold text-indigo-600 dark:text-indigo-400">
+                                Permiso Aprobado
+                              </span>
+                            ) : row.isHoliday ? (
+                              <div>
+                                <span className="text-[11px] font-bold text-amber-600 dark:text-amber-400 block">
+                                  Feriado CR
+                                </span>
+                                <span className="text-[10px] text-muted-foreground truncate max-w-[130px] block">
+                                  {row.holidayName}
+                                </span>
+                              </div>
+                            ) : row.isWorkDay ? (
+                              <div>
+                                <span className="font-mono font-semibold text-foreground text-[11px] block">
                                   {format24ToAmPm(row.scheduledStart)} – {format24ToAmPm(row.scheduledEnd)}
                                 </span>
-                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-muted/60 border border-border/70 text-[10px] font-semibold text-muted-foreground">
-                                  Meta: {row.targetDailyHours}h ({row.scheduledStart}–{row.scheduledEnd})
+                                <span className="text-[10px] text-muted-foreground">
+                                  Meta {row.targetDailyHours}h diarias
                                 </span>
                               </div>
                             ) : (
-                              <span className="inline-flex items-center px-2.5 py-1 rounded-lg bg-muted/50 border border-border/60 text-muted-foreground text-[10px] font-bold uppercase">
-                                Día Libre
+                              <span className="text-[11px] font-medium text-muted-foreground">
+                                Día libre
                               </span>
                             )}
                           </td>
 
-                          {/* 3. Entrada Real */}
-                          <td className="py-4 px-4 whitespace-nowrap">
+                          {/* 3. Entrada -> Salida en una columna limpia */}
+                          <td className="py-2.5 px-3 whitespace-nowrap">
                             {row.firstLoginTime ? (
-                              <div className="space-y-1">
-                                <span className="font-mono font-black text-foreground text-xs tabular-nums block">
-                                  {cleanTime(row.firstLoginTime)}
-                                </span>
-                                {row.isWorkDay && (
-                                  row.status === "compensado" ? (
-                                    <span
-                                      title={row.compensationDetail || "Tardía repuesta en la jornada"}
-                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-teal-500/15 text-teal-400 border border-teal-500/30 whitespace-nowrap"
-                                    >
-                                      <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />
-                                      Repuso +{formatMin(row.rawLateMinutes || 0)}
-                                    </span>
-                                  ) : row.lateMinutes > 0 ? (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30 whitespace-nowrap">
-                                      <AlertTriangle className="h-2.5 w-2.5 shrink-0" />
-                                      Tardía +{formatMin(row.lateMinutes)}
+                              <div className="space-y-0.5">
+                                <div className="font-mono font-semibold text-foreground text-[11px] flex items-center gap-1.5">
+                                  <span>{cleanTime(row.firstLoginTime)}</span>
+                                  <span className="text-muted-foreground">→</span>
+                                  {row.isToday && row.isShiftActive ? (
+                                    <span className="inline-flex items-center gap-1 text-sky-600 dark:text-sky-400 font-bold">
+                                      <span className="h-1.5 w-1.5 rounded-full bg-sky-500 animate-pulse" />
+                                      En curso
                                     </span>
                                   ) : (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 whitespace-nowrap">
-                                      <CheckCircle2 className="h-2.5 w-2.5 shrink-0" />
-                                      {row.scheduleChangeDetected ? "Horario distinto" : "Puntual"}
-                                    </span>
-                                  )
-                                )}
-                              </div>
-                            ) : (
-                              <span className="text-muted-foreground font-mono">—</span>
-                            )}
-                          </td>
-
-                          {/* 4. Salida Real */}
-                          <td className="py-4 px-4 whitespace-nowrap">
-                            {row.lastLogoutTime ? (
-                              <div className="space-y-1">
-                                {row.isToday && row.isShiftActive ? (
-                                  <>
-                                    <span className="inline-flex items-center gap-1.5 font-bold text-sky-400 text-xs whitespace-nowrap">
-                                      <span className="h-2 w-2 rounded-full bg-sky-400 animate-ping" />
-                                      Jornada en curso
-                                    </span>
-                                    <span className="block font-mono text-[10px] text-muted-foreground tabular-nums">
-                                      Últ. reg: {cleanTime(row.lastLogoutTime)}
-                                    </span>
-                                  </>
-                                ) : (
-                                  <>
-                                    <span className="font-mono font-black text-foreground text-xs tabular-nums block">
-                                      {cleanTime(row.lastLogoutTime)}
-                                    </span>
-                                    {row.isWorkDay && (
-                                      row.earlyLeaveMinutes > 0 ? (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30 whitespace-nowrap">
-                                          Anticipada -{formatMin(row.earlyLeaveMinutes)}
-                                        </span>
-                                      ) : (
-                                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 whitespace-nowrap">
-                                          Salida cumplida
-                                        </span>
-                                      )
+                                    <span>{cleanTime(row.lastLogoutTime)}</span>
+                                  )}
+                                </div>
+                                {row.isWorkDay && (
+                                  <div className="text-[10px] font-semibold flex items-center gap-2">
+                                    {row.status === "compensado" ? (
+                                      <span className="text-teal-600 dark:text-teal-400">
+                                        Repuso +{formatMin(row.rawLateMinutes || 0)}
+                                      </span>
+                                    ) : row.lateMinutes > 0 ? (
+                                      <span className="text-amber-600 dark:text-amber-400">
+                                        Tardía +{formatMin(row.lateMinutes)}
+                                      </span>
+                                    ) : row.scheduleChangeDetected ? (
+                                      <span className="text-sky-600 dark:text-sky-400">
+                                        Cambio {(row.entryDeltaMinutes || 0) < 0 ? "-" : "+"}
+                                        {formatMin(Math.abs(row.entryDeltaMinutes || 0))}
+                                      </span>
+                                    ) : (
+                                      <span className="text-emerald-600 dark:text-emerald-400">Puntual</span>
                                     )}
-                                  </>
+                                    {!(row.isToday && row.isShiftActive) && row.earlyLeaveMinutes > 0 && (
+                                      <span className="text-rose-600 dark:text-rose-400">
+                                        · Salida -{formatMin(row.earlyLeaveMinutes)}
+                                      </span>
+                                    )}
+                                  </div>
                                 )}
                               </div>
                             ) : (
-                              <span className="text-muted-foreground font-mono">—</span>
+                              <span className="text-[11px] text-muted-foreground">
+                                {row.status === "vacaciones" || row.status === "permiso"
+                                  ? row.compensationDetail || "Justificado HR"
+                                  : "—"}
+                              </span>
                             )}
                           </td>
 
-                          {/* 5. Cumplimiento de Jornada (sin saltos de línea rotos) */}
-                          <td className="py-4 px-5 min-w-[270px] whitespace-nowrap">
+                          {/* 4. Jornada y Tiempos (sin micro-píldoras neón ilegibles) */}
+                          <td className="py-2.5 px-3 whitespace-nowrap min-w-[205px]">
                             {row.workdayMinutes > 0 || row.activeMinutes > 0 ? (
-                              <div className="space-y-2">
-                                <div className="flex items-center justify-between gap-3 text-xs">
-                                  <span className="font-mono font-black text-foreground tabular-nums">
+                              <div className="space-y-1">
+                                <div className="flex items-center justify-between text-[11px]">
+                                  <span className="font-mono font-bold text-foreground tabular-nums">
                                     {formatMin(row.workdayMinutes)}
                                     {row.isWorkDay && (
                                       <span className="text-muted-foreground font-normal">
@@ -882,55 +858,52 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                     )}
                                   </span>
                                   <span
-                                    className={`font-mono font-black text-xs tabular-nums ${
+                                    className={`font-mono font-bold tabular-nums ${
                                       row.compliancePercent >= 95
-                                        ? "text-emerald-400"
+                                        ? "text-emerald-600 dark:text-emerald-400"
                                         : row.isToday && row.isShiftActive
-                                        ? "text-sky-400"
-                                        : row.compliancePercent >= 75
-                                        ? "text-amber-400"
-                                        : "text-rose-400"
+                                        ? "text-sky-600 dark:text-sky-400"
+                                        : "text-amber-600 dark:text-amber-400"
                                     }`}
                                   >
                                     {row.compliancePercent}%
                                   </span>
                                 </div>
-                                <div className="h-2 w-full rounded-full bg-muted/80 overflow-hidden p-0.5 border border-border/50">
+                                <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
                                   <div
                                     className={`h-full rounded-full transition-all ${
                                       row.compliancePercent >= 95
-                                        ? "bg-gradient-to-r from-emerald-500 to-teal-400"
+                                        ? "bg-emerald-500"
                                         : row.isToday && row.isShiftActive
-                                        ? "bg-gradient-to-r from-sky-500 to-brand-400"
-                                        : row.compliancePercent >= 75
-                                        ? "bg-gradient-to-r from-amber-500 to-orange-400"
-                                        : "bg-gradient-to-r from-rose-500 to-pink-500"
+                                        ? "bg-sky-500"
+                                        : "bg-amber-500"
                                     }`}
                                     style={{ width: `${Math.min(100, row.compliancePercent)}%` }}
                                   />
                                 </div>
-                                <div className="flex items-center gap-1.5 whitespace-nowrap">
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-emerald-500/10 border border-emerald-500/20 text-[10px] font-semibold text-emerald-300 whitespace-nowrap">
-                                    <span className="h-1.5 w-1.5 rounded-full bg-emerald-400" />
-                                    Activo: {formatMin(row.activeMinutes)}
+                                <div className="text-[10px] font-mono text-muted-foreground">
+                                  <span className="text-emerald-700 dark:text-emerald-400 font-semibold">
+                                    Act {formatMin(row.activeMinutes)}
                                   </span>
-                                  {row.breakMinutes > 0 && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-[10px] font-semibold text-sky-300 whitespace-nowrap">
-                                      <span className="h-1.5 w-1.5 rounded-full bg-sky-400" />
-                                      Descanso: {formatMin(row.restBreakMinutes ?? row.breakMinutes)}
-                                    </span>
-                                  )}
+                                  {" · "}
+                                  <span className="text-sky-700 dark:text-sky-400 font-semibold">
+                                    Desc {formatMin(row.restBreakMinutes ?? row.breakMinutes)}
+                                  </span>
                                   {(row.sanitaryMinutes ?? 0) > 0 && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-violet-500/10 border border-violet-500/20 text-[10px] font-semibold text-violet-300 whitespace-nowrap">
-                                      <span className="h-1.5 w-1.5 rounded-full bg-violet-400" />
-                                      Sanitaria: {formatMin(row.sanitaryMinutes ?? 0)}
-                                    </span>
+                                    <>
+                                      {" · "}
+                                      <span className="text-violet-700 dark:text-violet-400 font-semibold">
+                                        San {formatMin(row.sanitaryMinutes ?? 0)}
+                                      </span>
+                                    </>
                                   )}
                                   {row.idleMinutes > 0 && (
-                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-amber-500/10 border border-amber-500/20 text-[10px] font-semibold text-amber-300 whitespace-nowrap">
-                                      <span className="h-1.5 w-1.5 rounded-full bg-amber-400" />
-                                      Inact: {formatMin(row.idleMinutes)}
-                                    </span>
+                                    <>
+                                      {" · "}
+                                      <span className="text-amber-700 dark:text-amber-400 font-semibold">
+                                        Inact {formatMin(row.idleMinutes)}
+                                      </span>
+                                    </>
                                   )}
                                 </div>
                               </div>
@@ -939,34 +912,34 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                             )}
                           </td>
 
-                          {/* 6. Horas Extras (control unificado) */}
-                          <td className="py-4 px-4 whitespace-nowrap">
-                            {row.overtimeMinutes > 0 ? (
-                              <div className="inline-flex items-center gap-1.5 p-1 rounded-xl border border-violet-500/25 bg-violet-500/10">
-                                <span className="px-2 py-0.5 rounded-lg font-mono font-black text-xs text-violet-300 tabular-nums">
+                          {/* 5. Horas Extras (>= 5m para evitar ruido de +1m) */}
+                          <td className="py-2.5 px-3 whitespace-nowrap">
+                            {row.overtimeMinutes >= 5 ? (
+                              <div className="inline-flex items-center gap-1.5">
+                                <span className="font-mono font-bold text-xs text-violet-700 dark:text-violet-300 tabular-nums">
                                   +{formatMin(row.overtimeMinutes)}
                                 </span>
                                 {row.overtimeStatus === "approved" && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
-                                    <CheckCircle2 className="h-3 w-3" /> Autorizada
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                                    Autorizada
                                   </span>
                                 )}
                                 {row.overtimeStatus === "pending" && (
-                                  <div className="flex items-center gap-1">
+                                  <div className="inline-flex items-center gap-1">
                                     <button
                                       type="button"
                                       disabled={isProcessing}
                                       onClick={() => handleOvertimeDecision(row, "approved")}
-                                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[10px] flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
+                                      className="p-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer disabled:opacity-50"
                                       title="Autorizar horas extras"
                                     >
-                                      <Check className="h-3 w-3" /> Autorizar
+                                      <Check className="h-3 w-3" />
                                     </button>
                                     <button
                                       type="button"
                                       disabled={isProcessing}
                                       onClick={() => handleOvertimeDecision(row, "rejected")}
-                                      className="px-2 py-1 rounded-lg bg-rose-500/15 hover:bg-rose-500/25 text-rose-300 border border-rose-500/30 font-bold text-[10px] flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50"
+                                      className="p-1 rounded border border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
                                       title="Rechazar horas extras"
                                     >
                                       <X className="h-3 w-3" />
@@ -974,8 +947,8 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                   </div>
                                 )}
                                 {row.overtimeStatus === "rejected" && (
-                                  <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-bold bg-rose-500/20 text-rose-300 border border-rose-500/30">
-                                    <XCircle className="h-3 w-3" /> Rechazada
+                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300">
+                                    Rechazada
                                   </span>
                                 )}
                               </div>
@@ -984,74 +957,70 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                             )}
                           </td>
 
-                          {/* 7. Estado General */}
-                          <td className="py-4 px-5 text-right whitespace-nowrap">
+                          {/* 6. Estado compacto siempre visible sin corte */}
+                          <td className="py-2.5 px-3.5 text-right whitespace-nowrap">
                             {row.status === "vacaciones" && (
                               <span
                                 title={row.compensationDetail || "Vacaciones aprobadas en Acción de Personal"}
-                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-teal-500/15 text-teal-600 dark:text-teal-300 border border-teal-500/30"
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/12 text-teal-700 dark:text-teal-300"
                               >
-                                <CheckCircle2 className="h-3.5 w-3.5" /> Vacaciones (HR)
+                                Vacaciones HR
                               </span>
                             )}
                             {row.status === "permiso" && (
                               <span
                                 title={row.compensationDetail || "Permiso aprobado en Acción de Personal"}
-                                className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-indigo-500/15 text-indigo-600 dark:text-indigo-300 border border-indigo-500/30"
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/12 text-indigo-700 dark:text-indigo-300"
                               >
-                                <CheckCircle2 className="h-3.5 w-3.5" /> Permiso Aprobado
+                                Permiso HR
                               </span>
                             )}
                             {row.status === "compensado" && (
-                              <div className="inline-flex flex-col items-end gap-0.5">
-                                <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-teal-500/15 text-teal-400 border border-teal-500/30">
-                                  <CheckCircle2 className="h-3.5 w-3.5" /> Tardía Repuesta
-                                </span>
-                                {row.compensationDetail && (
-                                  <span className="text-[10px] text-teal-400/80 font-medium">
-                                    {row.compensationDetail}
-                                  </span>
-                                )}
-                              </div>
+                              <span
+                                title={row.compensationDetail || "Tardía repuesta"}
+                                className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-teal-500/12 text-teal-700 dark:text-teal-300"
+                              >
+                                Repuesta
+                              </span>
                             )}
                             {row.status === "puntual" && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                                <CheckCircle2 className="h-3.5 w-3.5" /> Jornada Cumplida
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                                Cumplida
                               </span>
                             )}
                             {row.status === "en_curso" && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30">
-                                <Clock className="h-3.5 w-3.5 animate-pulse" /> En Curso
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-sky-500/12 text-sky-700 dark:text-sky-300">
+                                En Curso
                               </span>
                             )}
                             {row.status === "tardia" && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                                <AlertTriangle className="h-3.5 w-3.5" /> {row.isToday && row.isShiftActive ? "En Curso · Con Tardía" : "Con Tardía"}
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/12 text-amber-700 dark:text-amber-300">
+                                {row.isToday && row.isShiftActive ? "En Curso · Tardía" : "Con Tardía"}
                               </span>
                             )}
                             {row.status === "salida_anticipada" && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
-                                <LogOut className="h-3.5 w-3.5" /> Salida Anticipada
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300">
+                                Anticipada
                               </span>
                             )}
                             {row.status === "justificado" && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-indigo-500/15 text-indigo-400 border border-indigo-500/30">
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-500/12 text-indigo-700 dark:text-indigo-300">
                                 Justificado
                               </span>
                             )}
                             {row.status === "extra_dia_libre" && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-violet-500/15 text-violet-300 border border-violet-500/30">
-                                Extra en Día Libre
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-violet-500/12 text-violet-700 dark:text-violet-300">
+                                Extra Libre
                               </span>
                             )}
                             {row.status === "ausente" && (
-                              <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-xl text-[11px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
-                                <XCircle className="h-3.5 w-3.5" /> Sin Registro
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300">
+                                Sin Registro
                               </span>
                             )}
                             {row.status === "dia_libre" && (
-                              <span className="text-[11px] text-muted-foreground font-semibold">
-                                Descanso Semanal
+                              <span className="text-[11px] font-semibold text-muted-foreground">
+                                {row.isHoliday ? "Feriado" : "Libre"}
                               </span>
                             )}
                           </td>
@@ -1065,7 +1034,6 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
           </section>
         </div>
       )}
-
       {/* ── CONTENIDO DE PESTAÑA 2: APROBACIÓN E HISTORIAL DE HORAS EXTRAS ── */}
       {activeSubTab === "horas_extras" && (
         <AgentOvertimeCard agentEmail={selectedEmail} agentName={selectedName} />

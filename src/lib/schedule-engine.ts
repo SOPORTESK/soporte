@@ -717,6 +717,60 @@ export function evaluateAgentAttendancePeriod(params: {
       continue;
     }
 
+    // Si es feriado o día libre configurado y solo hubo ruido pasivo/pantalla bloqueada (< 15 min activos y 0 justificadas)
+    if (!shift.isWorkDay && activeMinutes < 15 && justifiedMinutes === 0) {
+      records.push({
+        date: dateStr,
+        dayOfWeek: shift.dayOfWeek,
+        dayLabel: shift.dayLabel,
+        dateFormatted: shift.dateFormatted,
+        isToday,
+        isWorkDay: false,
+        isHoliday: shift.isHoliday,
+        holidayName: shift.holidayName,
+        scheduledStart: shift.scheduledStart,
+        scheduledEnd: shift.scheduledEnd,
+        targetDailyHours: shift.targetDailyHours,
+        firstLoginTime: null,
+        lastLogoutTime: null,
+        firstLoginHHMM: null,
+        lastLogoutHHMM: null,
+        isShiftActive: false,
+        lateMinutes: 0,
+        rawLateMinutes: 0,
+        compensatedLateMinutes: 0,
+        netLateMinutes: 0,
+        compensationDetail: shift.isHoliday ? `Feriado: ${shift.holidayName || "CR"}` : null,
+        earlyLeaveMinutes: 0,
+        activeMinutes: 0,
+        workdayMinutes: 0,
+        idleMinutes: 0,
+        breakMinutes: 0,
+        restBreakMinutes: 0,
+        sanitaryMinutes: 0,
+        justifiedMinutes: 0,
+        expectedBreakMinutes: shift.expectedBreakMinutes,
+        requiredDailyMinutes: 0,
+        remainingDailyMinutes: 0,
+        dailyBalanceMinutes: 0,
+        scheduleChangeDetected: false,
+        entryDeltaMinutes: 0,
+        dynamicTargetEndHHMM: null,
+        projectedEndHHMM: null,
+        compliancePercent: 100,
+        overtimeMinutes: otReq ? otReq.overtime_minutes : 0,
+        outsideWindowMinutes: 0,
+        overTargetMinutes: 0,
+        overtimeStatus: otReq ? otReq.status : "none",
+        overtimeRequestId: otReq ? otReq.id : null,
+        overtimeNotes: otReq ? otReq.notes || null : null,
+        overtimeReviewedBy: otReq ? otReq.reviewed_by || null : null,
+        leaveInfo: leaveInfoPayload,
+        status: otReq ? "extra_dia_libre" : "dia_libre",
+      });
+      continue;
+    }
+
     const lateGap = computed.detectedGaps.find((g) => g.id === "gap-entrada-tarde");
     const earlyGap = computed.detectedGaps.find((g) => g.id === "gap-salida-anticipada");
     const rawLateMinutes = shift.isWorkDay && lateGap ? lateGap.minutes : 0;

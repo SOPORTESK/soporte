@@ -230,13 +230,13 @@ export function AgentOvertimeCard({ agentEmail, agentName }: AgentOvertimeCardPr
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
         <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-400 block">
+            <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block">
               Tiempo Extra Aprobado
             </span>
-            <span className="text-2xl font-black text-emerald-300 font-mono tracking-tight mt-0.5 block">
+            <span className="text-2xl font-black text-emerald-700 dark:text-emerald-300 font-mono tracking-tight mt-0.5 block">
               +{formatMin(totalApprovedMinutes)}
             </span>
-            <span className="text-[10.5px] text-emerald-500/80 font-medium">Autorizado en nómina/jornada</span>
+            <span className="text-[10.5px] text-emerald-700/80 dark:text-emerald-400/80 font-medium">Autorizado en nómina/jornada</span>
           </div>
           <div className="h-10 w-10 rounded-xl bg-emerald-500/20 text-emerald-400 grid place-items-center shrink-0">
             <CheckCircle2 className="h-5 w-5" />
@@ -245,13 +245,13 @@ export function AgentOvertimeCard({ agentEmail, agentName }: AgentOvertimeCardPr
 
         <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-black uppercase tracking-wider text-amber-400 block">
+            <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
               Pendientes de Revisión
             </span>
-            <span className="text-2xl font-black text-amber-300 font-mono tracking-tight mt-0.5 block">
+            <span className="text-2xl font-black text-amber-700 dark:text-amber-300 font-mono tracking-tight mt-0.5 block">
               +{formatMin(totalPendingMinutes)}
             </span>
-            <span className="text-[10.5px] text-amber-500/80 font-medium">Detectadas por actividad fuera de turno</span>
+            <span className="text-[10.5px] text-amber-700/80 dark:text-amber-400/80 font-medium">Detectadas por actividad fuera de turno</span>
           </div>
           <div className="h-10 w-10 rounded-xl bg-amber-500/20 text-amber-400 grid place-items-center shrink-0">
             <Clock className="h-5 w-5" />
@@ -260,13 +260,13 @@ export function AgentOvertimeCard({ agentEmail, agentName }: AgentOvertimeCardPr
 
         <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-between">
           <div>
-            <span className="text-[10px] font-black uppercase tracking-wider text-rose-400 block">
+            <span className="text-[10px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-400 block">
               Rechazadas / No Válidas
             </span>
-            <span className="text-2xl font-black text-rose-300 font-mono tracking-tight mt-0.5 block">
+            <span className="text-2xl font-black text-rose-700 dark:text-rose-300 font-mono tracking-tight mt-0.5 block">
               {formatMin(totalRejectedMinutes)}
             </span>
-            <span className="text-[10.5px] text-rose-500/80 font-medium">Excluidas del cómputo</span>
+            <span className="text-[10.5px] text-rose-700/80 dark:text-rose-400/80 font-medium">Excluidas del cómputo</span>
           </div>
           <div className="h-10 w-10 rounded-xl bg-rose-500/20 text-rose-400 grid place-items-center shrink-0">
             <XCircle className="h-5 w-5" />
