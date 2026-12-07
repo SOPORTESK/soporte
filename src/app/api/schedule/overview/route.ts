@@ -266,6 +266,13 @@ export async function GET(req: NextRequest) {
       (acc, a) => acc + a.summary.totalOvertimePendingMin,
       0
     );
+    const totalRedHoursMin = agentsOverview.reduce(
+      (acc, a) => acc + (a.summary.totalRedHoursMinutes || 0),
+      0
+    );
+    const redHoursAgentsTodayCount = agentsOverview.filter(
+      (a) => (a.today?.offSchedule?.redMinutes || 0) >= 5
+    ).length;
 
     const monthCalendar: PeriodCalendarStatus = computePeriodCalendarStatus({
       schedule: globalSchedule,
@@ -303,6 +310,8 @@ export async function GET(req: NextRequest) {
         teamPunctualityRate,
         teamDailyGoalComplianceRate,
         totalPendingOvertimeMin,
+        totalRedHoursMin,
+        redHoursAgentsTodayCount,
       },
       agents: agentsOverview,
       smartFeed: smartFeed.slice(0, 20),
