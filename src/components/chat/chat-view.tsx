@@ -362,7 +362,26 @@ export function prefetchCaseHistory(supabase: any, baseCase: SekCase, force = fa
         .filter((id: string) => !id.startsWith("tel:") && !id.startsWith("case:") && id.length > 5);
 
       let data: any[] | null = null;
+      // Enrutar por /api/cases/live-sync para compartir singleCaseCache en RAM del servidor entre todos los agentes
       if (validIds.length > 0) {
+        try {
+          const qs = new URLSearchParams({
+            mode: "case",
+            ids: validIds.join(","),
+            includeOpenSiblings: "0",
+            force: "0",
+          });
+          const syncRes = await fetch(`/api/cases/live-sync?${qs.toString()}`, { cache: "no-store" });
+          if (syncRes.ok) {
+            const syncData = await syncRes.json().catch(() => null);
+            if (syncData?.ok && Array.isArray(syncData.cases) && syncData.cases.length > 0) {
+              data = syncData.cases;
+            }
+          }
+        } catch {}
+      }
+
+      if (!data && validIds.length > 0) {
         const res = await supabase
           .from("sek_cases")
           .select("id,estado,canal,cliente,assigned_to,customer_phone,created_at,updated_at,last_message_at,last_message_preview,histcliente,histtecnico,marca,modelo,problema,resolucion,title")
@@ -1544,7 +1563,7 @@ export function ChatView({
         }
 
         if (payload.action === "refresh_history") {
-          doPoll(true);
+          doPoll(false);
           return;
         }
 
@@ -1666,22 +1685,27 @@ export function ChatView({
       .subscribe();
     presenceChannelRef.current = presenceCh;
 
-    /* Polling adaptativo de respaldo: cada 45s si Realtime está activo, cada 8s si se desconecta */
+    /* Polling adaptativo de respaldo: 120s si Realtime está activo, 15s si falla; omitido en casos cerrados */
     const poll = setInterval(() => {
       if (!isTabVisible()) return;
-      const minGap = realtimeHealthy ? 45000 : 8000;
+      const est = String(sekCaseRef.current?.estado || initialCaseRef.current?.estado || "").toLowerCase();
+      if (est === "cerrado" || est === "resuelto") return;
+      const minGap = realtimeHealthy ? 120000 : 15000;
       if (Date.now() - lastPollAt < minGap) return;
-      doPoll();
-    }, 5000);
+      doPoll(false);
+    }, 10000);
 
-    /* Refetch al volver a la pestaña (pasa por el chequeo liviano de ~250 bytes) */
+    /* Refetch al volver a la pestaña con enfriamiento de 30s para evitar spam al cambiar de ventana */
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
+        const est = String(sekCaseRef.current?.estado || initialCaseRef.current?.estado || "").toLowerCase();
+        if (est === "cerrado" || est === "resuelto") return;
+        if (Date.now() - lastPollAt < 30000) return;
         doPoll(false);
       }
     };
     const handleReconnected = () => {
-      doPoll(true);
+      doPoll(false);
     };
     const handlePollDirty = (e: Event) => {
       const dirtyIds = (e as CustomEvent)?.detail?.caseIds;
