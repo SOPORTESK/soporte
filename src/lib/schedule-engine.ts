@@ -37,6 +37,27 @@ export type AttendanceStatus =
   | "dia_libre"
   | "extra_dia_libre";
 
+export type OffScheduleKind = "red_night" | "red_holiday" | "red_rest_day" | "extra_day";
+
+export interface OffScheduleSegment {
+  startHHMM: string;
+  endHHMM: string;
+  minutes: number;
+  kind: OffScheduleKind;
+  multiplier: 1.5 | 2.0;
+  legalRef: string;
+}
+
+export interface OffScheduleBreakdown {
+  totalActiveOffScheduleMinutes: number;
+  redMinutes: number;
+  redNightMinutes: number;
+  redHolidayOrRestMinutes: number;
+  dayExtraMinutes: number;
+  equivalentCompensationMinutes: number;
+  segments: OffScheduleSegment[];
+}
+
 export interface AttendanceDayRecord {
   date: string;
   dayOfWeek: number;
@@ -79,6 +100,7 @@ export interface AttendanceDayRecord {
   overtimeMinutes: number;
   outsideWindowMinutes?: number;
   overTargetMinutes?: number;
+  offSchedule?: OffScheduleBreakdown | null;
   overtimeStatus: "approved" | "pending" | "rejected" | "none";
   overtimeRequestId: string | null;
   overtimeNotes: string | null;
@@ -116,6 +138,10 @@ export interface AttendanceSummary {
   dailyGoalComplianceRate: number;
   totalOvertimeApprovedMin: number;
   totalOvertimePendingMin: number;
+  totalRedHoursMinutes?: number;
+  totalOffScheduleDayExtraMinutes?: number;
+  totalEquivalentCompensationMinutes?: number;
+  redHoursDaysCount?: number;
   totalActiveMinutes: number;
   totalIdleMinutes: number;
   totalRestBreakMinutes: number;
@@ -160,6 +186,7 @@ export interface SmartScheduleAlert {
     | "compensated_late"
     | "uncompensated_late"
     | "overtime_pending"
+    | "red_hours"
     | "deficit_hours"
     | "goal_completed";
   title: string;
@@ -201,6 +228,7 @@ export interface ScheduleVariationLog {
     | "uncompensated_late"
     | "early_leave"
     | "overtime"
+    | "red_hours"
     | "holiday_work"
     | "manual_justification"
     | "hr_leave";
@@ -448,7 +476,302 @@ export function resolveEffectiveShift(
 /**
  * Calcula tiempo activo realizado estrictamente fuera del horario asignado o por encima de la meta diaria.
  */
+/**
+ * Código de Trabajo de Costa Rica:
+ * - Art. 135: Jornada nocturna de 19:00 a 05:00; diurna de 05:00 a 19:00.
+ * - Art. 136 y 139: Hora ordinaria nocturna (6h) equivale a 8/6 = 1.333x; con recargo extra +50% = 2.0x (Hora Roja / Doble).
+ * - Art. 139: Hora extra diurna fuera de turno = 1.5x (+50%).
+ * - Art. 148 (Feriado obligatorio) y Art. 152 (Día de descanso semanal) = 2.0x (Hora Roja / Doble).
+ * Solo contabiliza intervalos de ACTIVIDAD REAL; la inactividad fuera de horario se descarta por completo.
+ */
+function isPassiveOffScheduleLog(ev: ActivityLog): boolean {
+  const catL = String(ev.category || "").toLowerCase();
+  const actL = String(ev.action || "").toLowerCase();
+  const meta = (ev.metadata || {}) as Record<string, any>;
+  if (
+    catL === "inactividad" ||
+    catL === "inactivo" ||
+    catL === "descansos" ||
+    catL === "descanso" ||
+    catL === "pausa sanitaria" ||
+    catL === "pausa" ||
+    catL.includes("inactiv") ||
+    catL.includes("descanso") ||
+    catL.includes("sanitaria")
+  ) {
+    return true;
+  }
+  if (
+    actL.includes("sin actividad") ||
+    actL.includes("pantalla bloqueada") ||
+    actL.includes("lockapp") ||
+    actL.includes("mystify") ||
+    actL.endsWith(".scr") ||
+    actL.includes("pausa prolongada") ||
+    actL.includes("pausa operativa") ||
+    actL.includes("almuerzo") ||
+    actL.includes("baño") ||
+    actL.includes("bano")
+  ) {
+    return true;
+  }
+  if (
+    meta.reason === "idle_timeout" ||
+    meta.reason === "idle_completed" ||
+    meta.reason === "lock_screen"
+  ) {
+    return true;
+  }
+  return false;
+}
+
+function intersectRange(
+  aStart: number,
+  aEnd: number,
+  bStart: number,
+  bEnd: number
+): [number, number] | null {
+  const s = Math.max(aStart, bStart);
+  const e = Math.min(aEnd, bEnd);
+  return e > s ? [s, e] : null;
+}
+
+function msToCRHHMM(ms: number): string {
+  const mins = isoToCRMinutesOfDay(new Date(ms).toISOString());
+  return mins !== null ? minutesToHHMM(mins) : "00:00";
+}
+
+/**
+ * Calcula tiempo activo realizado estrictamente fuera del horario asignado o por encima de la meta diaria,
+ * clasificando Horas Rojas (2x: nocturnas 19:00-05:00 Art. 135/136/139 CR, feriados Art. 148 CR y días libres Art. 152 CR)
+ * y Horas Extra Diurnas (1.5x: Art. 139 CR). La inactividad fuera de turno se ignora al 100%.
+ */
 export function computeOffScheduleOvertime(
+  dayLogs: ActivityLog[],
+  shift: ResolvedShift,
+  productiveMs: number
+): {
+  overtimeMinutes: number;
+  outsideWindowMinutes: number;
+  overTargetMinutes: number;
+  offSchedule: OffScheduleBreakdown;
+} {
+  const dayStartMs = new Date(`${shift.date}T00:00:00-06:00`).getTime();
+  const dayEndMs = dayStartMs + 24 * 3600 * 1000;
+  const crNightMorningEndMs = dayStartMs + 5 * 3600 * 1000; // 05:00 CR (Art. 135)
+  const crNightEveningStartMs = dayStartMs + 19 * 3600 * 1000; // 19:00 CR (Art. 135)
+
+  const schedStartMs = new Date(`${shift.date}T${shift.scheduledStart.padStart(5, "0")}:00-06:00`).getTime();
+  let schedEndMs = new Date(`${shift.date}T${shift.scheduledEnd.padStart(5, "0")}:00-06:00`).getTime();
+  if (!isNaN(schedStartMs) && !isNaN(schedEndMs) && schedEndMs <= schedStartMs) {
+    schedEndMs += 24 * 3600 * 1000;
+  }
+
+  // 1. Extraer solo intervalos de actividad real (descartando inactividad, bloqueos y descansos)
+  const sorted = dayLogs
+    .filter((ev) => Boolean(ev?.created_at))
+    .slice()
+    .sort((a, b) => new Date(a.created_at || "").getTime() - new Date(b.created_at || "").getTime());
+
+  const rawActiveIntervals: Array<[number, number]> = [];
+  for (let i = 0; i < sorted.length; i++) {
+    const ev = sorted[i];
+    if (isPassiveOffScheduleLog(ev)) continue;
+
+    const actL = String(ev.action || "").toLowerCase();
+    const meta = (ev.metadata || {}) as Record<string, any>;
+    const isManualStart = (actL.startsWith("inició:") || actL.startsWith("inicio:")) && Boolean(meta.manual || meta.task);
+    if (isManualStart) continue; // Su duración se imputa en "Terminó:" o en los eventos activos intermedios
+
+    const evTimeMs = new Date(ev.created_at || "").getTime();
+    if (isNaN(evTimeMs)) continue;
+
+    const rawDur =
+      Number(ev.duration_ms || (meta.duration_seconds ? meta.duration_seconds * 1000 : 0)) || 0;
+
+    if (rawDur > 0) {
+      const capMs = meta.manual || meta.task ? 4 * 3600 * 1000 : 30 * 60 * 1000;
+      const dur = Math.min(rawDur, capMs);
+      const clipped = intersectRange(evTimeMs - dur, evTimeMs, dayStartMs, dayEndMs);
+      if (clipped) rawActiveIntervals.push(clipped);
+    } else {
+      // Ping o acción web/chat sin duration_ms explícita: acotar al siguiente evento solo si es continuo (<= 8 min) y activo
+      const nextEv = sorted[i + 1];
+      let endMs = evTimeMs + 60_000;
+      if (nextEv && !isPassiveOffScheduleLog(nextEv)) {
+        const nextMs = new Date(nextEv.created_at || "").getTime();
+        const gap = nextMs - evTimeMs;
+        if (!isNaN(nextMs) && gap > 0 && gap <= 8 * 60 * 1000) {
+          endMs = nextMs;
+        }
+      }
+      const clipped = intersectRange(evTimeMs, endMs, dayStartMs, dayEndMs);
+      if (clipped) rawActiveIntervals.push(clipped);
+    }
+  }
+
+  // 2. Fusionar intervalos activos superpuestos o adyacentes (<= 2 min) para evitar doble conteo web + desktop
+  rawActiveIntervals.sort((a, b) => a[0] - b[0]);
+  const mergedActive: Array<[number, number]> = [];
+  for (const [s, e] of rawActiveIntervals) {
+    const last = mergedActive[mergedActive.length - 1];
+    if (last && s <= last[1] + 2 * 60 * 1000) {
+      last[1] = Math.max(last[1], e);
+    } else {
+      mergedActive.push([s, e]);
+    }
+  }
+
+  // 3. Recortar estrictamente fuera de la ventana laboral (en día libre/feriado todo el tiempo activo es fuera de jornada)
+  const offSlices: Array<[number, number]> = [];
+  if (!shift.isWorkDay || isNaN(schedStartMs) || isNaN(schedEndMs)) {
+    for (const seg of mergedActive) offSlices.push(seg);
+  } else {
+    for (const [s, e] of mergedActive) {
+      const before = intersectRange(s, e, dayStartMs, schedStartMs);
+      if (before) offSlices.push(before);
+      const after = intersectRange(s, e, schedEndMs, dayEndMs);
+      if (after) offSlices.push(after);
+    }
+  }
+
+  // 4. Clasificar cada bloque activo fuera de horario según el Código de Trabajo de Costa Rica
+  type RawClassified = {
+    startMs: number;
+    endMs: number;
+    activeMs: number;
+    kind: OffScheduleKind;
+    multiplier: 1.5 | 2.0;
+    legalRef: string;
+  };
+  const classified: RawClassified[] = [];
+
+  for (const [s, e] of offSlices) {
+    if (!shift.isWorkDay) {
+      const isHol = Boolean(shift.isHoliday);
+      classified.push({
+        startMs: s,
+        endMs: e,
+        activeMs: e - s,
+        kind: isHol ? "red_holiday" : "red_rest_day",
+        multiplier: 2.0,
+        legalRef: isHol
+          ? `Art. 148 CR · Feriado${shift.holidayName ? ` (${shift.holidayName})` : ""} (Pago Doble 2×)`
+          : "Art. 152 CR · Día de Descanso Semanal (Pago Doble 2×)",
+      });
+      continue;
+    }
+
+    const nightMorning = intersectRange(s, e, dayStartMs, crNightMorningEndMs);
+    if (nightMorning) {
+      classified.push({
+        startMs: nightMorning[0],
+        endMs: nightMorning[1],
+        activeMs: nightMorning[1] - nightMorning[0],
+        kind: "red_night",
+        multiplier: 2.0,
+        legalRef: "Art. 135/136/139 CR · Franja Nocturna 19:00–05:00 (Hora Roja 2×)",
+      });
+    }
+
+    const diurnalExtra = intersectRange(s, e, crNightMorningEndMs, crNightEveningStartMs);
+    if (diurnalExtra) {
+      classified.push({
+        startMs: diurnalExtra[0],
+        endMs: diurnalExtra[1],
+        activeMs: diurnalExtra[1] - diurnalExtra[0],
+        kind: "extra_day",
+        multiplier: 1.5,
+        legalRef: "Art. 139 CR · Extra Diurna Fuera de Horario (1.5×)",
+      });
+    }
+
+    const nightEvening = intersectRange(s, e, crNightEveningStartMs, dayEndMs);
+    if (nightEvening) {
+      classified.push({
+        startMs: nightEvening[0],
+        endMs: nightEvening[1],
+        activeMs: nightEvening[1] - nightEvening[0],
+        kind: "red_night",
+        multiplier: 2.0,
+        legalRef: "Art. 135/136/139 CR · Franja Nocturna 19:00–05:00 (Hora Roja 2×)",
+      });
+    }
+  }
+
+  // 5. Agrupar segmentos del mismo tipo cercanos (<= 15 min) preservando únicamente los minutos activos reales
+  classified.sort((a, b) => a.startMs - b.startMs);
+  const grouped: RawClassified[] = [];
+  for (const item of classified) {
+    const prev = grouped[grouped.length - 1];
+    if (prev && prev.kind === item.kind && item.startMs <= prev.endMs + 15 * 60 * 1000) {
+      prev.endMs = Math.max(prev.endMs, item.endMs);
+      prev.activeMs += item.activeMs;
+    } else {
+      grouped.push({ ...item });
+    }
+  }
+
+  let redNightMs = 0;
+  let redHolidayOrRestMs = 0;
+  let dayExtraMs = 0;
+  const segments: OffScheduleSegment[] = [];
+
+  for (const g of grouped) {
+    const mins = Math.round(g.activeMs / 60000);
+    if (g.kind === "red_night") redNightMs += g.activeMs;
+    else if (g.kind === "red_holiday" || g.kind === "red_rest_day") redHolidayOrRestMs += g.activeMs;
+    else dayExtraMs += g.activeMs;
+
+    if (mins >= 5) {
+      segments.push({
+        startHHMM: msToCRHHMM(g.startMs),
+        endHHMM: msToCRHHMM(g.endMs),
+        minutes: mins,
+        kind: g.kind,
+        multiplier: g.multiplier,
+        legalRef: g.legalRef,
+      });
+    }
+  }
+
+  // Si fue día libre/feriado pero solo hubo justificación manual (sin logs con timestamps fuera de ventana), usar productiveMs
+  if (!shift.isWorkDay && redHolidayOrRestMs === 0 && productiveMs >= 5 * 60 * 1000) {
+    redHolidayOrRestMs = productiveMs;
+  }
+
+  const redNightMinutes = Math.round(redNightMs / 60000);
+  const redHolidayOrRestMinutes = Math.round(redHolidayOrRestMs / 60000);
+  const redMinutes = redNightMinutes + redHolidayOrRestMinutes;
+  const dayExtraMinutes = Math.round(dayExtraMs / 60000);
+  const totalActiveOffScheduleMinutes = redMinutes + dayExtraMinutes;
+  const equivalentCompensationMinutes = Math.round(redMinutes * 2 + dayExtraMinutes * 1.5);
+
+  const offSchedule: OffScheduleBreakdown = {
+    totalActiveOffScheduleMinutes,
+    redMinutes,
+    redNightMinutes,
+    redHolidayOrRestMinutes,
+    dayExtraMinutes,
+    equivalentCompensationMinutes,
+    segments,
+  };
+
+  if (!shift.isWorkDay) {
+    const mins = Math.max(Math.round(productiveMs / 60000), totalActiveOffScheduleMinutes);
+    return { overtimeMinutes: mins, outsideWindowMinutes: mins, overTargetMinutes: mins, offSchedule };
+  }
+
+  const targetMs = shift.targetDailyMinutes * 60000;
+  const overTargetMs = Math.max(0, productiveMs - targetMs);
+  const outsideWindowMs = redNightMs + redHolidayOrRestMs + dayExtraMs;
+
+  const outsideWindowMinutes = Math.round(outsideWindowMs / 60000);
+  const overTargetMinutes = Math.round(overTargetMs / 60000);
+  const overtimeMinutes = Math.round(Math.max(overTargetMs, outsideWindowMs) / 60000);
+
+  return { overtimeMinutes, outsideWindowMinutes, overTargetMinutes, offSchedule };
+}(
   dayLogs: ActivityLog[],
   shift: ResolvedShift,
   productiveMs: number
@@ -1010,6 +1333,7 @@ export function evaluateAgentAttendancePeriod(params: {
       overtimeMinutes,
       outsideWindowMinutes: otCalc.outsideWindowMinutes,
       overTargetMinutes: otCalc.overTargetMinutes,
+      offSchedule: otCalc.offSchedule.totalActiveOffScheduleMinutes >= 5 ? otCalc.offSchedule : null,
       overtimeStatus,
       overtimeRequestId: otReq ? otReq.id : null,
       overtimeNotes: otReq ? otReq.notes || null : null,
@@ -1067,6 +1391,16 @@ export function evaluateAgentAttendancePeriod(params: {
   const totalOvertimePendingMin = records
     .filter((r) => r.overtimeStatus === "pending")
     .reduce((acc, r) => acc + r.overtimeMinutes, 0);
+  const totalRedHoursMinutes = records.reduce((acc, r) => acc + (r.offSchedule?.redMinutes || 0), 0);
+  const totalOffScheduleDayExtraMinutes = records.reduce(
+    (acc, r) => acc + (r.offSchedule?.dayExtraMinutes || 0),
+    0
+  );
+  const totalEquivalentCompensationMinutes = records.reduce(
+    (acc, r) => acc + (r.offSchedule?.equivalentCompensationMinutes || 0),
+    0
+  );
+  const redHoursDaysCount = records.filter((r) => (r.offSchedule?.redMinutes || 0) >= 5).length;
 
   const totalActiveMinutes = records.reduce((acc, r) => acc + r.activeMinutes, 0);
   const totalIdleMinutes = records.reduce((acc, r) => acc + r.idleMinutes, 0);
@@ -1095,6 +1429,10 @@ export function evaluateAgentAttendancePeriod(params: {
     dailyGoalComplianceRate,
     totalOvertimeApprovedMin,
     totalOvertimePendingMin,
+    totalRedHoursMinutes,
+    totalOffScheduleDayExtraMinutes,
+    totalEquivalentCompensationMinutes,
+    redHoursDaysCount,
     totalActiveMinutes,
     totalIdleMinutes,
     totalRestBreakMinutes,
@@ -1275,11 +1613,17 @@ export function buildAgentSmartInsights(
   let shiftSuggestion: SmartShiftSuggestion | null = null;
   const shiftedDays = attendedWorkDays.filter((r) => r.scheduleChangeDetected);
 
+  // No sugerir cambiar el turno permanente por una entrada ocasional en madrugada/franja nocturna (Horas Rojas 19:00-05:00)
+  const todayFirstMin = todayRecord?.firstLoginHHMM ? parseHHMMToMinutes(todayRecord.firstLoginHHMM) : null;
+  const isOccasionalNightEntry =
+    todayFirstMin !== null && (todayFirstMin < 300 || todayFirstMin >= 1140) && shiftedDays.length < 3;
+
   if (
     todayRecord &&
     todayRecord.scheduleChangeDetected &&
     todayRecord.firstLoginHHMM &&
     todayRecord.isWorkDay &&
+    !isOccasionalNightEntry &&
     Math.abs(todayRecord.entryDeltaMinutes || 0) >= 20
   ) {
     const delta = todayRecord.entryDeltaMinutes || 0;
@@ -1331,6 +1675,27 @@ export function buildAgentSmartInsights(
   const alerts: SmartScheduleAlert[] = [];
 
   if (todayRecord) {
+    if (todayRecord.offSchedule && todayRecord.offSchedule.redMinutes >= 10) {
+      const redSegs = todayRecord.offSchedule.segments
+        .filter((s) => s.multiplier === 2.0)
+        .map((s) => `${s.startHHMM}–${s.endHHMM}`)
+        .join(", ");
+      const dayExtraTxt =
+        todayRecord.offSchedule.dayExtraMinutes >= 5
+          ? ` + ${formatMinutesHuman(todayRecord.offSchedule.dayExtraMinutes)} diurna (1.5×)`
+          : "";
+      alerts.push({
+        id: `red-hours-${todayRecord.date}`,
+        severity: "critical",
+        kind: "red_hours",
+        date: todayRecord.date,
+        title: `Horas Rojas detectadas hoy: ${formatMinutesHuman(todayRecord.offSchedule.redMinutes)} (2×)`,
+        detail: `${redSegs ? `Franja activa ${redSegs}` : "Actividad en franja doble CR"}${dayExtraTxt} · Equivale a ${formatMinutesHuman(
+          todayRecord.offSchedule.equivalentCompensationMinutes
+        )} para pago doble o reposición de tiempo (Código de Trabajo CR).`,
+      });
+    }
+
     if (!todayRecord.isWorkDay && todayRecord.activeMinutes >= 15) {
       alerts.push({
         id: `offday-${todayRecord.date}`,
@@ -1516,7 +1881,37 @@ export function buildAgentSmartInsights(
       });
     }
 
-    if (!r.isWorkDay && r.activeMinutes >= 15) {
+    if (r.offSchedule && r.offSchedule.redMinutes >= 10) {
+      const redWindows = r.offSchedule.segments
+        .filter((s) => s.multiplier === 2.0)
+        .map((s) => `${s.startHHMM}–${s.endHHMM}`)
+        .join(", ");
+      variationLogs.push({
+        id: `var-red-${r.date}`,
+        date: r.date,
+        dateFormatted: r.dateFormatted,
+        dayLabel: r.dayLabel,
+        category: "red_hours",
+        scheduledWindow: schedWin,
+        actualWindow: redWindows || actualWin,
+        deltaMinutes: r.offSchedule.redMinutes,
+        summary: `Horas Rojas 2×: ${formatMinutesHuman(r.offSchedule.redMinutes)} (= ${formatMinutesHuman(
+          r.offSchedule.equivalentCompensationMinutes
+        )} eq.)`,
+        justification:
+          r.offSchedule.redHolidayOrRestMinutes > 0
+            ? r.isHoliday
+              ? `Actividad en feriado CR (Art. 148 · Pago Doble 2×).`
+              : `Actividad en día de descanso semanal (Art. 152 · Pago Doble 2×).`
+            : `Actividad en franja nocturna CR 19:00–05:00 (Art. 135/136/139 · Doble 2×).`,
+        statusLabel:
+          r.overtimeStatus === "approved"
+            ? "Aprobada 2×"
+            : r.overtimeStatus === "rejected"
+            ? "Rechazada"
+            : "Hora Roja 2×",
+      });
+    } else if (!r.isWorkDay && r.activeMinutes >= 15) {
       variationLogs.push({
         id: `var-off-${r.date}`,
         date: r.date,
