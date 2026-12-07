@@ -18,7 +18,10 @@ const validAgentEmailCache = new Map<string, number>();
 const VALID_AGENT_TTL_MS = 30 * 60_000;
 
 let latestWatermarkCache: { maxUpdatedAt: string; at: number } | null = null;
-const LATEST_WM_TTL_MS = 6000;
+const LATEST_WM_TTL_MS = 15_000;
+
+let escalatedIdsCache: { ids: string[]; at: number } | null = null;
+const ESCALATED_IDS_TTL_MS = 20_000;
 
 const listFullMetaCache = new Map<string, { cases: any[]; maxUpdatedAt: string; at: number }>();
 const LIST_FULL_TTL_MS = 5 * 60_000;
@@ -32,6 +35,7 @@ const SIBLINGS_TTL_MS = 60_000;
 // Caché por caso individual para no re-descargar histcliente/histtecnico de casos hermanos sin cambios
 const singleCaseCache = new Map<string, { watermark: string; row: any; at: number }>();
 const SINGLE_CASE_TTL_MS = 30 * 60_000;
+const CLOSED_CASE_SKIP_WM_MS = 15 * 60_000;
 
 function computeSingleRowWatermark(r: any): string {
   return [
@@ -264,6 +268,27 @@ export async function GET(req: NextRequest) {
       );
     }
 
+    if (mode === "escalated-ids") {
+      if (!force && escalatedIdsCache && Date.now() - escalatedIdsCache.at < ESCALATED_IDS_TTL_MS) {
+        return NextResponse.json(
+          { ok: true, ids: escalatedIdsCache.ids, cached: true },
+          { headers: NO_STORE_HEADERS }
+        );
+      }
+      const { data: liveIds, error: idErr } = await serviceClient
+        .from("sek_cases")
+        .select("id")
+        .eq("estado", "escalado")
+        .is("assigned_to", null)
+        .neq("canal", "simulator")
+        .neq("es_test", true)
+        .limit(300);
+      if (idErr) throw idErr;
+      const ids = (liveIds || []).map((r: any) => String(r.id)).filter(Boolean);
+      escalatedIdsCache = { ids, at: Date.now() };
+      return NextResponse.json({ ok: true, ids, cached: false }, { headers: NO_STORE_HEADERS });
+    }
+
     if (mode === "case") {
       const rawIds = searchParams.get("ids") || "";
       const phoneDigits = String(searchParams.get("phone") || "").replace(/[^0-9]/g, "");
@@ -276,7 +301,7 @@ export async function GET(req: NextRequest) {
           .split(",")
           .map((s) => s.trim())
           .filter(Boolean)
-          .slice(0, 6)
+          .slice(0, 10)
       );
 
       if (includeOpenSiblings && phoneDigits.length >= 8) {
@@ -303,12 +328,12 @@ export async function GET(req: NextRequest) {
           setBoundedCache(siblingsLookupCache, sibKey, { ids: sibIds, at: Date.now() }, 200);
         }
         for (const sid of sibIds) {
-          if (idSet.size >= 6) break;
+          if (idSet.size >= 10) break;
           idSet.add(sid);
         }
       }
 
-      const targetIds = Array.from(idSet).sort().slice(0, 6);
+      const targetIds = Array.from(idSet).sort().slice(0, 10);
       if (targetIds.length === 0) {
         return NextResponse.json(
           { ok: true, changed: false, hash: prevHash, cases: [] },
@@ -321,26 +346,46 @@ export async function GET(req: NextRequest) {
       let idsToFetch: string[] = [...targetIds];
 
       if (!force) {
-        // Chequeo ultraliviano de watermark (~250 bytes) por caso individual para descargar SOLO los que cambiaron
-        const { data: wmRows, error: wmErr } = await serviceClient
-          .from("sek_cases")
-          .select(CASE_WATERMARK_FIELDS)
-          .in("id", targetIds);
-
-        if (!wmErr && Array.isArray(wmRows)) {
-          const wmById = new Map<string, string>();
-          for (const r of wmRows) {
-            if (r?.id) wmById.set(String(r.id), computeSingleRowWatermark(r));
+        // Casos cerrados/resueltos en caché son inmutables: servir desde RAM sin consultar watermark a Supabase
+        const idsNeedingWm: string[] = [];
+        for (const id of targetIds) {
+          const cached = singleCaseCache.get(id);
+          const cachedEstado = String(cached?.row?.estado || "").toLowerCase();
+          if (
+            cached &&
+            (cachedEstado === "cerrado" || cachedEstado === "resuelto") &&
+            nowMs - cached.at < CLOSED_CASE_SKIP_WM_MS
+          ) {
+            resolvedById.set(id, cached.row);
+          } else {
+            idsNeedingWm.push(id);
           }
-          idsToFetch = [];
-          for (const id of targetIds) {
-            const wm = wmById.get(id);
-            const cached = singleCaseCache.get(id);
-            if (wm && cached && cached.watermark === wm && nowMs - cached.at < SINGLE_CASE_TTL_MS) {
-              resolvedById.set(id, cached.row);
-            } else if (wm !== undefined) {
-              idsToFetch.push(id);
+        }
+
+        idsToFetch = [];
+        if (idsNeedingWm.length > 0) {
+          // Chequeo ultraliviano de watermark (~250 bytes) por caso individual para descargar SOLO los que cambiaron
+          const { data: wmRows, error: wmErr } = await serviceClient
+            .from("sek_cases")
+            .select(CASE_WATERMARK_FIELDS)
+            .in("id", idsNeedingWm);
+
+          if (!wmErr && Array.isArray(wmRows)) {
+            const wmById = new Map<string, string>();
+            for (const r of wmRows) {
+              if (r?.id) wmById.set(String(r.id), computeSingleRowWatermark(r));
             }
+            for (const id of idsNeedingWm) {
+              const wm = wmById.get(id);
+              const cached = singleCaseCache.get(id);
+              if (wm && cached && cached.watermark === wm && nowMs - cached.at < SINGLE_CASE_TTL_MS) {
+                resolvedById.set(id, cached.row);
+              } else if (wm !== undefined) {
+                idsToFetch.push(id);
+              }
+            }
+          } else {
+            idsToFetch = idsNeedingWm;
           }
         }
       }
