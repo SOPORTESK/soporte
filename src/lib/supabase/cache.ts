@@ -5,8 +5,8 @@
  */
 
 const store = new Map<string, { data: any; ts: number }>();
-const MAX_AGE_MS = 5 * 60 * 1000; // 5 minutos máximo de datos stale
-const MAX_SIZE = 100; // máximo de entradas para no crecer infinito
+const MAX_AGE_MS = 30 * 60 * 1000; // 30 minutos máximo de datos stale en servidor persistente
+const MAX_SIZE = 250; // máximo de entradas para no crecer infinito
 
 function pruneOldest() {
   if (store.size <= MAX_SIZE) return;
