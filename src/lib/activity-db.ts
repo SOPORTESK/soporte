@@ -1,7 +1,7 @@
 import "@/lib/dns-boost";
 import { createServiceClient } from "@/lib/supabase/service";
 import type { SupabaseClient } from "@supabase/supabase-js";
-import { cacheGet, cacheGetFresh, cacheSet, cacheDelete, cacheDeletePrefix } from "@/lib/supabase/cache";
+import { cacheGet, cacheGetFresh, cacheSet, cacheDelete } from "@/lib/supabase/cache";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { broadcastAgentEvent } from "@/lib/realtime-broadcast";
 import { HolidayItem, normalizeHolidays, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
@@ -81,7 +81,7 @@ const SCHEDULE_SETTING_KEY = "activity_work_schedule";
 const OVERTIME_SETTING_KEY = "activity_overtime_requests";
 
 export async function getWorkSchedule(): Promise<WorkScheduleConfig> {
-  const cached = cacheGetFresh("app_work_schedule", 120000);
+  const cached = cacheGetFresh("app_work_schedule", 300000);
   if (cached) return cached;
 
   const supabase = getClient();
@@ -228,7 +228,6 @@ export async function saveAgentSchedule(
     // Si se desactiva el personalizado, se elimina o se marca custom: false
     delete agentSchedules[normalizedEmail];
   }
-
   const val = JSON.stringify({
     ...existing,
     agentSchedules,
@@ -254,7 +253,7 @@ export async function saveAgentSchedule(
 
 export async function getOvertimeRequests(date?: string, agentEmail?: string): Promise<OvertimeRequest[]> {
   const cacheKey = "app_overtime_all";
-  let list = cacheGetFresh(cacheKey, 120000);
+  let list = cacheGetFresh(cacheKey, 300000);
   if (!list) {
     const supabase = getClient();
     try {
@@ -335,6 +334,7 @@ export async function requestOvertime(params: {
     },
     { onConflict: "key" }
   );
+  cacheDelete("app_overtime_all");
 
   return updatedRequest;
 }
@@ -368,6 +368,7 @@ export async function updateOvertimeStatus(
     },
     { onConflict: "key" }
   );
+  cacheDelete("app_overtime_all");
 
   return currentRequests[idx];
 }
@@ -455,7 +456,6 @@ export async function insertActivityLog(entry: ActivityLog): Promise<void> {
     }
     recentInsertsCache.set(idleKey, now);
   }
-
   const dedupKey = `${normEmail}|${normAction}`;
   const lastInsert = recentInsertsCache.get(dedupKey);
   if (lastInsert && (now - lastInsert < 60000)) {
@@ -538,8 +538,61 @@ export async function insertActivityLog(entry: ActivityLog): Promise<void> {
   const { error } = await supabase.from("activity_log").insert(insertPayload);
   if (error) console.error("[activity-db] insert error:", error.message);
   else if (normAction.startsWith("inici") || normAction.startsWith("termin")) {
-    cacheDeletePrefix("timeline_cache_");
+    markTodayTimelineDirty(normEmail);
   }
+}
+
+type TimelineCacheEntry = {
+  rows: ActivityLog[];
+  latestCreatedAt: string;
+  fetchedAt: number;
+  isImmutable: boolean;
+  agent: string;
+};
+
+const timelineStore = new Map<string, TimelineCacheEntry>();
+const TIMELINE_IMMUTABLE_TTL_MS = 6 * 60 * 60 * 1000; // 6 horas para fechas/quincenas pasadas (inmutables)
+const TIMELINE_LIVE_TTL_MS = 120_000; // 2 min para el día actual antes de pedir solo el delta nuevo
+const TIMELINE_MAX_ENTRIES = 80;
+
+function setTimelineEntry(key: string, entry: TimelineCacheEntry) {
+  if (timelineStore.has(key)) timelineStore.delete(key);
+  timelineStore.set(key, entry);
+  while (timelineStore.size > TIMELINE_MAX_ENTRIES) {
+    const oldest = timelineStore.keys().next().value;
+    if (!oldest) break;
+    timelineStore.delete(oldest);
+  }
+}
+
+function markTodayTimelineDirty(normEmail: string) {
+  for (const entry of timelineStore.values()) {
+    if (entry.isImmutable) continue;
+    if (!entry.agent || entry.agent === normEmail) {
+      // Mantiene las filas ya cargadas para que la próxima consulta solo pida el delta nuevo (.gt)
+      entry.fetchedAt = 0;
+    }
+  }
+}
+
+function mergeActivityRows(existing: ActivityLog[], incoming: ActivityLog[]): ActivityLog[] {
+  if (incoming.length === 0) return existing;
+  const seen = new Set<string>();
+  const rowKey = (r: ActivityLog) =>
+    r.id !== undefined && r.id !== null ? `id:${r.id}` : `ts:${r.created_at || ""}|${r.agent_email || ""}|${r.action || ""}`;
+  for (const r of existing) seen.add(rowKey(r));
+  const added: ActivityLog[] = [];
+  for (const r of incoming) {
+    const k = rowKey(r);
+    if (!seen.has(k)) {
+      seen.add(k);
+      added.push(r);
+    }
+  }
+  if (added.length === 0) return existing;
+  const merged = [...added, ...existing];
+  merged.sort((a, b) => String(b.created_at || "").localeCompare(String(a.created_at || "")));
+  return merged;
 }
 
 export async function getActivityTimeline(
@@ -550,9 +603,61 @@ export async function getActivityTimeline(
 ): Promise<ActivityLog[]> {
   const normAgent = agentEmail ? agentEmail.trim().toLowerCase() : "";
   const timelineCacheKey = `timeline_cache_${normAgent || "all"}_${date || "all"}_${endDate || ""}`;
-  const cacheTtlMs = forceRefresh ? 20000 : 90000;
-  const cachedTimeline = cacheGetFresh(timelineCacheKey, cacheTtlMs) as ActivityLog[] | undefined;
-  if (cachedTimeline) return cachedTimeline;
+  const today = getTodayCostaRica();
+  const finalDate = endDate || date || "";
+  const isImmutable = Boolean(date && finalDate && finalDate < today);
+  const nowMs = Date.now();
+
+  const existingEntry = timelineStore.get(timelineCacheKey);
+  if (existingEntry) {
+    // Fechas pasadas no cambian: reutilizar hasta 6 horas sin tocar PostgREST
+    if (isImmutable && nowMs - existingEntry.fetchedAt < TIMELINE_IMMUTABLE_TTL_MS) {
+      return existingEntry.rows;
+    }
+    const liveTtl = forceRefresh ? 20_000 : TIMELINE_LIVE_TTL_MS;
+    if (!isImmutable && nowMs - existingEntry.fetchedAt < liveTtl) {
+      return existingEntry.rows;
+    }
+
+    // Actualización incremental para hoy: solo bajar filas nuevas posteriores al último created_at
+    if (!isImmutable && existingEntry.latestCreatedAt) {
+      const supabase = getClient();
+      try {
+        let deltaQuery = supabase
+          .from("activity_log")
+          .select("id, agent_email, agent_name, action, category, case_id, metadata, duration_ms, created_at")
+          .gt("created_at", existingEntry.latestCreatedAt)
+          .order("created_at", { ascending: false })
+          .limit(1000);
+
+        if (normAgent) deltaQuery = deltaQuery.ilike("agent_email", normAgent);
+        if (date) {
+          const end = `${finalDate}T23:59:59.999-06:00`;
+          deltaQuery = deltaQuery.lte("created_at", end);
+        }
+
+        const { data: deltaData, error: deltaErr } = await deltaQuery;
+        if (!deltaErr && Array.isArray(deltaData)) {
+          const merged = mergeActivityRows(existingEntry.rows, deltaData as ActivityLog[]);
+          const latestCreatedAt = String(merged[0]?.created_at || existingEntry.latestCreatedAt);
+          const updated: TimelineCacheEntry = {
+            rows: merged,
+            latestCreatedAt,
+            fetchedAt: nowMs,
+            isImmutable: false,
+            agent: normAgent,
+          };
+          setTimelineEntry(timelineCacheKey, updated);
+          return merged;
+        }
+      } catch (err) {
+        console.error("[activity-db] incremental timeline error:", err);
+      }
+      // Si hubo error temporal de red, devolver el caché previo en vez de re-descargar todo o devolver vacío
+      existingEntry.fetchedAt = nowMs - liveTtl + 15_000;
+      return existingEntry.rows;
+    }
+  }
 
   const supabase = getClient();
   const all: ActivityLog[] = [];
@@ -574,7 +679,6 @@ export async function getActivityTimeline(
       if (normAgent) query = query.ilike("agent_email", normAgent);
       if (date) {
         const start = `${date}T00:00:00-06:00`;
-        const finalDate = endDate || date;
         const end = `${finalDate}T23:59:59.999-06:00`;
         query = query.gte("created_at", start).lte("created_at", end);
       }
@@ -606,6 +710,9 @@ export async function getActivityTimeline(
   }
 
   if (hadError && all.length === 0) {
+    if (existingEntry && existingEntry.rows.length > 0) {
+      return existingEntry.rows;
+    }
     const stale = cacheGet(timelineCacheKey) as ActivityLog[] | undefined;
     if (Array.isArray(stale) && stale.length > 0) {
       return stale;
@@ -613,7 +720,13 @@ export async function getActivityTimeline(
     return [];
   }
 
-  cacheSet(timelineCacheKey, all);
+  setTimelineEntry(timelineCacheKey, {
+    rows: all,
+    latestCreatedAt: String(all[0]?.created_at || (date ? `${date}T00:00:00-06:00` : "")),
+    fetchedAt: nowMs,
+    isImmutable,
+    agent: normAgent,
+  });
   return all;
 }
 
