@@ -21,6 +21,85 @@ interface CaseWithDetails extends SekCase {
 }
 
 const CASE_HISTORY_META_FIELDS = "id, title, estado, created_at, cliente, customer_phone, canal";
+const DRAWER_HIST_TTL_MS = 30 * 60_000;
+const drawerCaseHistCache = new Map<string, { histcliente: SekHistEntry[]; histtecnico: SekHistEntry[]; at: number }>();
+
+async function fetchDrawerHistoriesCached(
+  supabase: ReturnType<typeof createClient>,
+  ids: Array<string | number>
+): Promise<Map<string, { histcliente: SekHistEntry[]; histtecnico: SekHistEntry[] }>> {
+  const result = new Map<string, { histcliente: SekHistEntry[]; histtecnico: SekHistEntry[] }>();
+  const now = Date.now();
+  const missing: string[] = [];
+
+  for (const rawId of ids) {
+    const sid = String(rawId);
+    const cached = drawerCaseHistCache.get(sid);
+    if (cached && now - cached.at < DRAWER_HIST_TTL_MS) {
+      result.set(sid, { histcliente: cached.histcliente, histtecnico: cached.histtecnico });
+    } else {
+      missing.push(sid);
+    }
+  }
+
+  if (missing.length === 0) return result;
+
+  // Pasar por /api/cases/live-sync para reutilizar singleCaseCache en RAM del servidor
+  const unresolved: string[] = [];
+  for (let i = 0; i < missing.length; i += 10) {
+    const chunk = missing.slice(i, i + 10);
+    let chunkOk = false;
+    try {
+      const qs = new URLSearchParams({
+        mode: "case",
+        ids: chunk.join(","),
+        includeOpenSiblings: "0",
+        force: "0",
+      });
+      const res = await fetch(`/api/cases/live-sync?${qs.toString()}`, { cache: "no-store" });
+      if (res.ok) {
+        const body = await res.json().catch(() => null);
+        if (body?.ok && Array.isArray(body.cases)) {
+          chunkOk = true;
+          for (const row of body.cases) {
+            if (!row?.id) continue;
+            const sid = String(row.id);
+            const entry = {
+              histcliente: Array.isArray(row.histcliente) ? row.histcliente : [],
+              histtecnico: Array.isArray(row.histtecnico) ? row.histtecnico : [],
+            };
+            result.set(sid, entry);
+            if (drawerCaseHistCache.size >= 150) {
+              const oldest = drawerCaseHistCache.keys().next().value;
+              if (oldest !== undefined) drawerCaseHistCache.delete(oldest);
+            }
+            drawerCaseHistCache.set(sid, { ...entry, at: now });
+          }
+        }
+      }
+    } catch {}
+    if (!chunkOk) unresolved.push(...chunk);
+  }
+
+  if (unresolved.length > 0) {
+    const { data } = await supabase
+      .from("sek_cases")
+      .select("id, histcliente, histtecnico")
+      .in("id", unresolved);
+    for (const row of data || []) {
+      if (!row?.id) continue;
+      const sid = String(row.id);
+      const entry = {
+        histcliente: Array.isArray(row.histcliente) ? row.histcliente : [],
+        histtecnico: Array.isArray(row.histtecnico) ? row.histtecnico : [],
+      };
+      result.set(sid, entry);
+      drawerCaseHistCache.set(sid, { ...entry, at: now });
+    }
+  }
+
+  return result;
+}
 
 export function CaseHistoryDrawer({ isOpen, onClose, currentCase, highlightQuote }: CaseHistoryDrawerProps) {
   const supabase = React.useMemo(() => createClient(), []);
@@ -116,19 +195,15 @@ export function CaseHistoryDrawer({ isOpen, onClose, currentCase, highlightQuote
       let working = cases;
       const unloadedIds = working.filter(c => !c._histLoaded).map(c => c.id);
       if (unloadedIds.length > 0) {
-        const { data } = await supabase
-          .from("sek_cases")
-          .select("id, histcliente, histtecnico")
-          .in("id", unloadedIds);
-        if (Array.isArray(data) && data.length > 0) {
-          const byId = new Map(data.map((d: any) => [String(d.id), d]));
+        const byId = await fetchDrawerHistoriesCached(supabase, unloadedIds);
+        if (byId.size > 0) {
           working = working.map(c => {
             const found = byId.get(String(c.id));
             if (!found) return c;
             return {
               ...c,
-              histcliente: Array.isArray(found.histcliente) ? found.histcliente : [],
-              histtecnico: Array.isArray(found.histtecnico) ? found.histtecnico : [],
+              histcliente: found.histcliente,
+              histtecnico: found.histtecnico,
               _histLoaded: true,
             };
           });
@@ -189,11 +264,8 @@ export function CaseHistoryDrawer({ isOpen, onClose, currentCase, highlightQuote
 
     if (willExpand && target && !target._histLoaded && !target._loadingHist) {
       try {
-        const { data } = await supabase
-          .from("sek_cases")
-          .select("histcliente, histtecnico")
-          .eq("id", target.id)
-          .maybeSingle();
+        const byId = await fetchDrawerHistoriesCached(supabase, [target.id]);
+        const data = byId.get(idStr);
         setCases(prev => prev.map(c =>
           String(c.id) === idStr
             ? {
