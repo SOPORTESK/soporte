@@ -1303,21 +1303,18 @@ export function InboxClient({
       }
     };
 
-    /* Verificación ultraliviana de IDs disponibles en Soporte Avanzado (15s, solo IDs ~300 bytes) */
+    /* Verificación ultraliviana de IDs en Soporte Avanzado vía caché compartida del servidor (evita golpear PostgREST directo) */
+    let lastSoporteSyncAt = Date.now();
     const syncSoporteAvanzadoIds = async () => {
       if (containerType !== "soporte-avanzado" || !isMounted) return;
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      lastSoporteSyncAt = Date.now();
       try {
-        const { data: liveIds, error: idErr } = await supabase
-          .from("sek_cases")
-          .select("id")
-          .eq("estado", "escalado")
-          .is("assigned_to", null)
-          .neq("canal", "simulator")
-          .neq("es_test", true)
-          .limit(300);
-        if (idErr || !Array.isArray(liveIds) || !isMounted) return;
-        const liveSet = new Set(liveIds.map((r: any) => String(r.id)));
+        const res = await fetch("/api/cases/live-sync?mode=escalated-ids", { cache: "no-store" });
+        if (!res.ok || !isMounted) return;
+        const body = await res.json().catch(() => null);
+        if (!body?.ok || !Array.isArray(body.ids) || !isMounted) return;
+        const liveSet = new Set<string>(body.ids.map((id: any) => String(id)));
         const curIds = casesRef.current
           .filter(c => String(c.estado || "").toLowerCase() === "escalado" && !c.assigned_to)
           .map(c => String(c.id));
@@ -1377,32 +1374,42 @@ export function InboxClient({
     const soporteTimer = containerType === "soporte-avanzado"
       ? setInterval(() => {
           if (!isTabVisible()) return;
+          const minGap = realtimeHealthy ? 90000 : 25000;
+          if (Date.now() - lastSoporteSyncAt < minGap) return;
           syncSoporteAvanzadoIds();
-        }, 20000)
+        }, 15000)
       : null;
 
-    /* Polling adaptativo de respaldo: cada 45s si Realtime está activo, cada 8s si falla */
+    /* Polling adaptativo de respaldo: cada 120s si Realtime está activo, cada 15s si falla */
     const poll = setInterval(() => {
       if (!isTabVisible()) return;
-      const minGap = realtimeHealthy ? 45000 : 8000;
+      const minGap = realtimeHealthy ? 120000 : 15000;
       if (Date.now() - lastRefetch < minGap) return;
       doRefetch(false);
-    }, 5000);
+    }, 10000);
 
-    /* Refetch al volver a la ventana (pasa por el chequeo liviano de 60 bytes) */
+    /* Refetch al volver a la ventana con enfriamiento de 30s para no disparar consultas en cada Alt-Tab */
     const handleFocus = () => {
-      if (containerType === "soporte-avanzado") syncSoporteAvanzadoIds();
-      doRefetch(false);
+      if (containerType === "soporte-avanzado" && Date.now() - lastSoporteSyncAt >= 45000) {
+        syncSoporteAvanzadoIds();
+      }
+      if (Date.now() - lastRefetch >= 30000) {
+        doRefetch(false);
+      }
     };
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        if (containerType === "soporte-avanzado") syncSoporteAvanzadoIds();
-        doRefetch(false);
+        if (containerType === "soporte-avanzado" && Date.now() - lastSoporteSyncAt >= 45000) {
+          syncSoporteAvanzadoIds();
+        }
+        if (Date.now() - lastRefetch >= 30000) {
+          doRefetch(false);
+        }
       }
     };
     const handleRealtimeReconnected = () => {
       if (containerType === "soporte-avanzado") syncSoporteAvanzadoIds();
-      doRefetch(true);
+      doRefetch(false);
     };
     window.addEventListener("cases_realtime_reconnected", handleRealtimeReconnected);
     window.addEventListener("focus", handleFocus);
