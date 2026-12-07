@@ -345,7 +345,7 @@ export function SidebarUserPanel({
     let lastTeamFetch = Date.now();
     fetchTeam();
     const handleTeamFocus = () => {
-      if (Date.now() - lastTeamFetch > 120000) {
+      if (Date.now() - lastTeamFetch > 600000) {
         lastTeamFetch = Date.now();
         fetchTeam();
       }
@@ -430,15 +430,27 @@ export function SidebarUserPanel({
 
     let debounceTimer: any = null;
     let lastActiveChatsCheck = Date.now();
+    const ownEmailLower = safeAgent.email.toLowerCase();
     const debouncedCheck = (payload?: any) => {
-      if (payload?.eventType === "UPDATE") {
-        if (payload.action === "deltaEntry" && !payload.new?.estado && payload.new?.assigned_to === undefined) {
-          return;
-        }
-        if (payload.new && payload.old && payload.old.estado !== undefined) {
-          if (payload.new.estado === payload.old.estado && payload.new.assigned_to === payload.old.assigned_to) {
+      if (payload) {
+        if (payload.eventType === "UPDATE") {
+          if (payload.action === "deltaEntry" && !payload.new?.estado && payload.new?.assigned_to === undefined) {
             return;
           }
+          if (payload.new && payload.old && payload.old.estado !== undefined) {
+            if (payload.new.estado === payload.old.estado && payload.new.assigned_to === payload.old.assigned_to) {
+              return;
+            }
+          }
+        }
+        // Ignorar eventos de casos que pertenecen claramente a otros agentes
+        const newAssigned = payload.new?.assigned_to;
+        const oldAssigned = payload.old?.assigned_to;
+        if (newAssigned !== undefined || oldAssigned !== undefined) {
+          const involvesMe =
+            String(newAssigned || "").toLowerCase() === ownEmailLower ||
+            String(oldAssigned || "").toLowerCase() === ownEmailLower;
+          if (!involvesMe) return;
         }
       }
       if (debounceTimer) clearTimeout(debounceTimer);
@@ -450,7 +462,7 @@ export function SidebarUserPanel({
 
     checkActiveChats();
     const handleChatsFocus = () => {
-      if (Date.now() - lastActiveChatsCheck > 120000) {
+      if (Date.now() - lastActiveChatsCheck > 300000) {
         debouncedCheck();
       }
     };
@@ -919,9 +931,18 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       loadDedicatedTasks();
     };
 
-    const handleWindowFocus = () => loadDedicatedTasks();
+    let lastDedicatedTasksFetch = Date.now();
+    const handleWindowFocus = () => {
+      if (Date.now() - lastDedicatedTasksFetch > 600000) {
+        lastDedicatedTasksFetch = Date.now();
+        loadDedicatedTasks();
+      }
+    };
     const handleVisibilityChange = () => {
-      if (document.visibilityState === "visible") loadDedicatedTasks();
+      if (document.visibilityState === "visible" && Date.now() - lastDedicatedTasksFetch > 600000) {
+        lastDedicatedTasksFetch = Date.now();
+        loadDedicatedTasks();
+      }
     };
 
     loadDedicatedTasks();
@@ -1314,7 +1335,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       fetchActivity();
       setLastUpdate(new Date());
-    }, 90000);
+    }, 180000);
     return () => { clearInterval(interval); };
   }, [tab, open, fetchActivity]);
 
@@ -1451,9 +1472,10 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
     const handleUnload = () => navigator.sendBeacon("/api/profile/status", JSON.stringify({ status: "offline", email: agent.email }));
     window.addEventListener("beforeunload", handleUnload);
 
-    // Heartbeat cada 3 minutos preservando el estado real actual (solo en horario laboral y si no está ausente/offline)
+    // Heartbeat cada 5 minutos preservando el estado real actual (solo si la pestaña está visible en horario laboral)
     const heartbeat = setInterval(() => {
       if (!isWorkHoursCR()) return;
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       if (statusRef.current === "away" || statusRef.current === "offline") return;
       fetch("/api/profile/status", { 
         method: "POST", 
@@ -1461,7 +1483,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
         headers: { "Content-Type": "application/json" }, 
         body: JSON.stringify({ status: statusRef.current, email: agent.email }) 
       }).catch(() => {});
-    }, 180000);
+    }, 300000);
 
     // Idle timer — auto switch to "away" after inactivity based on official tolerance
     const timeoutMs = (toleranceMin || 15) * 60 * 1000;
