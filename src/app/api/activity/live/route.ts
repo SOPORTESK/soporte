@@ -8,11 +8,21 @@ export const revalidate = 0;
 
 let liveCache: { data: any; expires: number } | null = null;
 const LIVE_CACHE_TTL_MS = 120000;
+const AGENTS_CACHE_TTL_MS = 5 * 60_000;
+
+let dayIncrementalState: {
+  todayStr: string;
+  logsByAgent: Map<string, any[]>;
+  lastCursor: string;
+  agents: any[];
+  agentsFetchedAt: number;
+} | null = null;
 
 export async function GET(_req: NextRequest) {
   try {
     const now = new Date();
-    if (liveCache && now.getTime() < liveCache.expires) {
+    const nowMs = now.getTime();
+    if (liveCache && nowMs < liveCache.expires) {
       const res = NextResponse.json(liveCache.data);
       res.headers.set("Cache-Control", "no-store, no-cache, must-revalidate, proxy-revalidate");
       res.headers.set("X-Cache", "HIT");
@@ -20,26 +30,40 @@ export async function GET(_req: NextRequest) {
     }
 
     const supabase = createServiceClient();
-
-    // 1. Obtener todos los agentes registrados (excluyendo bots y cuentas del sistema)
-    const { data: agents, error: agentErr } = await supabase
-      .from("sek_agent_config")
-      .select("email, nombre, apellido, rol, avatar_url, modo_no_atendido, status, last_seen_at")
-      .not("email", "ilike", "%system_prompt%")
-      .not("email", "ilike", "%whatsapp_agent%")
-      .not("email", "ilike", "%technician_assistant%")
-      .not("rol", "in", '("bot","sistema")')
-      .order("nombre", { ascending: true });
-
-    if (agentErr) throw agentErr;
-
-    // 2. Obtener los eventos de actividad del día de hoy en horario de Costa Rica (-06:00)
     const todayStr = getTodayCostaRica();
     const startOfToday = `${todayStr}T00:00:00-06:00`;
 
-    const [agentLogsResults, appMappings, globalSchedule] = await Promise.all([
-      Promise.all(
-        (agents || []).map(async (ag) => {
+    // 1. Obtener agentes (cacheado 5 min en servidor persistente)
+    let agents: any[];
+    if (dayIncrementalState && nowMs - dayIncrementalState.agentsFetchedAt < AGENTS_CACHE_TTL_MS) {
+      agents = dayIncrementalState.agents;
+    } else {
+      const { data: fetchedAgents, error: agentErr } = await supabase
+        .from("sek_agent_config")
+        .select("email, nombre, apellido, rol, avatar_url, modo_no_atendido, status, last_seen_at")
+        .not("email", "ilike", "%system_prompt%")
+        .not("email", "ilike", "%whatsapp_agent%")
+        .not("email", "ilike", "%technician_assistant%")
+        .not("rol", "in", '("bot","sistema")')
+        .order("nombre", { ascending: true });
+
+      if (agentErr) throw agentErr;
+      agents = fetchedAgents || [];
+      if (dayIncrementalState) {
+        dayIncrementalState.agents = agents;
+        dayIncrementalState.agentsFetchedAt = nowMs;
+      }
+    }
+
+    // 2. Cargar eventos de hoy de forma incremental (en vez de re-descargar 300 filas x agente cada 2 min)
+    const [appMappings, globalSchedule] = await Promise.all([
+      getAppMappings(),
+      getWorkSchedule(),
+    ]);
+
+    if (!dayIncrementalState || dayIncrementalState.todayStr !== todayStr) {
+      const agentLogsResults = await Promise.all(
+        agents.map(async (ag) => {
           const { data, error } = await supabase
             .from("activity_log")
             .select("id, agent_email, agent_name, action, category, case_id, metadata, duration_ms, created_at")
@@ -50,15 +74,57 @@ export async function GET(_req: NextRequest) {
           if (error) console.error(`[live] error loading logs for ${ag.email}:`, error);
           return { email: ag.email.toLowerCase(), logs: data || [] };
         })
-      ),
-      getAppMappings(),
-      getWorkSchedule(),
-    ]);
+      );
 
-    const logsByAgent = new Map<string, any[]>();
-    for (const item of agentLogsResults) {
-      logsByAgent.set(item.email, item.logs);
+      const logsByAgent = new Map<string, any[]>();
+      let maxCursor = startOfToday;
+      for (const item of agentLogsResults) {
+        logsByAgent.set(item.email, item.logs);
+        const newest = item.logs[0]?.created_at;
+        if (newest && String(newest) > maxCursor) {
+          maxCursor = String(newest);
+        }
+      }
+
+      dayIncrementalState = {
+        todayStr,
+        logsByAgent,
+        lastCursor: maxCursor,
+        agents,
+        agentsFetchedAt: nowMs,
+      };
+    } else {
+      // Solo traer filas nuevas posteriores al último cursor (1 sola consulta diminuta para todos los agentes)
+      const { data: deltaLogs, error: deltaErr } = await supabase
+        .from("activity_log")
+        .select("id, agent_email, agent_name, action, category, case_id, metadata, duration_ms, created_at")
+        .gt("created_at", dayIncrementalState.lastCursor)
+        .order("created_at", { ascending: true })
+        .limit(500);
+
+      if (deltaErr) {
+        console.error("[live] incremental delta error:", deltaErr);
+      } else if (Array.isArray(deltaLogs) && deltaLogs.length > 0) {
+        for (const row of deltaLogs) {
+          const email = String(row?.agent_email || "").trim().toLowerCase();
+          if (!email) continue;
+          const existing = dayIncrementalState.logsByAgent.get(email) || [];
+          const rowId = row?.id;
+          const alreadyExists = rowId !== undefined && rowId !== null
+            ? existing.some((e) => e?.id === rowId)
+            : existing.some((e) => e?.created_at === row?.created_at && e?.action === row?.action);
+          if (!alreadyExists) {
+            const next = [row, ...existing].slice(0, 300);
+            dayIncrementalState.logsByAgent.set(email, next);
+          }
+          if (row?.created_at && String(row.created_at) > dayIncrementalState.lastCursor) {
+            dayIncrementalState.lastCursor = String(row.created_at);
+          }
+        }
+      }
     }
+
+    const logsByAgent = dayIncrementalState.logsByAgent;
 
     // 3. Mapear estado en vivo por agente
     const liveAgents = (agents || []).map((ag) => {
