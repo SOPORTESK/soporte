@@ -19,6 +19,7 @@ import {
   Timer,
   Check,
   Building2,
+  Moon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AgentWorkManagement } from "@/components/admin/agent-work-management";
@@ -59,6 +60,8 @@ interface OverviewResponse {
     teamPunctualityRate: number;
     teamDailyGoalComplianceRate: number;
     totalPendingOvertimeMin: number;
+    totalRedHoursMin?: number;
+    redHoursAgentsTodayCount?: number;
   };
   agents: ScheduleTeamAgentItem[];
   smartFeed: Array<{
@@ -449,6 +452,17 @@ export function SmartScheduleHub({
                   ? `${fmtMin(kpis.totalPendingOvertimeMin)} fuera de turno por revisar`
                   : "Sin extras pendientes de revisión"}
               </p>
+              {(kpis?.totalRedHoursMin || 0) >= 5 && (
+                <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400 flex items-center gap-1 pt-0.5">
+                  <Moon className="h-3 w-3 shrink-0" />
+                  <span>
+                    {fmtMin(kpis?.totalRedHoursMin || 0)} horas rojas (2×)
+                    {(kpis?.redHoursAgentsTodayCount || 0) > 0
+                      ? ` · ${kpis?.redHoursAgentsTodayCount} hoy`
+                      : ""}
+                  </span>
+                </p>
+              )}
             </div>
           </div>
 
@@ -486,8 +500,16 @@ export function SmartScheduleHub({
                           <span className="text-xs font-black text-foreground">
                             {item.agentName}
                           </span>
-                          <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-md bg-muted text-muted-foreground">
-                            {item.kind === "shift_change"
+                          <span
+                            className={`text-[10px] font-bold uppercase px-2 py-0.5 rounded-md ${
+                              item.kind === "red_hours"
+                                ? "bg-rose-500/15 text-rose-700 dark:text-rose-300 border border-rose-500/30"
+                                : "bg-muted text-muted-foreground"
+                            }`}
+                          >
+                            {item.kind === "red_hours"
+                              ? "Hora Roja · 2×"
+                              : item.kind === "shift_change"
                               ? "Cambio de horario"
                               : item.kind === "compensated_late"
                               ? "Repuesto"
@@ -624,6 +646,24 @@ export function SmartScheduleHub({
                           />
                         </div>
 
+                        {today?.offSchedule && today.offSchedule.totalActiveOffScheduleMinutes >= 5 && (
+                          <div className="flex items-center gap-1.5 flex-wrap">
+                            {today.offSchedule.redMinutes >= 5 ? (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                                <span className="h-1.5 w-1.5 rounded-full bg-rose-500 shrink-0" />
+                                Rojas 2× · {fmtMin(today.offSchedule.redMinutes)}
+                                <span className="font-mono opacity-80">
+                                  (= {fmtMin(today.offSchedule.equivalentCompensationMinutes)} eq.)
+                                </span>
+                              </span>
+                            ) : (
+                              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-violet-500/12 text-violet-700 dark:text-violet-300 border border-violet-500/25">
+                                Extra 1.5× · {fmtMin(today.offSchedule.dayExtraMinutes)}
+                              </span>
+                            )}
+                          </div>
+                        )}
+
                         <div className="flex items-center gap-1.5 flex-wrap pt-0.5">
                           {sug && (
                             <button
@@ -727,7 +767,15 @@ export function SmartScheduleHub({
                                 <span className="font-mono font-black text-foreground block">
                                   {fmt12(today.firstLoginHHMM)}
                                 </span>
-                                {ag.insights.shiftChangeDetectedToday ? (
+                                {(today.offSchedule?.redNightMinutes || 0) >= 5 ? (
+                                  <span
+                                    title={today.offSchedule?.segments.map((s) => `${fmt12(s.startHHMM)}–${fmt12(s.endHHMM)} (${fmtMin(s.minutes)}) · ${s.legalRef}`).join("\n")}
+                                    className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30"
+                                  >
+                                    <Moon className="h-2.5 w-2.5" />
+                                    Franja Nocturna 2×
+                                  </span>
+                                ) : ag.insights.shiftChangeDetectedToday ? (
                                   <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-sky-500/15 text-sky-400 border border-sky-500/30">
                                     <Timer className="h-2.5 w-2.5" />
                                     Cambio {(today.entryDeltaMinutes || 0) < 0 ? "-" : "+"}
@@ -804,6 +852,33 @@ export function SmartScheduleHub({
                               >
                                 {balMin >= 0 ? `+${fmtMin(balMin)}` : `-${fmtMin(Math.abs(balMin))}`} ({daysWindow}d)
                               </span>
+                              {today?.offSchedule && today.offSchedule.totalActiveOffScheduleMinutes >= 5 && (
+                                <div className="pt-0.5 space-y-0.5">
+                                  {today.offSchedule.redMinutes >= 5 ? (
+                                    <span
+                                      title={today.offSchedule.segments
+                                        .map((s) => `${fmt12(s.startHHMM)}–${fmt12(s.endHHMM)} (${fmtMin(s.minutes)}) · ${s.legalRef}`)
+                                        .join("\n")}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30"
+                                    >
+                                      <span className="h-1.5 w-1.5 rounded-full bg-rose-500 shrink-0" />
+                                      Rojas 2× · {fmtMin(today.offSchedule.redMinutes)}
+                                      <span className="font-mono font-semibold opacity-80">
+                                        (= {fmtMin(today.offSchedule.equivalentCompensationMinutes)} eq.)
+                                      </span>
+                                    </span>
+                                  ) : (
+                                    <span
+                                      title={today.offSchedule.segments
+                                        .map((s) => `${fmt12(s.startHHMM)}–${fmt12(s.endHHMM)} (${fmtMin(s.minutes)}) · ${s.legalRef}`)
+                                        .join("\n")}
+                                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-violet-500/10 text-violet-700 dark:text-violet-300 border border-violet-500/25"
+                                    >
+                                      Fuera turno 1.5× · {fmtMin(today.offSchedule.dayExtraMinutes)}
+                                    </span>
+                                  )}
+                                </div>
+                              )}
                               {today?.compensationDetail ? (
                                 <span className="text-[10px] text-teal-400 block max-w-[200px] whitespace-normal">
                                   {today.compensationDetail}
