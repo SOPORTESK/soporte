@@ -22,6 +22,7 @@ import {
   X,
   UserCheck,
   Building2,
+  Moon,
 } from "lucide-react";
 import { toast } from "sonner";
 import { AgentScheduleCard } from "@/components/admin/agent-schedule-card";
@@ -45,11 +46,15 @@ interface AttendanceSummary {
   absentDaysCount: number;
   totalOvertimeApprovedMin: number;
   totalOvertimePendingMin: number;
+  totalRedHoursMinutes?: number;
+  totalOffScheduleDayExtraMinutes?: number;
+  totalEquivalentCompensationMinutes?: number;
+  redHoursDaysCount?: number;
 }
 
 type SubTabKey = "asistencia" | "horas_extras" | "horario";
 type PeriodPreset = "7" | "15" | "30" | "custom";
-type RowFilter = "all" | "worked" | "late" | "overtime" | "absent";
+type RowFilter = "all" | "worked" | "late" | "overtime" | "red_hours" | "absent";
 
 export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManagementProps) {
   const [activeSubTab, setActiveSubTab] = useState<SubTabKey>("asistencia");
@@ -306,6 +311,11 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
       "Pausas/Descanso (min)",
       "Inactivo en Turno (min)",
       "Horas Extras (min)",
+      "Horas Rojas 2x (min)",
+      "Extra Diurna 1.5x (min)",
+      "Equivalente Compensacion (min)",
+      "Ventana Fuera de Horario",
+      "Base Legal CR",
       "Estado Horas Extras",
       "Estado Asistencia",
     ];
@@ -324,6 +334,15 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
       r.breakMinutes,
       r.idleMinutes,
       r.overtimeMinutes,
+      r.offSchedule?.redMinutes || 0,
+      r.offSchedule?.dayExtraMinutes || 0,
+      r.offSchedule?.equivalentCompensationMinutes || 0,
+      r.offSchedule?.segments?.length
+        ? r.offSchedule.segments.map((s) => `${s.startHHMM}-${s.endHHMM} (${s.multiplier}x)`).join(" | ")
+        : "—",
+      r.offSchedule?.segments?.length
+        ? Array.from(new Set(r.offSchedule.segments.map((s) => s.legalRef))).join(" ; ")
+        : "—",
       r.overtimeStatus === "approved"
         ? "Aprobada"
         : r.overtimeStatus === "pending"
@@ -354,6 +373,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
       if (rowFilter === "worked") return r.activeMinutes > 0 || r.justifiedMinutes > 0;
       if (rowFilter === "late") return r.lateMinutes > 0;
       if (rowFilter === "overtime") return r.overtimeMinutes >= 5;
+      if (rowFilter === "red_hours") return (r.offSchedule?.redMinutes || 0) >= 5;
       if (rowFilter === "absent") return r.status === "ausente" || r.earlyLeaveMinutes > 0;
       return true;
     });
@@ -721,6 +741,15 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                     · Abrir →
                   </span>
                 </p>
+                {(summary.totalRedHoursMinutes || 0) >= 5 && (
+                  <p className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 mt-0.5 flex items-center gap-1">
+                    <Moon className="h-2.5 w-2.5 shrink-0" />
+                    <span>
+                      Rojas 2×: {formatMin(summary.totalRedHoursMinutes || 0)}
+                      {" · "}Eq. {formatMin(summary.totalEquivalentCompensationMinutes || 0)}
+                    </span>
+                  </p>
+                )}
               </div>
               <div className="h-8 w-8 rounded-lg bg-violet-500/12 text-violet-600 dark:text-violet-400 grid place-items-center shrink-0">
                 <Timer className="h-4 w-4" />
@@ -751,6 +780,9 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                     { id: "worked", label: "Laborados" },
                     { id: "late", label: `Tardías (${summary.lateDaysCount})` },
                     { id: "overtime", label: "Extras" },
+                    ...((summary.totalRedHoursMinutes || 0) >= 5
+                      ? [{ id: "red_hours" as RowFilter, label: `Horas Rojas (${summary.redHoursDaysCount || 0})` }]
+                      : []),
                     { id: "absent", label: "Incidencias" },
                   ] as { id: RowFilter; label: string }[]
                 ).map((f) => (
@@ -828,29 +860,47 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                           </div>
                         )}
 
-                        {row.overtimeMinutes >= 5 && (
-                          <div className="flex items-center justify-between gap-2 pt-1">
-                            <span className="text-xs font-mono font-bold text-violet-600 dark:text-violet-300">
-                              Extra +{formatMin(row.overtimeMinutes)} ({row.overtimeStatus})
-                            </span>
-                            {row.overtimeStatus === "pending" && (
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  disabled={isProcessing}
-                                  onClick={() => handleOvertimeDecision(row, "approved")}
-                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-50"
-                                >
-                                  Autorizar
-                                </button>
-                                <button
-                                  type="button"
-                                  disabled={isProcessing}
-                                  onClick={() => handleOvertimeDecision(row, "rejected")}
-                                  className="px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-600 text-[11px] font-bold disabled:opacity-50"
-                                >
-                                  Rechazar
-                                </button>
+                        {(row.overtimeMinutes >= 5 || (row.offSchedule?.totalActiveOffScheduleMinutes || 0) >= 5) && (
+                          <div className="space-y-1.5 pt-1">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="text-xs font-mono font-bold text-violet-600 dark:text-violet-300">
+                                Extra +{formatMin(row.overtimeMinutes)} ({row.overtimeStatus})
+                              </span>
+                              {row.overtimeStatus === "pending" && (
+                                <div className="flex items-center gap-1.5">
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleOvertimeDecision(row, "approved")}
+                                    className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-50"
+                                  >
+                                    Autorizar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleOvertimeDecision(row, "rejected")}
+                                    className="px-2.5 py-1 rounded-lg border border-rose-500/30 text-rose-600 text-[11px] font-bold disabled:opacity-50"
+                                  >
+                                    Rechazar
+                                  </button>
+                                </div>
+                              )}
+                            </div>
+                            {row.offSchedule && row.offSchedule.redMinutes >= 5 && (
+                              <div className="flex items-center gap-1.5 flex-wrap text-[10px]">
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                                  <span className="h-1.5 w-1.5 rounded-full bg-rose-500" />
+                                  Horas Rojas 2× · {formatMin(row.offSchedule.redMinutes)}
+                                </span>
+                                {row.offSchedule.dayExtraMinutes >= 5 && (
+                                  <span className="font-mono text-muted-foreground">
+                                    + Diurna 1.5× {formatMin(row.offSchedule.dayExtraMinutes)}
+                                  </span>
+                                )}
+                                <span className="font-mono font-semibold text-foreground/80">
+                                  · Eq. {formatMin(row.offSchedule.equivalentCompensationMinutes)}
+                                </span>
                               </div>
                             )}
                           </div>
@@ -889,12 +939,17 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                       };
 
                       const isOffOrLeave = !row.isWorkDay && row.activeMinutes === 0;
+                      const hasRedHours = (row.offSchedule?.redMinutes || 0) >= 5;
 
                       return (
                         <tr
                           key={row.date}
                           className={`transition-colors ${
-                            isOffOrLeave ? "bg-muted/10 text-muted-foreground" : "hover:bg-muted/20"
+                            hasRedHours
+                              ? "border-l-2 border-l-rose-500/80 bg-rose-500/[0.03] hover:bg-rose-500/[0.06]"
+                              : isOffOrLeave
+                              ? "bg-muted/10 text-muted-foreground"
+                              : "hover:bg-muted/20"
                           }`}
                         >
                           {/* 1. Fecha compacta */}
@@ -1091,44 +1146,99 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                             )}
                           </td>
 
-                          {/* 5. Horas Extras (>= 5m para evitar ruido de +1m) */}
+                          {/* 5. Horas Extras y Horas Rojas CR (>= 5m para evitar ruido) */}
                           <td className="py-2.5 px-2 whitespace-nowrap">
-                            {row.overtimeMinutes >= 5 ? (
-                              <div className="inline-flex items-center gap-1.5">
-                                <span className="font-mono font-bold text-xs text-violet-700 dark:text-violet-300 tabular-nums">
-                                  +{formatMin(row.overtimeMinutes)}
-                                </span>
-                                {row.overtimeStatus === "approved" && (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
-                                    Autorizada
+                            {row.overtimeMinutes >= 5 || (row.offSchedule?.totalActiveOffScheduleMinutes || 0) >= 5 ? (
+                              <div className="space-y-1">
+                                <div className="inline-flex items-center gap-1.5">
+                                  <span
+                                    className={`font-mono font-bold text-xs tabular-nums ${
+                                      hasRedHours
+                                        ? "text-rose-700 dark:text-rose-300"
+                                        : "text-violet-700 dark:text-violet-300"
+                                    }`}
+                                  >
+                                    +{formatMin(row.overtimeMinutes)}
                                   </span>
-                                )}
-                                {row.overtimeStatus === "pending" && (
-                                  <div className="inline-flex items-center gap-1">
-                                    <button
-                                      type="button"
-                                      disabled={isProcessing}
-                                      onClick={() => handleOvertimeDecision(row, "approved")}
-                                      className="p-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer disabled:opacity-50"
-                                      title="Autorizar horas extras"
-                                    >
-                                      <Check className="h-3 w-3" />
-                                    </button>
-                                    <button
-                                      type="button"
-                                      disabled={isProcessing}
-                                      onClick={() => handleOvertimeDecision(row, "rejected")}
-                                      className="p-1 rounded border border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
-                                      title="Rechazar horas extras"
-                                    >
-                                      <X className="h-3 w-3" />
-                                    </button>
+                                  {row.overtimeStatus === "approved" && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-emerald-500/12 text-emerald-700 dark:text-emerald-300">
+                                      Autorizada
+                                    </span>
+                                  )}
+                                  {row.overtimeStatus === "pending" && (
+                                    <div className="inline-flex items-center gap-1">
+                                      <button
+                                        type="button"
+                                        disabled={isProcessing}
+                                        onClick={() => handleOvertimeDecision(row, "approved")}
+                                        className="p-1 rounded bg-emerald-600 hover:bg-emerald-500 text-white transition-colors cursor-pointer disabled:opacity-50"
+                                        title="Autorizar horas extras"
+                                      >
+                                        <Check className="h-3 w-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isProcessing}
+                                        onClick={() => handleOvertimeDecision(row, "rejected")}
+                                        className="p-1 rounded border border-rose-500/30 text-rose-600 dark:text-rose-400 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-50"
+                                        title="Rechazar horas extras"
+                                      >
+                                        <X className="h-3 w-3" />
+                                      </button>
+                                    </div>
+                                  )}
+                                  {row.overtimeStatus === "rejected" && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300">
+                                      Rechazada
+                                    </span>
+                                  )}
+                                </div>
+
+                                {row.offSchedule && (
+                                  <div
+                                    className="space-y-0.5"
+                                    title={row.offSchedule.segments
+                                      .map(
+                                        (s) =>
+                                          `${format24ToAmPm(s.startHHMM)}–${format24ToAmPm(s.endHHMM)} (${formatMin(s.minutes)}) · ${s.legalRef}`
+                                      )
+                                      .join("\n")}
+                                  >
+                                    {row.offSchedule.redMinutes >= 5 && (
+                                      <div className="flex items-center gap-1.5 flex-wrap">
+                                        <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300 border border-rose-500/30">
+                                          <span className="h-1.5 w-1.5 rounded-full bg-rose-500 shrink-0" />
+                                          Rojas 2× · {formatMin(row.offSchedule.redMinutes)}
+                                        </span>
+                                        {row.offSchedule.segments
+                                          .filter((s) => s.multiplier === 2.0)
+                                          .slice(0, 2)
+                                          .map((s, idx) => (
+                                            <span key={idx} className="text-[10px] font-mono text-muted-foreground">
+                                              {format24ToAmPm(s.startHHMM)}–{format24ToAmPm(s.endHHMM)}
+                                            </span>
+                                          ))}
+                                      </div>
+                                    )}
+                                    {row.offSchedule.dayExtraMinutes >= 5 && (
+                                      <div className="text-[10px] font-mono text-muted-foreground">
+                                        Diurna 1.5× · {formatMin(row.offSchedule.dayExtraMinutes)}
+                                        {row.offSchedule.segments
+                                          .filter((s) => s.multiplier === 1.5)
+                                          .slice(0, 1)
+                                          .map((s, idx) => (
+                                            <span key={idx}>
+                                              {" "}({format24ToAmPm(s.startHHMM)}–{format24ToAmPm(s.endHHMM)})
+                                            </span>
+                                          ))}
+                                      </div>
+                                    )}
+                                    {row.offSchedule.equivalentCompensationMinutes >= 5 && (
+                                      <div className="text-[10px] font-mono font-semibold text-foreground/75">
+                                        Eq. compensación: {formatMin(row.offSchedule.equivalentCompensationMinutes)}
+                                      </div>
+                                    )}
                                   </div>
-                                )}
-                                {row.overtimeStatus === "rejected" && (
-                                  <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-rose-500/12 text-rose-700 dark:text-rose-300">
-                                    Rechazada
-                                  </span>
                                 )}
                               </div>
                             ) : (
