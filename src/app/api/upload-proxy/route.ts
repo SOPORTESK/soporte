@@ -23,9 +23,40 @@ export async function POST(req: NextRequest) {
 
     const supabase = createClient(supabaseUrl, serviceRoleKey);
 
-    const ext = file.name.split(".").pop() || "bin";
-    const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-    const filePath = customPath || `${folder}/${Date.now()}_${cleanName}`;
+    const safeFolder = folder
+      .split("/")
+      .map((seg) => seg.trim().replace(/[^a-zA-Z0-9._-]/g, "_"))
+      .filter((seg) => seg && seg !== "." && seg !== "..")
+      .join("/") || "attachments";
+
+    const cleanName = (file.name || "archivo.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const safeCustomPath = customPath
+      ? customPath
+          .split("/")
+          .map((seg) => seg.trim().replace(/[^a-zA-Z0-9._-]/g, "_"))
+          .filter((seg) => seg && seg !== "." && seg !== "..")
+          .join("/")
+      : null;
+
+    const filePath = safeCustomPath || `${safeFolder}/${Date.now()}_${cleanName}`;
+
+    const rawMime = ((formData.get("contentType") as string) || file.type || "").split(";")[0].trim();
+    const ext = cleanName.split(".").pop()?.toLowerCase() || "";
+    const inferredAudioMime =
+      !rawMime || rawMime === "application/octet-stream"
+        ? ext === "ogg" || ext === "opus"
+          ? "audio/ogg"
+          : ext === "m4a"
+          ? "audio/mp4"
+          : ext === "mp3"
+          ? "audio/mpeg"
+          : ext === "wav"
+          ? "audio/wav"
+          : cleanName.startsWith("nota_voz") && ext === "webm"
+          ? "audio/webm"
+          : ""
+        : "";
+    const contentType = rawMime || inferredAudioMime || "application/octet-stream";
 
     const arrayBuffer = await file.arrayBuffer();
     const buffer = Buffer.from(arrayBuffer);
@@ -33,7 +64,8 @@ export async function POST(req: NextRequest) {
     const { error: upErr } = await supabase.storage
       .from("attachments")
       .upload(filePath, buffer, {
-        contentType: file.type || "application/octet-stream",
+        contentType,
+        cacheControl: "31536000",
         upsert: true,
       });
 
@@ -48,7 +80,7 @@ export async function POST(req: NextRequest) {
       url: pubData.publicUrl,
       fileName: file.name,
       fileSize: file.size,
-      mediaType: file.type || "application/octet-stream",
+      mediaType: contentType,
     });
   } catch (err: any) {
     return NextResponse.json({ error: err.message || "Error interno al procesar subida" }, { status: 500 });
