@@ -259,6 +259,7 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
   if (!isOpen) return null;
 
   const panelContent = (
+    <>
       <div
         className={
           embedded
