@@ -228,6 +228,7 @@ export async function saveAgentSchedule(
     // Si se desactiva el personalizado, se elimina o se marca custom: false
     delete agentSchedules[normalizedEmail];
   }
+
   const val = JSON.stringify({
     ...existing,
     agentSchedules,
@@ -456,6 +457,7 @@ export async function insertActivityLog(entry: ActivityLog): Promise<void> {
     }
     recentInsertsCache.set(idleKey, now);
   }
+
   const dedupKey = `${normEmail}|${normAction}`;
   const lastInsert = recentInsertsCache.get(dedupKey);
   if (lastInsert && (now - lastInsert < 60000)) {

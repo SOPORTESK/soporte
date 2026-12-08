@@ -327,14 +327,43 @@ async function createWindow() {
     });
   }
 
-  // Links externos se abren en el navegador del sistema
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (!isAppOrigin(url)) {
-      shell.openExternal(url);
-      return { action: 'deny' };
-    }
-    return { action: 'allow' };
-  });
+  // Ventanas secundarias del mismo origen (popouts de Chat Interno, Agenda, Garantías, Actividad)
+  // se abren como ventanas independientes nativas compartiendo la sesión; links externos van al navegador.
+  const configureChildWindow = (targetContents) => {
+    targetContents.setWindowOpenHandler(({ url }) => {
+      if (!isAppOrigin(url)) {
+        shell.openExternal(url);
+        return { action: 'deny' };
+      }
+      return {
+        action: 'allow',
+        overrideBrowserWindowOptions: {
+          icon: APP_ICON,
+          backgroundColor: '#090d16',
+          autoHideMenuBar: true,
+          minWidth: 380,
+          minHeight: 460,
+          webPreferences: {
+            preload: path.join(__dirname, 'preload.cjs'),
+            nodeIntegration: false,
+            contextIsolation: true,
+            partition: 'persist:sekunet',
+            backgroundThrottling: false,
+          },
+        },
+      };
+    });
+
+    targetContents.on('did-create-window', (childWin) => {
+      try {
+        childWin.setMenuBarVisibility(false);
+        childWin.setAutoHideMenuBar(true);
+      } catch {}
+      configureChildWindow(childWin.webContents);
+    });
+  };
+
+  configureChildWindow(win.webContents);
 
   // ─── MANEJO DE ERRORES Y AUTO-RECUPERACIÓN ─────────────────────────────────
   let reloadAttempts = 0;

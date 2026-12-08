@@ -227,6 +227,7 @@ export async function GET(req: NextRequest) {
             .gte("updated_at", sinceIso)
             .order("updated_at", { ascending: false })
             .limit(80);
+
           if (!deltaErr && Array.isArray(deltaRows) && deltaRows.length < 80) {
             cases = deltaRows;
             setBoundedCache(deltaListCache, deltaKey, { cases: deltaRows, at: Date.now() }, 40);

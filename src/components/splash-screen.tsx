@@ -10,7 +10,10 @@ export function SplashScreen() {
       typeof window !== "undefined" &&
       (Boolean((window as any).electronAPI?.isElectron) ||
         navigator.userAgent.toLowerCase().includes("electron"));
-    if (isElectron || (typeof window !== "undefined" && sessionStorage.getItem("splash_shown") === "1")) {
+    const isPopout =
+      typeof window !== "undefined" &&
+      window.location.pathname.startsWith("/popout");
+    if (isElectron || isPopout || (typeof window !== "undefined" && sessionStorage.getItem("splash_shown") === "1")) {
       setPhase("gone");
       return;
     }

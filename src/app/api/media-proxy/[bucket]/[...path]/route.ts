@@ -88,6 +88,7 @@ function setRamCachedMedia(key: string, item: MediaCacheItem) {
   const cache = getMediaCache();
   if (cache.has(key)) cache.delete(key);
   cache.set(key, item);
+
   let totalBytes = 0;
   cache.forEach((v) => {
     totalBytes += v.buf.byteLength;

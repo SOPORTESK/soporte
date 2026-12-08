@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { Camera, Lock, Eye, EyeOff, Check, X, ChevronUp, ChevronDown, ChevronLeft, Circle, LogOut, Activity as ActivityIcon, FileText, ChevronRight, X as XIcon, RefreshCw, Wrench, Coffee, Timer, BarChart3, Package, LayoutDashboard, ClipboardList, Sparkles, UserPlus, Briefcase, GraduationCap, Users, Utensils, Sandwich, Bath, Square, Trash2, Clock, CheckCircle2, Calendar, Maximize2, Minimize2, Plus, UserCheck, Save, MessageSquare, Search, Play, Layers, ShieldCheck, Phone, Settings, User } from "lucide-react";
+import { Camera, Lock, Eye, EyeOff, Check, X, ChevronUp, ChevronDown, ChevronLeft, Circle, LogOut, Activity as ActivityIcon, FileText, ChevronRight, X as XIcon, RefreshCw, Wrench, Coffee, Timer, BarChart3, Package, LayoutDashboard, ClipboardList, Sparkles, UserPlus, Briefcase, GraduationCap, Users, Utensils, Sandwich, Bath, Square, Trash2, Clock, CheckCircle2, Calendar, Maximize2, Minimize2, Plus, UserCheck, Save, MessageSquare, Search, Play, Layers, ShieldCheck, Phone, Settings, User, ExternalLink } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeCasesRealtime, subscribeAgentsRealtime, emitAgentBroadcastClient } from "@/lib/cases-realtime-bus";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
@@ -17,6 +17,7 @@ import { AgendaEvent, AgendaTask } from "@/app/api/agenda/route";
 import { InternalChatView } from "@/components/internal-chat/internal-chat-view";
 import { buildDirectChannelId } from "@/lib/internal-chat-types";
 import { ManualTasksManagerModal, ManualTaskItem as DedicatedTaskItem, getTaskIconComponent, getTaskIconColor, Toilet } from "@/components/admin/manual-tasks-manager-modal";
+import { openSekunetPopout } from "@/lib/popout";
 
 interface Agent {
   email: string;
@@ -1884,26 +1885,38 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                 onNewMessageSent={() => loadChatConversations()}
                 isExpanded={false}
                 onToggleExpand={() => setTeamChatExpanded(true)}
+                onPopOut={() => openSekunetPopout("chat-interno", { channel: selectedChat.channelId, compact: true })}
               />
             </div>
           )}
 
           {tab === "team" && !selectedChat && !teamChatExpanded && (
             <div className="p-3 space-y-3">
-              {/* Barra superior con botón para ampliar ventana */}
-              <div className="flex items-center justify-between pb-1">
-                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Canales & Chats
+              {/* Barra superior con botón para ampliar o sacar ventana */}
+              <div className="flex items-center justify-between gap-1.5 pb-1">
+                <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">
+                  Canales &amp; Chats
                 </span>
-                <button
-                  type="button"
-                  onClick={() => setTeamChatExpanded(true)}
-                  className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-violet-600/10 hover:bg-violet-600/20 text-violet-400 border border-violet-500/25 text-[11px] font-bold transition-all cursor-pointer shadow-xs"
-                  title="Ampliar ventana de mensajes internos"
-                >
-                  <Maximize2 className="h-3 w-3" />
-                  <span>Ampliar ventana</span>
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openSekunetPopout("chat-interno", { compact: false })}
+                    className="flex items-center gap-1 px-2 py-1 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-violet-400 border border-border/60 text-[10.5px] font-bold transition-all cursor-pointer"
+                    title="Abrir mensajería de equipo en ventana independiente"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Ventana</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setTeamChatExpanded(true)}
+                    className="flex items-center gap-1 px-2 py-1 rounded-xl bg-violet-600/10 hover:bg-violet-600/20 text-violet-400 border border-violet-500/25 text-[10.5px] font-bold transition-all cursor-pointer shadow-xs"
+                    title="Ampliar ventana de mensajes internos"
+                  >
+                    <Maximize2 className="h-3 w-3" />
+                    <span>Ampliar</span>
+                  </button>
+                </div>
               </div>
               {/* CANAL GENERAL DE EQUIPO (DESTACADO) */}
               <div
@@ -1930,11 +1943,24 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                     </div>
                   </div>
 
-                  {(chatUnreadCounts["group_general"] || 0) > 0 && (
-                    <span className="px-2 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-black shrink-0 shadow-sm">
-                      {chatUnreadCounts["group_general"]}
-                    </span>
-                  )}
+                  <div className="flex items-center gap-1 shrink-0">
+                    {(chatUnreadCounts["group_general"] || 0) > 0 && (
+                      <span className="px-2 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-black shrink-0 shadow-sm">
+                        {chatUnreadCounts["group_general"]}
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        openSekunetPopout("chat-interno", { channel: "group_general", compact: true });
+                      }}
+                      className="h-7 w-7 rounded-lg opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-violet-400 hover:bg-violet-500/15 grid place-items-center transition-all cursor-pointer"
+                      title="Sacar # General a ventana aparte"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
                 </div>
               </div>
 
@@ -1988,7 +2014,18 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="flex items-center gap-1 shrink-0">
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openSekunetPopout("chat-interno", { channel: channelId, compact: true });
+                            }}
+                            className="h-7 w-7 rounded-lg opacity-0 group-hover:opacity-100 text-muted-foreground hover:text-violet-400 hover:bg-violet-500/15 grid place-items-center transition-all cursor-pointer"
+                            title={`Sacar chat con ${n} a ventana aparte`}
+                          >
+                            <ExternalLink className="h-3.5 w-3.5" />
+                          </button>
                           {unread > 0 ? (
                             <span className="px-2 py-0.5 rounded-full bg-violet-600 text-white text-[10px] font-black shadow-sm">
                               {unread}
@@ -2511,12 +2548,12 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                 </div>
 
                 {/* 5. Footer Compacto de Acciones */}
-                <div className="shrink-0 px-3 py-2.5 border-t border-slate-200/80 dark:border-white/[0.07] bg-white/85 dark:bg-slate-950/90 backdrop-blur-xl grid grid-cols-2 gap-2 sticky bottom-0 z-20">
+                <div className="shrink-0 px-3 py-2.5 border-t border-slate-200/80 dark:border-white/[0.07] bg-white/85 dark:bg-slate-950/90 backdrop-blur-xl flex items-center gap-2 sticky bottom-0 z-20">
                   <button
                     type="button"
                     onClick={handleSync}
                     disabled={syncing}
-                    className="h-9 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-300/80 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+                    className="flex-1 h-9 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-300/80 dark:border-white/10 text-slate-700 dark:text-slate-200 text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
                   >
                     <RefreshCw className={`h-3.5 w-3.5 text-slate-500 dark:text-slate-400 ${syncing ? "animate-spin" : ""}`} />
                     <span>{syncing ? "Sincronizando..." : "Sincronizar"}</span>
@@ -2530,10 +2567,19 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                       background: "linear-gradient(135deg, #7c3aed 0%, #4f46e5 100%)",
                       boxShadow: "0 4px 14px -2px rgba(124,58,237,0.45), inset 0 1px 0 rgba(255,255,255,0.25)",
                     }}
-                    className="h-9 rounded-lg hover:brightness-110 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
+                    className="flex-1 h-9 rounded-lg hover:brightness-110 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-all cursor-pointer"
                   >
                     <BarChart3 className="h-3.5 w-3.5" />
                     <span>Mi actividad</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    onClick={() => openSekunetPopout("actividad")}
+                    title="Sacar Mi Actividad a ventana independiente"
+                    className="h-9 w-9 shrink-0 rounded-lg bg-slate-100 hover:bg-slate-200/80 dark:bg-slate-900 dark:hover:bg-slate-800 border border-slate-300/80 dark:border-white/10 text-slate-600 dark:text-slate-300 hover:text-violet-500 flex items-center justify-center transition-colors cursor-pointer"
+                  >
+                    <ExternalLink className="h-3.5 w-3.5" />
                   </button>
                 </div>
               </div>
@@ -2563,14 +2609,25 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                   </button>
                 </div>
 
-                <button
-                  onClick={() => setShowAgendaModal(true)}
-                  className="flex items-center gap-1 text-[10.5px] font-bold px-2 py-1 rounded-lg bg-violet-500/10 text-violet-400 border border-violet-500/20 hover:bg-violet-500/20 transition-colors cursor-pointer"
-                  title="Abrir vista completa"
-                >
-                  <Maximize2 className="h-3 w-3" />
-                  <span>Expandir</span>
-                </button>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => openSekunetPopout("agenda")}
+                    className="flex items-center gap-1 text-[10.5px] font-bold px-2 py-1 rounded-lg bg-muted/60 text-muted-foreground hover:text-violet-400 border border-border/70 hover:bg-muted transition-colors cursor-pointer"
+                    title="Sacar Agenda a ventana aparte"
+                  >
+                    <ExternalLink className="h-3 w-3" />
+                    <span>Ventana</span>
+                  </button>
+                  <button
+                    onClick={() => setShowAgendaModal(true)}
+                    className="flex items-center gap-1 text-[10.5px] font-bold px-2 py-1 rounded-lg bg-violet-500/10 text-violet-400 border border-violet-500/20 hover:bg-violet-500/20 transition-colors cursor-pointer"
+                    title="Abrir vista completa"
+                  >
+                    <Maximize2 className="h-3 w-3" />
+                    <span>Expandir</span>
+                  </button>
+                </div>
               </div>
 
               {/* Contenido Tareas */}
@@ -2768,6 +2825,18 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
               <div className="flex items-center gap-2 shrink-0">
                 <button
                   type="button"
+                  onClick={() => {
+                    openSekunetPopout("chat-interno", selectedChat ? { channel: selectedChat.channelId, compact: true } : { compact: false });
+                    setTeamChatExpanded(false);
+                  }}
+                  className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-500/35 bg-violet-600/15 hover:bg-violet-600/25 text-xs font-bold text-violet-300 transition-colors cursor-pointer"
+                  title="Sacar este chat a una ventana externa independiente"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span className="hidden sm:inline">Ventana aparte</span>
+                </button>
+                <button
+                  type="button"
                   onClick={() => setTeamChatExpanded(false)}
                   className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border/80 hover:bg-muted text-xs font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                   title="Restaurar a la barra lateral"
@@ -2915,6 +2984,10 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                     onNewMessageSent={() => loadChatConversations()}
                     isExpanded={true}
                     onToggleExpand={() => setTeamChatExpanded(false)}
+                    onPopOut={() => {
+                      openSekunetPopout("chat-interno", { channel: selectedChat.channelId, compact: true });
+                      setTeamChatExpanded(false);
+                    }}
                   />
                 ) : (
                   <div className="max-w-md mx-auto space-y-3 p-6 text-center">

@@ -30,10 +30,17 @@ import {
   Sparkles,
   Zap,
   Smile,
+  Bookmark,
+  BookmarkCheck,
+  VolumeX,
+  Plus,
+  Search,
+  Trash2,
+  Music,
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import type { InternalMessage } from "@/lib/internal-chat-types";
+import type { InternalMessage, SavedSticker } from "@/lib/internal-chat-types";
 import { compressImageIfApplicable } from "@/lib/compress-media";
 
 interface InternalChatViewProps {
@@ -48,11 +55,12 @@ interface InternalChatViewProps {
   onNewMessageSent?: (msg: InternalMessage) => void;
   isExpanded?: boolean;
   onToggleExpand?: () => void;
+  onPopOut?: () => void;
 }
 
 
 
-// ── COLECCIÓN CURADA DE STICKERS PREMIUM SEKUNET ──
+// ── COLECCIÓN CURADA DE STICKERS / GUIÑOS ANIMADOS SEKUNET ──
 const SEK_STICKERS = [
   { id: "thumbs_up", emoji: "👍", label: "Aprobado", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f44d/512.webp" },
   { id: "fire", emoji: "🔥", label: "Fuego", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f525/512.webp" },
@@ -66,7 +74,195 @@ const SEK_STICKERS = [
   { id: "coffee", emoji: "☕", label: "Café", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/2615/512.webp" },
   { id: "salute", emoji: "🫡", label: "Entendido", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1fae1/512.webp" },
   { id: "partying", emoji: "🥳", label: "Meta lograda", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f973/512.webp" },
+  { id: "laugh", emoji: "🤣", label: "Buenísimo", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f923/512.webp" },
+  { id: "cool", emoji: "😎", label: "Resuelto pro", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f60e/512.webp" },
+  { id: "hundred", emoji: "💯", label: "Al 100", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4af/512.webp" },
+  { id: "bolt", emoji: "⚡", label: "Rápido", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/26a1/512.webp" },
+  { id: "sparkles", emoji: "✨", label: "Impecable", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/2728/512.webp" },
+  { id: "bell", emoji: "🚨", label: "Urgente", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f6a8/512.webp" },
+  { id: "bulb", emoji: "💡", label: "Buena idea", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4a1/512.webp" },
+  { id: "confetti", emoji: "🎉", label: "Celebrar", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f389/512.webp" },
+  { id: "star_eyes", emoji: "🤩", label: "Crack", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f929/512.webp" },
+  { id: "handshake", emoji: "🤝", label: "Trato hecho", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f91d/512.webp" },
+  { id: "muscle", emoji: "💪", label: "Con fuerza", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4aa/512.webp" },
+  { id: "trophy", emoji: "🏆", label: "Campeón", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f3c6/512.webp" },
 ];
+
+function playWinkChime() {
+  try {
+    const AudioCtx = window.AudioContext || (window as any).webkitAudioContext;
+    if (!AudioCtx) return;
+    const ctx = new AudioCtx();
+    const notes = [523.25, 659.25, 783.99, 1046.5];
+    const now = ctx.currentTime;
+    notes.forEach((freq, i) => {
+      const osc = ctx.createOscillator();
+      const gain = ctx.createGain();
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(freq, now + i * 0.065);
+      gain.gain.setValueAtTime(0.001, now + i * 0.065);
+      gain.gain.exponentialRampToValueAtTime(0.09, now + i * 0.065 + 0.02);
+      gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.065 + 0.24);
+      osc.connect(gain);
+      gain.connect(ctx.destination);
+      osc.start(now + i * 0.065);
+      osc.stop(now + i * 0.065 + 0.25);
+    });
+    setTimeout(() => {
+      ctx.close().catch(() => {});
+    }, 800);
+  } catch {}
+}
+
+type EmojiEntry = { e: string; k: string };
+
+const EMOJI_GROUPS: Record<"faces" | "gestures" | "work" | "symbols", { label: string; icon: string; items: EmojiEntry[] }> = {
+  faces: {
+    label: "Caras",
+    icon: "😀",
+    items: [
+      { e: "😀", k: "feliz sonrisa cara alegre" },
+      { e: "😄", k: "risa feliz sonrisa" },
+      { e: "😁", k: "sonrisa dientes feliz" },
+      { e: "😂", k: "risa carcajada llorando jajaja" },
+      { e: "🤣", k: "risa carcajada suelo jajaja" },
+      { e: "😊", k: "sonrojado amable feliz" },
+      { e: "😉", k: "guino complice" },
+      { e: "😍", k: "enamorado corazon encanta" },
+      { e: "🥰", k: "carino amor feliz" },
+      { e: "😎", k: "cool lentes genial pro" },
+      { e: "🤩", k: "estrella asombro genial" },
+      { e: "🥳", k: "fiesta celebracion cumple" },
+      { e: "🤔", k: "pensando duda revisar" },
+      { e: "🤨", k: "sospecha ceja duda" },
+      { e: "😐", k: "serio neutral" },
+      { e: "😑", k: "sin expresion cansado" },
+      { e: "🙄", k: "ojos arriba fastidio" },
+      { e: "😏", k: "picaro sonrisa" },
+      { e: "😮", k: "sorpresa boca abierta" },
+      { e: "😲", k: "asombro sorprendido" },
+      { e: "🤯", k: "mente explotando increible" },
+      { e: "😅", k: "sudor alivio nervioso" },
+      { e: "😬", k: "mueca nervioso ups" },
+      { e: "😥", k: "triste alivio preocupado" },
+      { e: "😢", k: "llorando triste lagrima" },
+      { e: "😭", k: "llanto mucho triste" },
+      { e: "😤", k: "molesto frustrado vapor" },
+      { e: "😠", k: "enojado molesto" },
+      { e: "🤬", k: "furioso enojado" },
+      { e: "😴", k: "sueno dormido cansado" },
+      { e: "🤒", k: "enfermo fiebre" },
+      { e: "🫡", k: "saludo entendido orden" },
+      { e: "🤗", k: "abrazo amable" },
+      { e: "🤭", k: "ups risa tapada" },
+      { e: "🤫", k: "silencio secreto" },
+      { e: "🫠", k: "derritiendo calor pena" },
+    ],
+  },
+  gestures: {
+    label: "Gestos",
+    icon: "👍",
+    items: [
+      { e: "👍", k: "ok bien pulgar arriba aprobado" },
+      { e: "👎", k: "mal pulgar abajo no" },
+      { e: "👌", k: "perfecto ok excelente" },
+      { e: "✌️", k: "paz victoria dos" },
+      { e: "🤞", k: "suerte dedos cruzados" },
+      { e: "👏", k: "aplauso bravo bien hecho" },
+      { e: "🙌", k: "celebrar manos arriba" },
+      { e: "🙏", k: "por favor gracias plegaria" },
+      { e: "🤝", k: "trato acuerdo saludo manos" },
+      { e: "💪", k: "fuerza animo poder" },
+      { e: "👋", k: "hola adios saludo" },
+      { e: "🤙", k: "llamame pura vida relax" },
+      { e: "👊", k: "puno choque" },
+      { e: "✊", k: "puno fuerza" },
+      { e: "🫶", k: "corazon manos gracias" },
+      { e: "👀", k: "ojos mirando revisando" },
+      { e: "🗣️", k: "hablando aviso" },
+      { e: "🤷", k: "no se encoger hombros" },
+      { e: "🤦", k: "facepalm error pena" },
+      { e: "🙋", k: "yo levantar mano" },
+      { e: "🏃", k: "corriendo rapido voy" },
+      { e: "☕", k: "cafe pausa desayuno" },
+      { e: "🍽️", k: "almuerzo comida" },
+      { e: "🍕", k: "pizza comida" },
+    ],
+  },
+  work: {
+    label: "Oficina",
+    icon: "💻",
+    items: [
+      { e: "💻", k: "laptop computadora pc" },
+      { e: "🖥️", k: "monitor pantalla escritorio" },
+      { e: "📱", k: "telefono celular movil" },
+      { e: "☎️", k: "llamada telefono soporte" },
+      { e: "📧", k: "correo email mensaje" },
+      { e: "📎", k: "adjunto archivo clip" },
+      { e: "📁", k: "carpeta archivo" },
+      { e: "📄", k: "documento factura pdf" },
+      { e: "📊", k: "grafica reporte estadisticas" },
+      { e: "📅", k: "calendario agenda cita" },
+      { e: "⏰", k: "reloj alarma hora tiempo" },
+      { e: "⏳", k: "esperando cargando tiempo" },
+      { e: "🔧", k: "llave taller reparacion tecnico" },
+      { e: "🛠️", k: "herramientas soporte mantenimiento" },
+      { e: "⚙️", k: "configuracion ajustes sistema" },
+      { e: "🔌", k: "enchufe electricidad cable" },
+      { e: "🔋", k: "bateria energia" },
+      { e: "📡", k: "antena red senal wifi" },
+      { e: "📹", k: "camara video cctv seguridad" },
+      { e: "🔒", k: "candado seguridad bloqueo" },
+      { e: "🔓", k: "desbloqueado abierto" },
+      { e: "🔑", k: "llave acceso clave" },
+      { e: "📦", k: "paquete bodega garantia envio" },
+      { e: "🚚", k: "envio entrega camion" },
+      { e: "💰", k: "dinero pago factura cobro" },
+      { e: "🧾", k: "recibo factura boleta" },
+      { e: "📌", k: "pin fijar importante" },
+      { e: "📝", k: "nota escribir reporte" },
+    ],
+  },
+  symbols: {
+    label: "Símbolos",
+    icon: "🔥",
+    items: [
+      { e: "✅", k: "check listo completado si" },
+      { e: "❌", k: "error no cancelar x" },
+      { e: "⚠️", k: "alerta advertencia cuidado" },
+      { e: "🚨", k: "urgente emergencia sirena" },
+      { e: "🔴", k: "rojo ocupado alerta" },
+      { e: "🟡", k: "amarillo pendiente pausa" },
+      { e: "🟢", k: "verde activo ok en linea" },
+      { e: "🔥", k: "fuego genial rapido" },
+      { e: "⚡", k: "rayo rapido energia zumbido" },
+      { e: "🚀", k: "cohete despegar lanzamiento" },
+      { e: "✨", k: "brillo nuevo genial" },
+      { e: "🎉", k: "fiesta confeti logro" },
+      { e: "🏆", k: "trofeo meta ganador" },
+      { e: "💯", k: "cien perfecto total" },
+      { e: "❤️", k: "corazon rojo amor" },
+      { e: "💜", k: "corazon morado sekunet" },
+      { e: "💙", k: "corazon azul" },
+      { e: "⭐", k: "estrella favorito destacar" },
+      { e: "💡", k: "idea foco solucion" },
+      { e: "❓", k: "pregunta duda" },
+      { e: "❗", k: "exclamacion importante" },
+      { e: "🔄", k: "recargar actualizar sincronizar" },
+      { e: "🎵", k: "musica audio sonido" },
+      { e: "🔊", k: "audio sonido volumen" },
+    ],
+  },
+};
+
+const ALL_EMOJIS: EmojiEntry[] = [
+  ...EMOJI_GROUPS.faces.items,
+  ...EMOJI_GROUPS.gestures.items,
+  ...EMOJI_GROUPS.work.items,
+  ...EMOJI_GROUPS.symbols.items,
+];
+
+const DEFAULT_RECENT_EMOJIS = ["👍", "😂", "🔥", "✅", "🫡", "🙏", "👀", "❤️", "😎", "🎉", "👌", "☕"];
 
 // ── REPRODUCTOR DE SONIDO OFICIAL Y AUTÉNTICO MSN NUDGE ──
 function playMsnNudgeSound() {
@@ -188,6 +384,7 @@ export function InternalChatView({
   onNewMessageSent,
   isExpanded = false,
   onToggleExpand,
+  onPopOut,
 }: InternalChatViewProps) {
   const supabase = useMemo(() => createClient(), []);
   const safeStorageFolder = useMemo(
@@ -203,9 +400,156 @@ export function InternalChatView({
   const [isShaking, setIsShaking] = useState(false);
   const [nudgeCooldown, setNudgeCooldown] = useState(false);
   const [showStickers, setShowStickers] = useState(false);
+  const [pickerTab, setPickerTab] = useState<"emojis" | "saved" | "sekunet">("emojis");
+  const [emojiCategory, setEmojiCategory] = useState<"recent" | "faces" | "gestures" | "work" | "symbols">("faces");
+  const [emojiSearch, setEmojiSearch] = useState("");
+  const [recentEmojis, setRecentEmojis] = useState<string[]>(DEFAULT_RECENT_EMOJIS);
+  const [savedStickers, setSavedStickers] = useState<SavedSticker[]>([]);
+  const [loadingStickers, setLoadingStickers] = useState(false);
+  const [savingStickerUrl, setSavingStickerUrl] = useState<string | null>(null);
+  const [uploadingSticker, setUploadingSticker] = useState(false);
+  const [audioTargetSticker, setAudioTargetSticker] = useState<SavedSticker | null>(null);
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
   const [previewMedia, setPreviewMedia] = useState<{ url: string; type?: string; name?: string } | null>(null);
+  const [winkQueue, setWinkQueue] = useState<
+    Array<{
+      id: string;
+      url: string;
+      mediaType: string;
+      audioUrl?: string | null;
+      label?: string;
+      senderName?: string;
+    }>
+  >([]);
+  const activeWink = winkQueue[0] || null;
+  const seenWinkIdsRef = useRef<Set<string>>(new Set());
+  const winkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const launchStickerWink = useCallback((msg: InternalMessage, forceReplay = false) => {
+    const rawType = (msg?.mediaType || "").toLowerCase();
+    if (!msg?.mediaUrl || !rawType.includes("+sticker")) return;
+    if (!forceReplay && seenWinkIdsRef.current.has(msg.id)) return;
+    seenWinkIdsRef.current.add(msg.id);
+
+    const item = {
+      id: forceReplay ? `${msg.id}_replay_${Date.now()}` : msg.id,
+      url: msg.mediaUrl,
+      mediaType: msg.mediaType || "image/webp+sticker",
+      audioUrl: msg.audioUrl || null,
+      label: msg.fileName || "Guiño",
+      senderName: msg.senderName,
+    };
+
+    setWinkQueue((prev) => [...prev.slice(-7), item]);
+  }, []);
+
+  const closeActiveWink = useCallback(() => {
+    if (winkTimerRef.current) {
+      clearTimeout(winkTimerRef.current);
+      winkTimerRef.current = null;
+    }
+    setWinkQueue((prev) => prev.slice(1));
+  }, []);
+
+  useEffect(() => {
+    if (winkTimerRef.current) {
+      clearTimeout(winkTimerRef.current);
+      winkTimerRef.current = null;
+    }
+    if (!activeWink) return;
+    const rawType = activeWink.mediaType.toLowerCase();
+    const isVideo = rawType.startsWith("video/");
+    const fallbackMs = isVideo || activeWink.audioUrl ? 9500 : 3200;
+    winkTimerRef.current = setTimeout(() => {
+      setWinkQueue((prev) => (prev[0]?.id === activeWink.id ? prev.slice(1) : prev));
+      winkTimerRef.current = null;
+    }, fallbackMs);
+
+    return () => {
+      if (winkTimerRef.current) {
+        clearTimeout(winkTimerRef.current);
+        winkTimerRef.current = null;
+      }
+    };
+  }, [activeWink]);
+
+  const textInputRef = useRef<HTMLInputElement>(null);
+  const pickerRef = useRef<HTMLDivElement>(null);
+  const pickerButtonRef = useRef<HTMLButtonElement>(null);
+  const stickerFileInputRef = useRef<HTMLInputElement>(null);
+  const stickerAudioInputRef = useRef<HTMLInputElement>(null);
+
+  const savedStickersStorageKey = useMemo(
+    () => `sek_internal_saved_stickers_${(currentUserEmail || "user").toLowerCase()}`,
+    [currentUserEmail]
+  );
+
+  const savedStickerUrlSet = useMemo(
+    () => new Set(savedStickers.map((s) => s.url)),
+    [savedStickers]
+  );
+
+  // Cargar emojis recientes + stickers guardados (cache local + servidor)
+  useEffect(() => {
+    try {
+      const rawRecent = localStorage.getItem("sek_internal_recent_emojis");
+      if (rawRecent) {
+        const parsed = JSON.parse(rawRecent);
+        if (Array.isArray(parsed) && parsed.length > 0) setRecentEmojis(parsed);
+      }
+    } catch {}
+
+    try {
+      const rawStickers = localStorage.getItem(savedStickersStorageKey);
+      if (rawStickers) {
+        const parsed = JSON.parse(rawStickers);
+        if (Array.isArray(parsed)) setSavedStickers(parsed);
+      }
+    } catch {}
+
+    let active = true;
+    setLoadingStickers(true);
+    fetch("/api/internal-chat/stickers")
+      .then((r) => r.json())
+      .then((data) => {
+        if (!active) return;
+        if (data?.success && Array.isArray(data.stickers)) {
+          setSavedStickers(data.stickers);
+          try {
+            localStorage.setItem(savedStickersStorageKey, JSON.stringify(data.stickers));
+          } catch {}
+        }
+      })
+      .catch(() => {})
+      .finally(() => {
+        if (active) setLoadingStickers(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [savedStickersStorageKey]);
+
+  // Cerrar selector de emojis/stickers al hacer clic fuera o presionar Escape
+  useEffect(() => {
+    if (!showStickers) return;
+    const onPointerDown = (e: MouseEvent) => {
+      const target = e.target as Node;
+      if (pickerRef.current?.contains(target)) return;
+      if (pickerButtonRef.current?.contains(target)) return;
+      setShowStickers(false);
+    };
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setShowStickers(false);
+    };
+    document.addEventListener("mousedown", onPointerDown);
+    document.addEventListener("keydown", onKeyDown);
+    return () => {
+      document.removeEventListener("mousedown", onPointerDown);
+      document.removeEventListener("keydown", onKeyDown);
+    };
+  }, [showStickers]);
 
   // Audio recording
   const [isRecording, setIsRecording] = useState(false);
@@ -297,6 +641,7 @@ export function InternalChatView({
       const res = await fetch(`/api/internal-chat?channelId=${encodeURIComponent(channelId)}`);
       const data = await res.json();
       if (data.success && Array.isArray(data.messages)) {
+        data.messages.forEach((m: InternalMessage) => seenWinkIdsRef.current.add(m.id));
         setMessages(data.messages);
         setTimeout(() => scrollToBottom("smooth"), 50);
         toast.success("Mensajes actualizados");
@@ -318,6 +663,7 @@ export function InternalChatView({
       .then((data) => {
         if (!isMounted) return;
         if (data.success && Array.isArray(data.messages)) {
+          data.messages.forEach((m: InternalMessage) => seenWinkIdsRef.current.add(m.id));
           setMessages(data.messages);
           setTimeout(() => scrollToBottom("auto"), 100);
         }
@@ -366,6 +712,9 @@ export function InternalChatView({
             if (prev.some((m) => m.id === msg.id)) return prev;
             return [...prev, msg];
           });
+          if (msg.mediaType?.toLowerCase().includes("+sticker")) {
+            launchStickerWink(msg);
+          }
           setTimeout(() => scrollToBottom("smooth"), 80);
           // Marcar como leído
           fetch("/api/internal-chat/read", {
@@ -602,7 +951,36 @@ export function InternalChatView({
     }
   };
 
-  // Enviar sticker
+  // Insertar emoji en el mensaje de texto
+  const handleInsertEmoji = (emoji: string) => {
+    const inp = textInputRef.current;
+    if (inp && typeof inp.selectionStart === "number" && typeof inp.selectionEnd === "number") {
+      const start = inp.selectionStart;
+      const end = inp.selectionEnd;
+      const next = draft.slice(0, start) + emoji + draft.slice(end);
+      setDraft(next);
+      requestAnimationFrame(() => {
+        inp.focus();
+        const pos = start + emoji.length;
+        try {
+          inp.setSelectionRange(pos, pos);
+        } catch {}
+      });
+    } else {
+      setDraft((prev) => prev + emoji);
+      textInputRef.current?.focus();
+    }
+
+    setRecentEmojis((prev) => {
+      const next = [emoji, ...prev.filter((e) => e !== emoji)].slice(0, 24);
+      try {
+        localStorage.setItem("sek_internal_recent_emojis", JSON.stringify(next));
+      } catch {}
+      return next;
+    });
+  };
+
+  // Enviar sticker curado de Sekunet
   const handleSendSticker = async (sticker: typeof SEK_STICKERS[0]) => {
     setShowStickers(false);
     try {
@@ -611,21 +989,240 @@ export function InternalChatView({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           channelId,
-          content: sticker.emoji,
+          content: "",
           mediaUrl: sticker.url,
           mediaType: "image/webp+sticker",
-          fileName: `sticker_${sticker.id}.webp`,
+          fileName: sticker.label,
+          replyTo: replyTo
+            ? {
+                content: replyTo.content || (replyTo.mediaUrl ? "📎 Archivo adjunto" : "Mensaje"),
+                author: replyTo.senderName || "Compañero",
+              }
+            : null,
         }),
       });
       const data = await res.json();
       if (res.ok && data.message) {
         setMessages((prev) => [...prev, data.message]);
+        setReplyTo(null);
+        launchStickerWink(data.message);
+        setTimeout(() => scrollToBottom("smooth"), 80);
+        broadcastMessage(data.message);
+        if (onNewMessageSent) onNewMessageSent(data.message);
+      }
+    } catch {
+      toast.error("Error al enviar sticker");
+    }
+  };
+
+  // Enviar sticker guardado (soporta estático, GIF/WebP animado y video/sticker con audio)
+  const handleSendSavedSticker = async (stk: SavedSticker) => {
+    setShowStickers(false);
+    try {
+      const res = await fetch("/api/internal-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId,
+          content: "",
+          mediaUrl: stk.url,
+          mediaType: stk.mediaType || "image/webp+sticker",
+          audioUrl: stk.audioUrl || null,
+          fileName: stk.label || "Sticker",
+          replyTo: replyTo
+            ? {
+                content: replyTo.content || (replyTo.mediaUrl ? "📎 Archivo adjunto" : "Mensaje"),
+                author: replyTo.senderName || "Compañero",
+              }
+            : null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Error al enviar sticker");
+      if (data.message) {
+        setMessages((prev) => [...prev, data.message]);
+        setReplyTo(null);
+        launchStickerWink(data.message);
         setTimeout(() => scrollToBottom("smooth"), 80);
         broadcastMessage(data.message);
         if (onNewMessageSent) onNewMessageSent(data.message);
       }
     } catch (e: any) {
-      toast.error("Error al enviar sticker");
+      toast.error(e?.message || "Error al enviar sticker");
+    }
+  };
+
+  // Guardar sticker directamente desde cualquier mensaje multimedia del chat
+  const handleSaveStickerFromMessage = async (m: InternalMessage) => {
+    if (!m.mediaUrl) return;
+    if (savedStickerUrlSet.has(m.mediaUrl)) {
+      toast.info("Ya está guardado en Mis Stickers");
+      return;
+    }
+
+    setSavingStickerUrl(m.mediaUrl);
+    try {
+      const rawType = (m.mediaType || "").toLowerCase();
+      const isVid = rawType.startsWith("video/");
+      const label =
+        (m.fileName && m.fileName.replace(/\.[^.]+$/, "").slice(0, 32)) ||
+        (isVid ? "Sticker con audio" : "Sticker");
+
+      const res = await fetch("/api/internal-chat/stickers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: m.mediaUrl,
+          mediaType: m.mediaType || undefined,
+          label,
+          hasAudio: isVid || Boolean(m.audioUrl),
+          audioUrl: m.audioUrl || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo guardar");
+      if (Array.isArray(data.stickers)) {
+        setSavedStickers(data.stickers);
+        try {
+          localStorage.setItem(savedStickersStorageKey, JSON.stringify(data.stickers));
+        } catch {}
+      }
+      toast.success("Guardado en Mis Stickers");
+    } catch (err: any) {
+      toast.error(err?.message || "Error al guardar sticker");
+    } finally {
+      setSavingStickerUrl(null);
+    }
+  };
+
+  // Eliminar un sticker guardado
+  const handleDeleteSavedSticker = async (id: string) => {
+    try {
+      const res = await fetch(`/api/internal-chat/stickers?id=${encodeURIComponent(id)}`, {
+        method: "DELETE",
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo eliminar");
+      if (Array.isArray(data.stickers)) {
+        setSavedStickers(data.stickers);
+        try {
+          localStorage.setItem(savedStickersStorageKey, JSON.stringify(data.stickers));
+        } catch {}
+      }
+      toast.success("Sticker eliminado");
+    } catch (err: any) {
+      toast.error(err?.message || "Error al eliminar sticker");
+    }
+  };
+
+  // Subir un sticker personalizado nuevo (WebP/GIF animado, PNG transparente o MP4/WebM con audio)
+  const handleUploadCustomSticker = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      toast.error("El sticker no puede superar los 15 MB");
+      if (stickerFileInputRef.current) stickerFileInputRef.current.value = "";
+      return;
+    }
+
+    setUploadingSticker(true);
+    const toastId = toast.loading("Guardando sticker...");
+    try {
+      const cleanMime = (file.type || "image/webp").split(";")[0].trim().toLowerCase();
+      const emailSlug = (currentUserEmail || "user").toLowerCase().replace(/[^a-z0-9._-]/g, "_");
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", `internal-chat/stickers_${emailSlug}`);
+      fd.append("contentType", cleanMime);
+
+      let uploadedUrl = "";
+      try {
+        const pres = await fetch("/api/upload-proxy", { method: "POST", body: fd });
+        const pdata = await pres.json().catch(() => ({}));
+        if (pres.ok && pdata?.success && pdata?.url) uploadedUrl = pdata.url;
+      } catch {}
+
+      if (!uploadedUrl) {
+        uploadedUrl = await uploadBlobToStorage(file, cleanMime);
+      }
+
+      const isVid = cleanMime.startsWith("video/");
+      const label = file.name.replace(/\.[^.]+$/, "").slice(0, 32) || (isVid ? "Sticker animado" : "Sticker");
+
+      const res = await fetch("/api/internal-chat/stickers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: uploadedUrl,
+          mediaType: `${cleanMime}+sticker`,
+          label,
+          hasAudio: isVid,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo registrar el sticker");
+
+      if (Array.isArray(data.stickers)) {
+        setSavedStickers(data.stickers);
+        try {
+          localStorage.setItem(savedStickersStorageKey, JSON.stringify(data.stickers));
+        } catch {}
+      }
+      toast.success("Sticker guardado en Mis Stickers", { id: toastId });
+    } catch (err: any) {
+      toast.error(err?.message || "Error al subir sticker", { id: toastId });
+    } finally {
+      setUploadingSticker(false);
+      if (stickerFileInputRef.current) stickerFileInputRef.current.value = "";
+    }
+  };
+
+  // Vincular audio opcional a cualquier sticker guardado (GIF/WebP/PNG con sonido)
+  const handleAttachAudioToSticker = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    const target = audioTargetSticker;
+    setAudioTargetSticker(null);
+    if (!file || !target) {
+      if (stickerAudioInputRef.current) stickerAudioInputRef.current.value = "";
+      return;
+    }
+    if (file.size > 5 * 1024 * 1024) {
+      toast.error("El audio del sticker no puede superar 5 MB");
+      if (stickerAudioInputRef.current) stickerAudioInputRef.current.value = "";
+      return;
+    }
+
+    const toastId = toast.loading("Vinculando audio al sticker...");
+    try {
+      const cleanMime = (file.type || "audio/mpeg").split(";")[0].trim().toLowerCase();
+      const audioUrl = await uploadBlobToStorage(file, cleanMime);
+
+      const res = await fetch("/api/internal-chat/stickers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          id: target.id,
+          url: target.url,
+          mediaType: target.mediaType,
+          label: target.label,
+          hasAudio: true,
+          audioUrl,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "No se pudo vincular el audio");
+
+      if (Array.isArray(data.stickers)) {
+        setSavedStickers(data.stickers);
+        try {
+          localStorage.setItem(savedStickersStorageKey, JSON.stringify(data.stickers));
+        } catch {}
+      }
+      toast.success("Audio vinculado al sticker", { id: toastId });
+    } catch (err: any) {
+      toast.error(err?.message || "Error al vincular audio", { id: toastId });
+    } finally {
+      if (stickerAudioInputRef.current) stickerAudioInputRef.current.value = "";
     }
   };
 
@@ -970,10 +1567,8 @@ export function InternalChatView({
           </div>
         </div>
 
-        {/* Acciones de la derecha: Expandir prioritario + Sincronizar */}
+        {/* Acciones de la derecha: Expandir + Ventana externa + Sincronizar */}
         <div className="flex items-center gap-1 shrink-0">
-
-
           {onToggleExpand && (
             <button
               type="button"
@@ -996,6 +1591,17 @@ export function InternalChatView({
                   <span>Ampliar</span>
                 </>
               )}
+            </button>
+          )}
+
+          {onPopOut && (
+            <button
+              type="button"
+              onClick={onPopOut}
+              className="h-7 w-7 rounded-lg bg-muted/40 hover:bg-muted text-muted-foreground hover:text-violet-400 flex items-center justify-center border border-border/50 transition-colors cursor-pointer"
+              title="Sacar este chat a ventana aparte"
+            >
+              <ExternalLink className="h-3 w-3" />
             </button>
           )}
 
@@ -1039,9 +1645,22 @@ export function InternalChatView({
 
             return messages.map((m) => {
               const isMe = m.senderEmail.toLowerCase() === currentUserEmail.toLowerCase();
-              const isAudio = m.mediaType?.startsWith("audio/") || m.fileName?.endsWith(".webm") || m.fileName === "Nota de voz";
-              const isImage = m.mediaType?.startsWith("image/");
-              const isVideo = m.mediaType?.startsWith("video/");
+              const rawType = (m.mediaType || "").toLowerCase();
+              const isSticker = rawType.includes("+sticker");
+              const isVideoSticker = isSticker && rawType.startsWith("video/");
+              const isImageSticker = isSticker && !isVideoSticker;
+              const isVideo = !isSticker && rawType.startsWith("video/");
+              const isAudio =
+                !isVideo &&
+                !isVideoSticker &&
+                (rawType.startsWith("audio/") ||
+                  (!isSticker && Boolean(m.fileName?.toLowerCase().endsWith(".webm"))) ||
+                  m.fileName === "Nota de voz");
+              const isImage = !isSticker && rawType.startsWith("image/");
+              const canSaveAsSticker = Boolean(m.mediaUrl && (isSticker || isImage || isVideo));
+              const isSavedSticker = Boolean(m.mediaUrl && savedStickerUrlSet.has(m.mediaUrl));
+              const isStickerOnly = isSticker && !m.content && !m.replyTo;
+              const isRecentMsg = Date.now() - new Date(m.createdAt).getTime() < 8000;
               const urls = extractUrls(m.content || "");
 
               // Agrupador de fecha
@@ -1076,10 +1695,12 @@ export function InternalChatView({
                     <div className={`flex items-end gap-1.5 ${isMe ? "flex-row-reverse" : "flex-row"} max-w-full`}>
                       {/* Burbuja Principal */}
                       <div
-                        className={`max-w-[85%] sm:max-w-[78%] rounded-2xl px-3.5 py-2.5 text-xs shadow-xs space-y-2 relative transition-all duration-150 ${
-                          isMe
-                            ? "bg-gradient-to-br from-violet-600 to-indigo-600 text-white rounded-br-xs border border-violet-500/30 shadow-violet-600/10"
-                            : "bg-card border border-border/80 text-card-foreground rounded-bl-xs shadow-2xs hover:border-border"
+                        className={`max-w-[85%] sm:max-w-[78%] rounded-2xl text-xs space-y-2 relative transition-all duration-150 ${
+                          isStickerOnly
+                            ? "px-1.5 py-1.5 bg-transparent border-0 shadow-none"
+                            : isMe
+                            ? "px-3.5 py-2.5 shadow-xs bg-gradient-to-br from-violet-600 to-indigo-600 text-white rounded-br-xs border border-violet-500/30 shadow-violet-600/10"
+                            : "px-3.5 py-2.5 shadow-xs bg-card border border-border/80 text-card-foreground rounded-bl-xs shadow-2xs hover:border-border"
                         }`}
                       >
                         {/* CITA / RESPUESTA PREVIA */}
@@ -1098,42 +1719,131 @@ export function InternalChatView({
                           </div>
                         )}
 
-                        {/* STICKER ANIMADO / TRANSPARENTE */}
-                        {m.mediaType === "image/webp+sticker" && m.mediaUrl ? (
-                          <div className="py-1 flex items-center justify-center">
-                            <img
-                              src={toCachedMediaUrl(m.mediaUrl)}
-                              alt={m.content || "Sticker"}
-                              className="h-28 w-28 object-contain drop-shadow-md hover:scale-110 transition-transform cursor-pointer select-none"
-                              onClick={() => setPreviewMedia({ url: toCachedMediaUrl(m.mediaUrl!), type: "image", name: "Sticker" })}
+                        {/* STICKER DE VIDEO (CON MOVIMIENTO Y AUDIO) */}
+                        {isVideoSticker && m.mediaUrl ? (
+                          <div className="relative group/stkwrap inline-block">
+                            <InternalVideoSticker url={m.mediaUrl} isRecent={isRecentMsg} />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSaveStickerFromMessage(m);
+                              }}
+                              disabled={savingStickerUrl === m.mediaUrl}
+                              className={`absolute top-2 right-2 z-10 h-7 px-2 rounded-full text-[10px] font-bold flex items-center gap-1 backdrop-blur-md border transition-all cursor-pointer shadow-md ${
+                                isSavedSticker
+                                  ? "bg-violet-600/90 text-white border-violet-400/50 opacity-0 group-hover/stkwrap:opacity-100"
+                                  : "bg-black/65 hover:bg-violet-600 text-white border-white/20 opacity-0 group-hover/stkwrap:opacity-100"
+                              }`}
+                              title={isSavedSticker ? "Guardado en Mis Stickers" : "Guardar en Mis Stickers"}
+                            >
+                              {isSavedSticker ? <BookmarkCheck className="h-3 w-3" /> : <Bookmark className="h-3 w-3" />}
+                              <span>{isSavedSticker ? "Guardado" : "Guardar"}</span>
+                            </button>
+                          </div>
+                        ) : isImageSticker && m.mediaUrl ? (
+                          /* STICKER ANIMADO / TRANSPARENTE (WEBP, GIF, PNG + AUDIO OPCIONAL) */
+                          <div className="relative group/stkwrap inline-block">
+                            <InternalImageSticker
+                              url={m.mediaUrl}
+                              audioUrl={m.audioUrl}
+                              label={m.fileName || "Sticker"}
+                              isRecent={isRecentMsg}
+                              onPreview={() =>
+                                setPreviewMedia({
+                                  url: toCachedMediaUrl(m.mediaUrl!),
+                                  type: "image",
+                                  name: m.fileName || "Sticker",
+                                })
+                              }
                             />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSaveStickerFromMessage(m);
+                              }}
+                              disabled={savingStickerUrl === m.mediaUrl}
+                              className={`absolute -top-1 -right-1 z-10 h-6 px-1.5 rounded-full text-[9px] font-bold flex items-center gap-1 backdrop-blur-md border transition-all cursor-pointer shadow-md ${
+                                isSavedSticker
+                                  ? "bg-violet-600/90 text-white border-violet-400/50 opacity-0 group-hover/stkwrap:opacity-100"
+                                  : "bg-black/70 hover:bg-violet-600 text-white border-white/20 opacity-0 group-hover/stkwrap:opacity-100"
+                              }`}
+                              title={isSavedSticker ? "Guardado en Mis Stickers" : "Guardar en Mis Stickers"}
+                            >
+                              {isSavedSticker ? <BookmarkCheck className="h-3 w-3" /> : <Bookmark className="h-3 w-3" />}
+                            </button>
                           </div>
                         ) : isImage && m.mediaUrl ? (
-                          /* IMAGEN ADJUNTA CON PREVIEW PREMIUM */
-                          <div
-                            onClick={() => setPreviewMedia({ url: toCachedMediaUrl(m.mediaUrl!), type: "image", name: m.fileName || "Foto" })}
-                            className="cursor-pointer overflow-hidden rounded-xl border border-black/10 max-h-56 group/img relative shadow-xs"
-                          >
-                            <img
-                              src={toCachedMediaUrl(m.mediaUrl)}
-                              alt="Adjunto"
-                              className="w-full h-full object-cover transition-transform duration-200 group-hover/img:scale-105"
-                            />
-                            <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/20 transition-colors flex items-center justify-center opacity-0 group-hover/img:opacity-100">
-                              <span className="px-2 py-1 rounded-lg bg-black/60 text-white text-[10px] font-bold backdrop-blur-xs flex items-center gap-1">
-                                <Maximize2 className="h-3 w-3" /> Ver completa
-                              </span>
+                          /* IMAGEN / GIF ADJUNTO CON PREVIEW Y OPCIÓN DE GUARDAR COMO STICKER */
+                          <div className="relative group/img overflow-hidden rounded-xl border border-black/10 max-h-56 shadow-xs">
+                            <div
+                              onClick={() =>
+                                setPreviewMedia({
+                                  url: toCachedMediaUrl(m.mediaUrl!),
+                                  type: "image",
+                                  name: m.fileName || "Foto",
+                                })
+                              }
+                              className="cursor-pointer w-full h-full"
+                            >
+                              <img
+                                src={toCachedMediaUrl(m.mediaUrl)}
+                                alt="Adjunto"
+                                className="w-full h-full object-cover transition-transform duration-200 group-hover/img:scale-105"
+                              />
+                              <div className="absolute inset-0 bg-black/0 group-hover/img:bg-black/20 transition-colors flex items-center justify-center opacity-0 group-hover/img:opacity-100 pointer-events-none">
+                                <span className="px-2 py-1 rounded-lg bg-black/60 text-white text-[10px] font-bold backdrop-blur-xs flex items-center gap-1">
+                                  <Maximize2 className="h-3 w-3" /> Ver completa
+                                </span>
+                              </div>
                             </div>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSaveStickerFromMessage(m);
+                              }}
+                              disabled={savingStickerUrl === m.mediaUrl}
+                              className={`absolute top-2 right-2 z-10 h-7 px-2 rounded-full text-[10px] font-bold flex items-center gap-1 backdrop-blur-md border transition-all cursor-pointer shadow-md opacity-0 group-hover/img:opacity-100 ${
+                                isSavedSticker
+                                  ? "bg-violet-600/90 text-white border-violet-400/50"
+                                  : "bg-black/65 hover:bg-violet-600 text-white border-white/20"
+                              }`}
+                              title={isSavedSticker ? "Guardado en Mis Stickers" : "Guardar como sticker"}
+                            >
+                              {isSavedSticker ? <BookmarkCheck className="h-3 w-3" /> : <Bookmark className="h-3 w-3" />}
+                              <span>{isSavedSticker ? "Guardado" : "Sticker"}</span>
+                            </button>
                           </div>
                         ) : null}
 
-                        {/* VIDEO ADJUNTO */}
+                        {/* VIDEO ADJUNTO (CON OPCIÓN DE GUARDAR COMO STICKER CON AUDIO Y MOVIMIENTO) */}
                         {isVideo && m.mediaUrl && (
-                          <video
-                            src={toCachedMediaUrl(m.mediaUrl)}
-                            controls
-                            className="w-full rounded-xl max-h-56 bg-black/60 border border-black/20"
-                          />
+                          <div className="relative group/vid">
+                            <video
+                              src={toCachedMediaUrl(m.mediaUrl)}
+                              controls
+                              className="w-full rounded-xl max-h-56 bg-black/60 border border-black/20"
+                            />
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleSaveStickerFromMessage(m);
+                              }}
+                              disabled={savingStickerUrl === m.mediaUrl}
+                              className={`absolute top-2 right-2 z-10 h-7 px-2 rounded-full text-[10px] font-bold flex items-center gap-1 backdrop-blur-md border transition-all cursor-pointer shadow-md opacity-0 group-hover/vid:opacity-100 ${
+                                isSavedSticker
+                                  ? "bg-violet-600/90 text-white border-violet-400/50"
+                                  : "bg-black/70 hover:bg-violet-600 text-white border-white/20"
+                              }`}
+                              title={isSavedSticker ? "Guardado en Mis Stickers" : "Guardar como sticker con audio"}
+                            >
+                              {isSavedSticker ? <BookmarkCheck className="h-3 w-3" /> : <Bookmark className="h-3 w-3" />}
+                              <span>{isSavedSticker ? "Guardado" : "Guardar sticker"}</span>
+                            </button>
+                          </div>
                         )}
 
                         {/* NOTA DE VOZ / AUDIO PLAYER PREMIUM */}
@@ -1142,7 +1852,7 @@ export function InternalChatView({
                         )}
 
                         {/* DOCUMENTO / ARCHIVO ADJUNTO */}
-                        {m.mediaUrl && !isImage && !isVideo && !isAudio && (
+                        {m.mediaUrl && !isSticker && !isImage && !isVideo && !isAudio && (
                           <a
                             href={toCachedMediaUrl(m.mediaUrl)}
                             target="_blank"
@@ -1191,7 +1901,11 @@ export function InternalChatView({
                         {/* HORA Y LEÍDO */}
                         <div
                           className={`flex items-center justify-end gap-1 text-[9px] pt-0.5 select-none ${
-                            isMe ? "text-white/80" : "text-muted-foreground"
+                            isStickerOnly
+                              ? "text-muted-foreground"
+                              : isMe
+                              ? "text-white/80"
+                              : "text-muted-foreground"
                           }`}
                         >
                           <span className="font-mono">{formatTime(m.createdAt)}</span>
@@ -1205,27 +1919,64 @@ export function InternalChatView({
                                 <span>Leído</span>
                               </span>
                             ) : (
-                              <CheckCheck strokeWidth={2} className="h-3.5 w-3.5 text-white/65" />
+                              <CheckCheck
+                                strokeWidth={2}
+                                className={`h-3.5 w-3.5 ${isStickerOnly ? "text-muted-foreground/70" : "text-white/65"}`}
+                              />
                             )
                           )}
                         </div>
                       </div>
 
-                      {/* BARRA DE ACCIONES RÁPIDAS EN HOVER (RESPONDER / COPIAR) */}
+                      {/* BARRA DE ACCIONES RÁPIDAS EN HOVER (RESPONDER / GUARDAR STICKER / COPIAR) */}
                       <div className="opacity-0 group-hover/row:opacity-100 flex items-center gap-0.5 transition-all duration-150 shrink-0 pb-1">
                         {/* Responder */}
                         <button
                           type="button"
                           onClick={() => {
                             setReplyTo(m);
-                            const inp = document.querySelector<HTMLInputElement>('input[placeholder*="mensaje"]');
-                            inp?.focus();
+                            textInputRef.current?.focus();
                           }}
                           className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
                           title="Responder"
                         >
                           <CornerUpLeft className="h-3.5 w-3.5" />
                         </button>
+
+                        {/* Repetir Guiño estilo MSN */}
+                        {isSticker && m.mediaUrl && (
+                          <button
+                            type="button"
+                            onClick={() => launchStickerWink(m, true)}
+                            className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-amber-400 transition-colors cursor-pointer"
+                            title="Reproducir guiño (MSN)"
+                          >
+                            <Sparkles className="h-3.5 w-3.5" />
+                          </button>
+                        )}
+
+                        {/* Guardar en Mis Stickers */}
+                        {canSaveAsSticker && (
+                          <button
+                            type="button"
+                            onClick={() => handleSaveStickerFromMessage(m)}
+                            disabled={savingStickerUrl === m.mediaUrl}
+                            className={`p-1.5 rounded-lg hover:bg-muted transition-colors cursor-pointer ${
+                              isSavedSticker
+                                ? "text-violet-400"
+                                : "text-muted-foreground hover:text-violet-400"
+                            }`}
+                            title={isSavedSticker ? "Guardado en Mis Stickers" : "Guardar en Mis Stickers"}
+                          >
+                            {savingStickerUrl === m.mediaUrl ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin text-violet-400" />
+                            ) : isSavedSticker ? (
+                              <BookmarkCheck className="h-3.5 w-3.5" />
+                            ) : (
+                              <Bookmark className="h-3.5 w-3.5" />
+                            )}
+                          </button>
+                        )}
 
                         {/* Copiar Texto */}
                         {m.content && (
@@ -1384,7 +2135,7 @@ export function InternalChatView({
                 type="button"
                 onClick={sendAudioNote}
                 disabled={uploadingFile}
-                className="h-8 px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm shadow-violet-600/30 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+                className="h-8 px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm shadow-violet-600/30 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
               >
                 {uploadingFile ? (
                   <Loader2 className="h-3.5 w-3.5 animate-spin" />
@@ -1467,55 +2218,41 @@ export function InternalChatView({
             <Zap className={`h-3.5 w-3.5 ${nudgeCooldown ? "opacity-40" : "fill-amber-500"}`} />
           </button>
 
-          {/* Botón Stickers Premium */}
-          <div className="relative">
-            <button
-              type="button"
-              onClick={() => setShowStickers(!showStickers)}
-              className={`h-8 w-8 rounded-xl flex items-center justify-center border transition-all shrink-0 cursor-pointer active:scale-95 ${
-                showStickers
-                  ? "bg-violet-600 text-white border-violet-500 shadow-sm"
-                  : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-violet-400 border-border/60 shadow-2xs"
-              }`}
-              title="Stickers"
-            >
-              <Smile className="h-3.5 w-3.5" />
-            </button>
+          {/* Inputs ocultos para subir sticker o audio de sticker */}
+          <input
+            type="file"
+            ref={stickerFileInputRef}
+            onChange={handleUploadCustomSticker}
+            className="hidden"
+            accept="image/webp,image/gif,image/png,image/jpeg,video/mp4,video/webm,video/quicktime"
+          />
+          <input
+            type="file"
+            ref={stickerAudioInputRef}
+            onChange={handleAttachAudioToSticker}
+            className="hidden"
+            accept="audio/*"
+          />
 
-            {/* Selector Flotante de Stickers */}
-            {showStickers && (
-              <div className="absolute bottom-11 right-0 sm:left-0 z-50 w-64 p-3 bg-card/95 border border-border/80 rounded-2xl shadow-xl backdrop-blur-md animate-in zoom-in-95 duration-150">
-                <div className="flex items-center justify-between pb-2 mb-2 border-b border-border/60">
-                  <span className="text-[11px] font-bold text-foreground">Stickers de Sekunet</span>
-                  <button
-                    type="button"
-                    onClick={() => setShowStickers(false)}
-                    className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted transition-colors cursor-pointer"
-                  >
-                    <X className="h-3 w-3" />
-                  </button>
-                </div>
-                <div className="grid grid-cols-4 gap-2 max-h-48 overflow-y-auto pr-1">
-                  {SEK_STICKERS.map((stk) => (
-                    <button
-                      key={stk.id}
-                      type="button"
-                      onClick={() => handleSendSticker(stk)}
-                      className="p-1.5 rounded-xl hover:bg-violet-500/10 border border-transparent hover:border-violet-500/30 transition-all flex flex-col items-center gap-1 cursor-pointer group/stk active:scale-95"
-                      title={stk.label}
-                    >
-                      <img src={stk.url} alt={stk.label} className="h-9 w-9 object-contain group-hover/stk:scale-110 transition-transform" />
-                      <span className="text-[9px] text-muted-foreground truncate max-w-full leading-none">{stk.label}</span>
-                    </button>
-                  ))}
-                </div>
-              </div>
-            )}
-          </div>
+          {/* Botón Emojis & Stickers Premium */}
+          <button
+            ref={pickerButtonRef}
+            type="button"
+            onClick={() => setShowStickers((v) => !v)}
+            className={`h-8 w-8 rounded-xl flex items-center justify-center border transition-all shrink-0 cursor-pointer active:scale-95 ${
+              showStickers
+                ? "bg-violet-600 text-white border-violet-500 shadow-sm"
+                : "bg-muted/40 hover:bg-muted text-muted-foreground hover:text-violet-400 border-border/60 shadow-2xs"
+            }`}
+            title="Emojis y Stickers"
+          >
+            <Smile className="h-3.5 w-3.5" />
+          </button>
 
           {/* Campo de Texto Central con altura h-8 */}
           <div className="flex-1 min-w-0 h-8 bg-muted/30 hover:bg-muted/50 focus-within:bg-muted/70 focus-within:ring-1 focus-within:ring-violet-500/30 focus-within:border-violet-500/50 border border-border/60 rounded-lg px-2.5 flex items-center transition-all">
             <input
+              ref={textInputRef}
               type="text"
               value={draft}
               onChange={(e) => setDraft(e.target.value)}
@@ -1578,6 +2315,305 @@ export function InternalChatView({
             </button>
           )}
         </form>
+      )}
+
+      {/* ── SELECTOR UNIFICADO DE EMOJIS Y STICKERS (SIN RECORTE EN BARRA LATERAL) ── */}
+      {showStickers && !isRecording && !audioPreview && (
+        <div
+          ref={pickerRef}
+          className={`absolute z-50 bg-card/98 border border-border/90 rounded-2xl shadow-2xl backdrop-blur-xl overflow-hidden animate-in fade-in zoom-in-95 duration-150 flex flex-col ${
+            isExpanded
+              ? "bottom-[54px] left-3 w-[364px] max-w-[calc(100%-24px)]"
+              : "bottom-[52px] left-2 right-2"
+          }`}
+        >
+          {/* Pestañas superiores */}
+          <div className="px-2.5 pt-2 pb-1.5 border-b border-border/70 flex items-center justify-between gap-1.5 bg-muted/20">
+            <div className="flex items-center gap-1 p-0.5 rounded-xl bg-muted/60 border border-border/60 flex-1 min-w-0">
+              <button
+                type="button"
+                onClick={() => setPickerTab("emojis")}
+                className={`flex-1 py-1 px-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer truncate ${
+                  pickerTab === "emojis"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Emojis
+              </button>
+              <button
+                type="button"
+                onClick={() => setPickerTab("saved")}
+                className={`flex-1 py-1 px-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer truncate flex items-center justify-center gap-1 ${
+                  pickerTab === "saved"
+                    ? "bg-card text-violet-400 shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                <span>Mis Stickers</span>
+                {savedStickers.length > 0 && (
+                  <span className="px-1 rounded-full bg-violet-500/20 text-violet-400 text-[9px] font-mono">
+                    {savedStickers.length}
+                  </span>
+                )}
+              </button>
+              <button
+                type="button"
+                onClick={() => setPickerTab("sekunet")}
+                className={`flex-1 py-1 px-2 rounded-lg text-[10.5px] font-bold transition-all cursor-pointer truncate ${
+                  pickerTab === "sekunet"
+                    ? "bg-card text-foreground shadow-xs"
+                    : "text-muted-foreground hover:text-foreground"
+                }`}
+              >
+                Sekunet
+              </button>
+            </div>
+            <button
+              type="button"
+              onClick={() => setShowStickers(false)}
+              className="h-7 w-7 rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted flex items-center justify-center transition-colors cursor-pointer shrink-0"
+              aria-label="Cerrar selector"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          </div>
+
+          {/* TAB 1: EMOJIS */}
+          {pickerTab === "emojis" && (
+            <div className="p-2.5 space-y-2">
+              <div className="relative">
+                <Search className="h-3 w-3 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={emojiSearch}
+                  onChange={(e) => setEmojiSearch(e.target.value)}
+                  placeholder="Buscar emoji (ej: risa, fuego, ok)..."
+                  className="w-full h-7 pl-7 pr-6 rounded-lg bg-muted/50 border border-border/60 text-[11px] text-foreground placeholder:text-muted-foreground/70 focus:outline-none focus:ring-1 focus:ring-violet-500/40"
+                />
+                {emojiSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setEmojiSearch("")}
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground p-0.5 cursor-pointer"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              {!emojiSearch.trim() && (
+                <div className="flex items-center gap-1 overflow-x-auto pb-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setEmojiCategory("recent")}
+                    className={`px-2 py-1 rounded-lg text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                      emojiCategory === "recent"
+                        ? "bg-violet-600/20 text-violet-300 border border-violet-500/35"
+                        : "text-muted-foreground hover:bg-muted border border-transparent"
+                    }`}
+                  >
+                    ⏱ Recientes
+                  </button>
+                  {(Object.keys(EMOJI_GROUPS) as Array<keyof typeof EMOJI_GROUPS>).map((catKey) => (
+                    <button
+                      key={catKey}
+                      type="button"
+                      onClick={() => setEmojiCategory(catKey)}
+                      className={`px-2 py-1 rounded-lg text-[10px] font-semibold shrink-0 transition-colors cursor-pointer ${
+                        emojiCategory === catKey
+                          ? "bg-violet-600/20 text-violet-300 border border-violet-500/35"
+                          : "text-muted-foreground hover:bg-muted border border-transparent"
+                      }`}
+                    >
+                      {EMOJI_GROUPS[catKey].icon} {EMOJI_GROUPS[catKey].label}
+                    </button>
+                  ))}
+                </div>
+              )}
+
+              <div className="grid grid-cols-8 gap-1 max-h-48 overflow-y-auto pr-0.5">
+                {(() => {
+                  const q = emojiSearch.trim().toLowerCase();
+                  const list = q
+                    ? ALL_EMOJIS.filter((item) => item.k.includes(q) || item.e.includes(q)).map((item) => item.e)
+                    : emojiCategory === "recent"
+                    ? recentEmojis
+                    : EMOJI_GROUPS[emojiCategory].items.map((item) => item.e);
+
+                  if (list.length === 0) {
+                    return (
+                      <p className="col-span-8 py-6 text-center text-[11px] text-muted-foreground">
+                        Sin resultados para &ldquo;{emojiSearch}&rdquo;
+                      </p>
+                    );
+                  }
+
+                  return list.map((emo, idx) => (
+                    <button
+                      key={`${emo}_${idx}`}
+                      type="button"
+                      onClick={() => handleInsertEmoji(emo)}
+                      className="h-8 w-full rounded-lg hover:bg-violet-500/15 active:scale-90 flex items-center justify-center text-lg leading-none transition-all cursor-pointer"
+                    >
+                      {emo}
+                    </button>
+                  ));
+                })()}
+              </div>
+            </div>
+          )}
+
+          {/* TAB 2: MIS STICKERS GUARDADOS (ANIMADOS Y CON AUDIO) */}
+          {pickerTab === "saved" && (
+            <div className="p-2.5 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-[10px] font-semibold text-muted-foreground truncate">
+                  Animados y con audio ({savedStickers.length})
+                </span>
+                <button
+                  type="button"
+                  onClick={() => stickerFileInputRef.current?.click()}
+                  disabled={uploadingSticker}
+                  className="h-6 px-2 rounded-lg bg-violet-600/15 hover:bg-violet-600/25 text-violet-400 border border-violet-500/30 text-[10px] font-bold flex items-center gap-1 transition-colors cursor-pointer shrink-0 disabled:opacity-50"
+                  title="Subir WebP, GIF, PNG o video corto (MP4/WebM) con audio"
+                >
+                  {uploadingSticker ? (
+                    <Loader2 className="h-3 w-3 animate-spin" />
+                  ) : (
+                    <Plus className="h-3 w-3" />
+                  )}
+                  <span>Subir</span>
+                </button>
+              </div>
+
+              {loadingStickers && savedStickers.length === 0 ? (
+                <div className="py-8 flex items-center justify-center gap-2 text-muted-foreground">
+                  <Loader2 className="h-4 w-4 animate-spin text-violet-500" />
+                  <span className="text-[11px]">Cargando stickers...</span>
+                </div>
+              ) : savedStickers.length === 0 ? (
+                <div className="py-6 px-3 text-center space-y-1.5 rounded-xl bg-muted/30 border border-dashed border-border/70">
+                  <Bookmark className="h-5 w-5 text-violet-400/70 mx-auto" />
+                  <p className="text-[11px] font-semibold text-foreground">Aún no tienes stickers guardados</p>
+                  <p className="text-[10px] text-muted-foreground leading-relaxed">
+                    Guarda cualquier sticker, GIF o video con audio directo desde el chat con el ícono de marcador, o súbelo con <strong>+ Subir</strong>.
+                  </p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-4 gap-2 max-h-52 overflow-y-auto pr-0.5">
+                  {savedStickers.map((stk) => {
+                    const isVid = (stk.mediaType || "").toLowerCase().startsWith("video/");
+                    const hasSound = Boolean(isVid || stk.hasAudio || stk.audioUrl);
+                    const cachedThumb = toCachedMediaUrl(stk.url);
+
+                    return (
+                      <div
+                        key={stk.id}
+                        className="relative group/sv rounded-xl bg-muted/35 hover:bg-violet-500/10 border border-border/50 hover:border-violet-500/40 transition-all overflow-hidden aspect-square flex items-center justify-center"
+                      >
+                        <button
+                          type="button"
+                          onClick={() => handleSendSavedSticker(stk)}
+                          className="w-full h-full p-1 flex items-center justify-center cursor-pointer active:scale-95 transition-transform"
+                          title={`Enviar ${stk.label}${hasSound ? " (con audio)" : ""}`}
+                        >
+                          {isVid ? (
+                            <video
+                              src={cachedThumb}
+                              autoPlay
+                              loop
+                              muted
+                              playsInline
+                              preload="metadata"
+                              className="w-full h-full object-cover rounded-lg pointer-events-none"
+                            />
+                          ) : (
+                            <img
+                              src={cachedThumb}
+                              alt={stk.label}
+                              className="w-full h-full object-contain rounded-lg group-hover/sv:scale-105 transition-transform"
+                            />
+                          )}
+                        </button>
+
+                        {/* Indicador de audio */}
+                        {hasSound && (
+                          <span
+                            className="pointer-events-none absolute bottom-1 left-1 h-4 px-1 rounded-md bg-black/70 text-white text-[8px] font-bold flex items-center gap-0.5 backdrop-blur-xs"
+                            title="Incluye audio"
+                          >
+                            <Volume2 className="h-2.5 w-2.5 text-violet-300" />
+                          </span>
+                        )}
+
+                        {/* Vincular audio opcional a sticker de imagen/GIF */}
+                        {!isVid && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              setAudioTargetSticker(stk);
+                              stickerAudioInputRef.current?.click();
+                            }}
+                            className="absolute top-1 left-1 h-5 w-5 rounded-md bg-black/70 hover:bg-violet-600 text-white flex items-center justify-center opacity-0 group-hover/sv:opacity-100 transition-opacity cursor-pointer"
+                            title={stk.audioUrl ? "Cambiar audio del sticker" : "Agregar audio a este sticker"}
+                          >
+                            <Music className="h-2.5 w-2.5" />
+                          </button>
+                        )}
+
+                        {/* Eliminar sticker guardado */}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleDeleteSavedSticker(stk.id);
+                          }}
+                          className="absolute top-1 right-1 h-5 w-5 rounded-md bg-black/70 hover:bg-rose-600 text-white flex items-center justify-center opacity-0 group-hover/sv:opacity-100 transition-opacity cursor-pointer"
+                          title="Eliminar de Mis Stickers"
+                        >
+                          <Trash2 className="h-2.5 w-2.5" />
+                        </button>
+                      </div>
+                    );
+                  })}
+                </div>
+              )}
+            </div>
+          )}
+
+          {/* TAB 3: STICKERS ANIMADOS DE SEKUNET */}
+          {pickerTab === "sekunet" && (
+            <div className="p-2.5">
+              <div className="grid grid-cols-4 gap-2 max-h-52 overflow-y-auto pr-0.5">
+                {SEK_STICKERS.map((stk) => (
+                  <button
+                    key={stk.id}
+                    type="button"
+                    onClick={() => handleSendSticker(stk)}
+                    className="p-1.5 rounded-xl hover:bg-violet-500/10 border border-transparent hover:border-violet-500/30 transition-all flex flex-col items-center gap-1 cursor-pointer group/stk active:scale-95"
+                    title={stk.label}
+                  >
+                    <img
+                      src={stk.url}
+                      alt={stk.label}
+                      className="h-10 w-10 object-contain group-hover/stk:scale-110 transition-transform"
+                    />
+                    <span className="text-[9px] text-muted-foreground truncate max-w-full leading-none">
+                      {stk.label}
+                    </span>
+                  </button>
+                ))}
+              </div>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* ── GUIÑO FLOTANTE ESTILO MSN MESSENGER (ANIMACIÓN + AUDIO CON AUTO-CIERRE) ── */}
+      {activeWink && (
+        <InternalWinkOverlay wink={activeWink} onClose={closeActiveWink} />
       )}
 
       {/* ── MODAL LIGHTBOX DE IMÁGENES ── */}
@@ -1754,6 +2790,293 @@ function InternalAudioPlayer({ url, isMe }: { url: string; isMe: boolean }) {
       >
         {playbackRate}x
       </button>
+    </div>
+  );
+}
+
+// ── STICKER DE VIDEO ANIMADO CON AUDIO INTEGRADO ──
+function InternalVideoSticker({ url, isRecent }: { url: string; isRecent?: boolean }) {
+  const cachedUrl = toCachedMediaUrl(url);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const [muted, setMuted] = useState(true);
+
+  const triedAutoPlayRef = useRef(false);
+
+  useEffect(() => {
+    const v = videoRef.current;
+    if (!v || triedAutoPlayRef.current) return;
+    triedAutoPlayRef.current = true;
+    if (isRecent) {
+      v.muted = false;
+      v.play()
+        .then(() => setMuted(false))
+        .catch(() => {
+          v.muted = true;
+          setMuted(true);
+          v.play().catch(() => {});
+        });
+    } else {
+      v.muted = true;
+      setMuted(true);
+      v.play().catch(() => {});
+    }
+  }, [cachedUrl, isRecent]);
+
+  const toggleSound = () => {
+    const v = videoRef.current;
+    if (!v) return;
+    if (muted) {
+      v.currentTime = 0;
+      v.muted = false;
+      v.play()
+        .then(() => setMuted(false))
+        .catch(() => {
+          v.muted = true;
+          setMuted(true);
+        });
+    } else {
+      v.muted = true;
+      setMuted(true);
+    }
+  };
+
+  return (
+    <div
+      onClick={toggleSound}
+      className="relative w-44 h-44 sm:w-48 sm:h-48 rounded-2xl overflow-hidden bg-black/50 border border-border/50 shadow-md cursor-pointer select-none group/vstk"
+      title={muted ? "Tocar para reproducir con audio" : "Tocar para silenciar"}
+    >
+      <video
+        ref={videoRef}
+        src={cachedUrl}
+        loop
+        playsInline
+        autoPlay
+        muted={muted}
+        className="w-full h-full object-cover"
+      />
+      <div
+        className={`absolute bottom-2 right-2 px-2 py-0.5 rounded-full text-[10px] font-bold flex items-center gap-1 backdrop-blur-md border shadow-sm transition-all ${
+          muted
+            ? "bg-black/70 text-white/90 border-white/15 group-hover/vstk:bg-violet-600/90"
+            : "bg-violet-600/90 text-white border-violet-300/40"
+        }`}
+      >
+        {muted ? (
+          <>
+            <VolumeX className="h-3 w-3" />
+            <span>Audio</span>
+          </>
+        ) : (
+          <>
+            <Volume2 className="h-3 w-3 animate-pulse" />
+            <span>Sonido</span>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// ── STICKER DE IMAGEN / GIF / WEBP ANIMADO (CON AUDIO OPCIONAL) ──
+function InternalImageSticker({
+  url,
+  audioUrl,
+  label,
+  isRecent,
+  onPreview,
+}: {
+  url: string;
+  audioUrl?: string | null;
+  label: string;
+  isRecent?: boolean;
+  onPreview: () => void;
+}) {
+  const cachedUrl = toCachedMediaUrl(url);
+  const cachedAudio = audioUrl ? toCachedMediaUrl(audioUrl) : null;
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [playingAudio, setPlayingAudio] = useState(false);
+
+  const triedAutoPlayRef = useRef(false);
+
+  useEffect(() => {
+    const a = audioRef.current;
+    if (!a || !cachedAudio) return;
+    const onPlay = () => setPlayingAudio(true);
+    const onPause = () => setPlayingAudio(false);
+    const onEnded = () => setPlayingAudio(false);
+    a.addEventListener("play", onPlay);
+    a.addEventListener("pause", onPause);
+    a.addEventListener("ended", onEnded);
+
+    if (isRecent && !triedAutoPlayRef.current) {
+      triedAutoPlayRef.current = true;
+      a.currentTime = 0;
+      a.play().catch(() => {});
+    }
+
+    return () => {
+      a.removeEventListener("play", onPlay);
+      a.removeEventListener("pause", onPause);
+      a.removeEventListener("ended", onEnded);
+    };
+  }, [cachedAudio, isRecent]);
+
+  const handleClick = () => {
+    if (cachedAudio && audioRef.current) {
+      const a = audioRef.current;
+      if (playingAudio) {
+        a.pause();
+        a.currentTime = 0;
+      } else {
+        a.currentTime = 0;
+        a.play().catch(() => {});
+      }
+      return;
+    }
+    onPreview();
+  };
+
+  return (
+    <div
+      onClick={handleClick}
+      className="relative py-1 flex items-center justify-center cursor-pointer select-none group/istk"
+      title={cachedAudio ? (playingAudio ? "Detener audio" : "Tocar para reproducir audio") : label}
+    >
+      {cachedAudio && <audio ref={audioRef} src={cachedAudio} preload="metadata" />}
+      <img
+        src={cachedUrl}
+        alt={label}
+        className={`h-32 w-32 sm:h-36 sm:w-36 object-contain drop-shadow-md rounded-xl transition-transform group-hover/istk:scale-105 ${
+          playingAudio ? "ring-2 ring-violet-400/70" : ""
+        }`}
+      />
+      {cachedAudio && (
+        <span
+          className={`absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded-full text-[9px] font-bold flex items-center gap-1 backdrop-blur-md border shadow-sm ${
+            playingAudio
+              ? "bg-violet-600 text-white border-violet-300/40"
+              : "bg-black/70 text-white/90 border-white/15"
+          }`}
+        >
+          <Volume2 className={`h-2.5 w-2.5 ${playingAudio ? "animate-pulse" : ""}`} />
+          <span>{playingAudio ? "Sonando" : "Audio"}</span>
+        </span>
+      )}
+    </div>
+  );
+}
+
+// ── OVERLAY DE GUIÑO ESTILO MSN MESSENGER (SE DESPLIEGA GRANDE, REPRODUCE ANIMACIÓN + AUDIO Y SE CIERRA) ──
+function InternalWinkOverlay({
+  wink,
+  onClose,
+}: {
+  wink: {
+    id: string;
+    url: string;
+    mediaType: string;
+    audioUrl?: string | null;
+    label?: string;
+    senderName?: string;
+  };
+  onClose: () => void;
+}) {
+  const cachedMedia = toCachedMediaUrl(wink.url);
+  const cachedAudio = wink.audioUrl ? toCachedMediaUrl(wink.audioUrl) : null;
+  const isVideo = wink.mediaType.toLowerCase().startsWith("video/");
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const audioRef = useRef<HTMLAudioElement>(null);
+  const [mutedFallback, setMutedFallback] = useState(false);
+
+  useEffect(() => {
+    if (isVideo && videoRef.current) {
+      const v = videoRef.current;
+      v.currentTime = 0;
+      v.muted = false;
+      v.play().catch(() => {
+        v.muted = true;
+        setMutedFallback(true);
+        v.play().catch(() => {});
+      });
+    }
+    if (cachedAudio && audioRef.current) {
+      const a = audioRef.current;
+      a.currentTime = 0;
+      a.play().catch(() => {});
+    } else if (!isVideo) {
+      playWinkChime();
+    }
+  }, [wink.id, isVideo, cachedAudio]);
+
+  return (
+    <div
+      onClick={onClose}
+      className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/60 backdrop-blur-[3px] p-4 animate-in fade-in zoom-in-75 duration-200 select-none"
+    >
+      <div
+        onClick={(e) => {
+          e.stopPropagation();
+          if (mutedFallback && videoRef.current) {
+            videoRef.current.muted = false;
+            setMutedFallback(false);
+          }
+        }}
+        className="relative flex flex-col items-center gap-3 animate-in zoom-in-90 duration-300"
+      >
+        <button
+          type="button"
+          onClick={onClose}
+          className="absolute -top-2 -right-2 z-20 h-7 w-7 rounded-full bg-black/75 hover:bg-black text-white/90 border border-white/20 grid place-items-center shadow-lg cursor-pointer transition-colors"
+          title="Cerrar guiño"
+          aria-label="Cerrar guiño"
+        >
+          <X className="h-3.5 w-3.5" />
+        </button>
+
+        {cachedAudio && (
+          <audio ref={audioRef} src={cachedAudio} autoPlay onEnded={onClose} />
+        )}
+
+        {isVideo ? (
+          <div className="relative w-52 h-52 sm:w-64 sm:h-64 rounded-3xl overflow-hidden shadow-[0_24px_60px_rgba(124,58,237,0.45)] ring-1 ring-white/20 bg-black/60">
+            <video
+              ref={videoRef}
+              src={cachedMedia}
+              playsInline
+              autoPlay
+              onEnded={onClose}
+              className="w-full h-full object-cover"
+            />
+            {mutedFallback && (
+              <div className="pointer-events-none absolute bottom-2.5 inset-x-0 flex justify-center">
+                <span className="px-2.5 py-0.5 rounded-full bg-black/75 text-white text-[10px] font-bold border border-white/20 flex items-center gap-1">
+                  <Volume2 className="h-3 w-3 text-violet-300" /> Tocar para audio
+                </span>
+              </div>
+            )}
+          </div>
+        ) : (
+          <div className="relative p-2 flex items-center justify-center">
+            <img
+              src={cachedMedia}
+              alt={wink.label || "Guiño"}
+              className="h-44 w-44 sm:h-56 sm:w-56 object-contain drop-shadow-[0_18px_42px_rgba(139,92,246,0.5)] animate-bounce"
+              style={{ animationDuration: "1.6s" }}
+            />
+          </div>
+        )}
+
+        {(wink.senderName || wink.label) && (
+          <div className="px-3 py-1 rounded-full bg-slate-900/90 border border-violet-500/40 text-white text-[11px] font-bold shadow-lg flex items-center gap-1.5 backdrop-blur-md">
+            <Sparkles className="h-3 w-3 text-amber-400" />
+            <span className="truncate max-w-[210px]">
+              {wink.senderName ? `${wink.senderName} · ` : ""}
+              {wink.label || "Guiño"}
+            </span>
+          </div>
+        )}
+      </div>
     </div>
   );
 }

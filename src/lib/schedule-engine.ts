@@ -475,7 +475,6 @@ export function resolveEffectiveShift(
 
 /**
  * Calcula tiempo activo realizado estrictamente fuera del horario asignado o por encima de la meta diaria.
- */
 /**
  * Código de Trabajo de Costa Rica:
  * - Art. 135: Jornada nocturna de 19:00 a 05:00; diurna de 05:00 a 19:00.
@@ -771,50 +770,6 @@ export function computeOffScheduleOvertime(
   const overtimeMinutes = Math.round(Math.max(overTargetMs, outsideWindowMs) / 60000);
 
   return { overtimeMinutes, outsideWindowMinutes, overTargetMinutes, offSchedule };
-}(
-  dayLogs: ActivityLog[],
-  shift: ResolvedShift,
-  productiveMs: number
-): {
-  overtimeMinutes: number;
-  outsideWindowMinutes: number;
-  overTargetMinutes: number;
-} {
-  if (!shift.isWorkDay) {
-    const mins = Math.round(productiveMs / 60000);
-    return { overtimeMinutes: mins, outsideWindowMinutes: mins, overTargetMinutes: mins };
-  }
-
-  const targetMs = shift.targetDailyMinutes * 60000;
-  const overTargetMs = Math.max(0, productiveMs - targetMs);
-
-  const schedStartMs = new Date(`${shift.date}T${shift.scheduledStart.padStart(5, "0")}:00-06:00`).getTime();
-  let schedEndMs = new Date(`${shift.date}T${shift.scheduledEnd.padStart(5, "0")}:00-06:00`).getTime();
-  if (!isNaN(schedStartMs) && !isNaN(schedEndMs) && schedEndMs <= schedStartMs) {
-    schedEndMs += 24 * 3600 * 1000;
-  }
-
-  let outsideWindowMs = 0;
-  for (const ev of dayLogs) {
-    const catL = String(ev.category || "").toLowerCase();
-    if (catL === "inactividad" || catL === "descansos" || catL === "pausa sanitaria") continue;
-    const evEndMs = new Date(ev.created_at || "").getTime();
-    const rawDur =
-      Number(ev.duration_ms || (ev.metadata?.duration_seconds ? ev.metadata.duration_seconds * 1000 : 0)) || 0;
-    const dur = Math.min(Math.max(0, rawDur), 30 * 60 * 1000);
-    if (!isNaN(evEndMs) && !isNaN(schedStartMs) && !isNaN(schedEndMs) && dur > 0) {
-      const evStartMs = evEndMs - dur;
-      const beforeShiftMs = Math.max(0, Math.min(evEndMs, schedStartMs) - evStartMs);
-      const afterShiftMs = Math.max(0, evEndMs - Math.max(evStartMs, schedEndMs));
-      outsideWindowMs += beforeShiftMs + afterShiftMs;
-    }
-  }
-
-  const outsideWindowMinutes = Math.round(outsideWindowMs / 60000);
-  const overTargetMinutes = Math.round(overTargetMs / 60000);
-  const overtimeMinutes = Math.round(Math.max(overTargetMs, outsideWindowMs) / 60000);
-
-  return { overtimeMinutes, outsideWindowMinutes, overTargetMinutes };
 }
 
 function median(values: number[]): number | null {

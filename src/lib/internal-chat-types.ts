@@ -41,3 +41,4 @@ export function buildDirectChannelId(email1: string, email2: string): string {
   const sorted = [email1.trim().toLowerCase(), email2.trim().toLowerCase()].sort();
   return `dm_${sorted[0]}_${sorted[1]}`;
 }
+

@@ -29,6 +29,7 @@ import { GarantiaRecord, CAT_LABELS, KPI_ESTATUS_LABELS } from "@/components/adm
 import { GarantiasEditModal } from "@/components/admin/garantias/garantias-edit-modal";
 import { GarantiasCreateModal } from "@/components/admin/garantias/garantias-create-modal";
 import { createGarantiasClient } from "@/lib/supabase-garantias";
+import { openSekunetPopout } from "@/lib/popout";
 
 export interface MisGarantiasModalProps {
   isOpen: boolean;
@@ -40,6 +41,7 @@ export interface MisGarantiasModalProps {
   };
   canCreate?: boolean;
   canEdit?: boolean;
+  embedded?: boolean;
 }
 
 function normalizeName(s: string) {
@@ -92,7 +94,7 @@ function isRecordOwnedByAgent(
   return false;
 }
 
-export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, canEdit = true }: MisGarantiasModalProps) {
+export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, canEdit = true, embedded = false }: MisGarantiasModalProps) {
   const [records, setRecords] = React.useState<GarantiaRecord[]>([]);
   const [loading, setLoading] = React.useState(false);
   const [search, setSearch] = React.useState("");
@@ -184,8 +186,9 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
     };
   }, [isOpen, loadMyRecords, agent]);
 
-  // Cerrar con tecla Escape
+  // Cerrar con tecla Escape (solo en modo modal)
   React.useEffect(() => {
+    if (embedded) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === "Escape" && isOpen) {
         onClose();
@@ -193,7 +196,7 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
     };
     window.addEventListener("keydown", handleKeyDown);
     return () => window.removeEventListener("keydown", handleKeyDown);
-  }, [isOpen, onClose]);
+  }, [isOpen, onClose, embedded]);
 
   // Contadores y métricas rápidas del usuario
   const stats = React.useMemo(() => {
@@ -255,17 +258,15 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
 
   if (!isOpen) return null;
 
-  return (
-    <div
-      className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+  const panelContent = (
       <div
-        className="w-full sm:w-[98vw] max-w-[1480px] h-[94dvh] sm:h-[92dvh] max-h-[940px] bg-card border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-foreground animate-in zoom-in-95 duration-200 pb-safe"
-        role="dialog"
-        aria-modal="true"
+        className={
+          embedded
+            ? "w-full h-full bg-card flex flex-col overflow-hidden text-foreground"
+            : "w-full sm:w-[98vw] max-w-[1480px] h-[94dvh] sm:h-[92dvh] max-h-[940px] bg-card border border-border rounded-t-3xl sm:rounded-2xl shadow-2xl flex flex-col overflow-hidden text-foreground animate-in zoom-in-95 duration-200 pb-safe"
+        }
+        role={embedded ? undefined : "dialog"}
+        aria-modal={embedded ? undefined : "true"}
       >
         {/* ── Encabezado nativo de la ventana ── */}
         <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border bg-muted/20 flex items-center justify-between shrink-0 gap-2 sm:gap-3">
@@ -309,13 +310,29 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
             >
               <RefreshCw className={`h-4 w-4 ${loading ? "animate-spin text-brand-500" : ""}`} />
             </button>
-            <button
-              onClick={onClose}
-              title="Cerrar ventana (Esc)"
-              className="p-2.5 rounded-xl border border-border bg-background hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/30 text-muted-foreground transition-colors cursor-pointer"
-            >
-              <X className="h-4 w-4" />
-            </button>
+            {!embedded && (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    openSekunetPopout("garantias");
+                    onClose();
+                  }}
+                  title="Sacar Mis Garantías a ventana independiente"
+                  className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-2.5 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-brand-500 text-xs font-semibold transition-colors cursor-pointer"
+                >
+                  <ExternalLink className="h-4 w-4" />
+                  <span>Ventana aparte</span>
+                </button>
+                <button
+                  onClick={onClose}
+                  title="Cerrar ventana (Esc)"
+                  className="p-2.5 rounded-xl border border-border bg-background hover:bg-red-500/10 hover:text-red-500 hover:border-red-500/30 text-muted-foreground transition-colors cursor-pointer"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              </>
+            )}
           </div>
         </div>
 
@@ -744,6 +761,19 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
           defaultAgentName={agentDisplayName}
         />
       )}
+    </>
+  );
+
+  if (embedded) return panelContent;
+
+  return (
+    <div
+      className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
+      onClick={(e) => {
+        if (e.target === e.currentTarget) onClose();
+      }}
+    >
+      {panelContent}
     </div>
   );
 }

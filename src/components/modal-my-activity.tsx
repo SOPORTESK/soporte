@@ -38,6 +38,7 @@ import {
   Bath,
   Plus,
   Monitor,
+  ExternalLink,
 } from "lucide-react";
 import { toast } from "sonner";
 import { logActivity } from "@/lib/activity-client";
@@ -45,12 +46,14 @@ import { computeUnifiedActivityMetrics, formatDurationMs } from "@/lib/activity-
 import { extractSmartAppName } from "@/components/admin/activity-apps-ranking";
 import { Toilet, getTaskIconComponent, ManualTaskItem } from "@/components/admin/manual-tasks-manager-modal";
 import { DataAuditBadge } from "@/components/admin/data-audit-badge";
+import { openSekunetPopout } from "@/lib/popout";
 
 interface Props {
   isOpen: boolean;
   onClose: () => void;
   agentEmail: string;
   agentName: string;
+  embedded?: boolean;
 }
 
 interface CategoryUsage {
@@ -94,7 +97,7 @@ const SOFTWARE_PALETTE = [
   "#8b5cf6", "#3b82f6", "#10b981", "#f59e0b", "#ec4899", "#06b6d4", "#6366f1", "#84cc16", "#e11d48", "#14b8a6"
 ];
 
-export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName }: Props) {
+export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedded = false }: Props) {
   const [loading, setLoading] = useState(true);
   const [timeline, setTimeline] = useState<any[]>([]);
   const [activeTab, setActiveTab] = useState<"resumen" | "justificar">("resumen");
@@ -629,13 +632,13 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName }: Prop
 
   if (!isOpen) return null;
 
-  return (
-    <div
-      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-md p-0 sm:p-4"
-      onClick={onClose}
-    >
+  const content = (
       <div
-        className="bg-card border border-border/80 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-4xl max-h-[94dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 pb-safe"
+        className={
+          embedded
+            ? "bg-card w-full h-full flex flex-col overflow-hidden"
+            : "bg-card border border-border/80 rounded-t-3xl sm:rounded-3xl shadow-2xl w-full max-w-4xl max-h-[94dvh] sm:max-h-[92dvh] flex flex-col overflow-hidden animate-in fade-in zoom-in-95 duration-150 pb-safe"
+        }
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── HEADER DEL MODAL ── */}
@@ -666,12 +669,28 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName }: Prop
             </div>
           </div>
 
-          <button
-            onClick={onClose}
-            className="h-8 w-8 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground grid place-items-center transition-colors"
-          >
-            <X className="h-4 w-4" />
-          </button>
+          {!embedded && (
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  openSekunetPopout("actividad");
+                  onClose();
+                }}
+                className="hidden sm:inline-flex items-center gap-1.5 px-2.5 h-8 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-violet-400 text-xs font-semibold transition-colors cursor-pointer"
+                title="Sacar Mi Actividad a ventana independiente"
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>Ventana aparte</span>
+              </button>
+              <button
+                onClick={onClose}
+                className="h-8 w-8 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground grid place-items-center transition-colors cursor-pointer"
+              >
+                <X className="h-4 w-4" />
+              </button>
+            </div>
+          )}
         </div>
 
         {/* ── SELECTOR DE RANGO TEMPORAL (Días, Semana, Mes) ── */}
@@ -1562,6 +1581,16 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName }: Prop
           )}
         </div>
       </div>
+  );
+
+  if (embedded) return content;
+
+  return (
+    <div
+      className="fixed inset-0 z-[80] flex items-end sm:items-center justify-center bg-black/70 backdrop-blur-md p-0 sm:p-4"
+      onClick={onClose}
+    >
+      {content}
     </div>
   );
 }

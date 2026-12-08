@@ -46,7 +46,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
         <script
           dangerouslySetInnerHTML={{
             __html: `
-try{if(sessionStorage.getItem('splash_shown')==='1'||navigator.userAgent.indexOf('Electron')!==-1){document.documentElement.classList.add('splash-dismissed');}}catch(e){}
+try{if(sessionStorage.getItem('splash_shown')==='1'||location.pathname.indexOf('/popout')===0||navigator.userAgent.indexOf('Electron')!==-1){document.documentElement.classList.add('splash-dismissed');}}catch(e){}
 (function() {
   function handleStale() {
     try {
