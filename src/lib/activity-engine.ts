@@ -1882,26 +1882,35 @@ export function computeUnifiedActivityMetrics(
         }
 
         // Si la brecha sin eventos ocurre dentro del horario laboral, es ausencia no justificada de turno;
-        // si ocurre fuera de horario (ej. desconexión entre fin de jornada y conexión nocturna para horas extras),
-        // no penaliza como ausencia de turno (la inactividad explícita con PC encendida ya la mide Caso C 24/7).
+        // si ocurre total o parcialmente fuera de horario (ej. madrugada 02:42 a. m. hasta entrada 08:00 a. m.),
+        // recortar estrictamente a la ventana [bounds.startMs, bounds.endMs] para no cobrar horas fuera de jornada.
         if (!isOutsideWorkingHours && idlePart >= 60000) {
-          idleTotalMs += idlePart;
+          const rawGapStart = currTime + coveredMs + productivePart;
+          const rawGapEnd = nextTime;
+          const gapBounds = getScheduleBoundsForMs(rawGapEnd);
+          const clampedStart = gapBounds.startMs !== null ? Math.max(rawGapStart, gapBounds.startMs) : rawGapStart;
+          const clampedEnd = gapBounds.endMs !== null ? Math.min(rawGapEnd, gapBounds.endMs) : rawGapEnd;
+          const clampedIdlePart = Math.max(0, clampedEnd - clampedStart);
 
-          const dStart = new Date(currTime + coveredMs + productivePart);
-          const dEnd = new Date(nextTime);
-          const totalAbsenceMin = Math.max(1, Math.round(idlePart / 60000));
-          detectedGaps.push({
-            id: `gap-${i}`,
-            dateStr: dStart.toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" }),
-            dateFormatted: dStart.toLocaleDateString("es-CR", { day: "numeric", month: "short", timeZone: "America/Costa_Rica" }),
-            startTime: formatTimeCR(dStart.toISOString()),
-            endTime: formatTimeCR(dEnd.toISOString()),
-            startTimeVal: dStart.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "America/Costa_Rica" }),
-            endTimeVal: dEnd.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "America/Costa_Rica" }),
-            durationMs: idlePart,
-            minutes: idleMin,
-            reason: `Ausencia de ${totalAbsenceMin} min (${formatTimeCR(dStart.toISOString())} - ${formatTimeCR(dEnd.toISOString())}) — supera tolerancia (${toleranceMin} min)`,
-          });
+          if (clampedIdlePart > TOLERANCE_GAP_MS && clampedIdlePart >= 60000) {
+            idleTotalMs += clampedIdlePart;
+
+            const dStart = new Date(clampedStart);
+            const dEnd = new Date(clampedEnd);
+            const totalAbsenceMin = Math.max(1, Math.round(clampedIdlePart / 60000));
+            detectedGaps.push({
+              id: `gap-${i}`,
+              dateStr: dStart.toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" }),
+              dateFormatted: dStart.toLocaleDateString("es-CR", { day: "numeric", month: "short", timeZone: "America/Costa_Rica" }),
+              startTime: formatTimeCR(dStart.toISOString()),
+              endTime: formatTimeCR(dEnd.toISOString()),
+              startTimeVal: dStart.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "America/Costa_Rica" }),
+              endTimeVal: dEnd.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit", timeZone: "America/Costa_Rica" }),
+              durationMs: clampedIdlePart,
+              minutes: totalAbsenceMin,
+              reason: `Ausencia de ${totalAbsenceMin} min (${formatTimeCR(dStart.toISOString())} - ${formatTimeCR(dEnd.toISOString())}) — supera tolerancia (${toleranceMin} min)`,
+            });
+          }
         }
       }
     }
