@@ -1,6 +1,6 @@
 "use client";
 
-import React, { useState, useEffect, useRef, useCallback } from "react";
+import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import {
   ArrowLeft,
@@ -189,7 +189,11 @@ export function InternalChatView({
   isExpanded = false,
   onToggleExpand,
 }: InternalChatViewProps) {
-  const supabase = createClient();
+  const supabase = useMemo(() => createClient(), []);
+  const safeStorageFolder = useMemo(
+    () => `internal-chat/${channelId.replace(/[^a-zA-Z0-9._-]/g, "_")}`,
+    [channelId]
+  );
   const [messages, setMessages] = useState<InternalMessage[]>([]);
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -208,9 +212,14 @@ export function InternalChatView({
   const [recordingTime, setRecordingTime] = useState(0);
   const [audioPreview, setAudioPreview] = useState<string | null>(null);
   const [recordedAudioBlob, setRecordedAudioBlob] = useState<Blob | null>(null);
+  const [recordedAudioMime, setRecordedAudioMime] = useState<string>("audio/webm");
   const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const recordingStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const recordingTimerRef = useRef<any>(null);
+  const recordingActionRef = useRef<"preview" | "send" | "cancel">("preview");
+  const recordedMimeRef = useRef<string>("audio/webm");
+  const audioPreviewUrlRef = useRef<string | null>(null);
 
   const realtimeChannelRef = useRef<any>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
@@ -481,25 +490,52 @@ export function InternalChatView({
     }
   };
 
+  // Subida robusta: primero vía /api/upload-proxy (evita bloqueos de RLS/antivirus/MIME) y luego respaldo directo
+  const uploadBlobToStorage = async (file: File, cleanContentType: string): Promise<string> => {
+    let proxyErrMsg = "";
+    try {
+      const fd = new FormData();
+      fd.append("file", file);
+      fd.append("folder", safeStorageFolder);
+      fd.append("contentType", cleanContentType);
+      const pres = await fetch("/api/upload-proxy", { method: "POST", body: fd });
+      const pdata = await pres.json().catch(() => ({}));
+      if (pres.ok && pdata?.success && pdata?.url) {
+        return pdata.url as string;
+      }
+      proxyErrMsg = pdata?.error || `HTTP ${pres.status}`;
+    } catch (e: any) {
+      proxyErrMsg = e?.message || "Error de red en proxy de subida";
+    }
+
+    const cleanName = (file.name || "archivo.bin").replace(/[^a-zA-Z0-9._-]/g, "_");
+    const path = `${safeStorageFolder}/${Date.now()}_${cleanName}`;
+    const { error: upErr } = await supabase.storage
+      .from("attachments")
+      .upload(path, file, {
+        upsert: true,
+        contentType: cleanContentType,
+        cacheControl: "31536000",
+      });
+
+    if (upErr) {
+      throw new Error(upErr.message || proxyErrMsg || "No se pudo subir el archivo");
+    }
+
+    const { data: pubData } = supabase.storage.from("attachments").getPublicUrl(path);
+    const mediaUrl = pubData?.publicUrl;
+    if (!mediaUrl) throw new Error("No se obtuvo URL del archivo");
+    return mediaUrl;
+  };
+
   // Subida de archivos genérica (soporta selector, pegar del portapapeles y stickers)
   const uploadAndSendFile = async (rawFile: File) => {
     setUploadingFile(true);
     const toastId = toast.loading(`Subiendo ${rawFile.name}...`);
     try {
       const file = await compressImageIfApplicable(rawFile);
-      const cleanName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-      const path = `internal-chat/${channelId}/${Date.now()}_${cleanName}`;
-
-      const { error: upErr } = await supabase.storage
-        .from("attachments")
-        .upload(path, file, { upsert: true, contentType: file.type || undefined, cacheControl: "31536000" });
-
-      if (upErr) throw upErr;
-
-      const { data: pubData } = supabase.storage.from("attachments").getPublicUrl(path);
-      const mediaUrl = pubData?.publicUrl;
-
-      if (!mediaUrl) throw new Error("No se obtuvo URL del archivo");
+      const cleanMime = (file.type || "application/octet-stream").split(";")[0].trim() || "application/octet-stream";
+      const mediaUrl = await uploadBlobToStorage(file, cleanMime);
 
       const res = await fetch("/api/internal-chat", {
         method: "POST",
@@ -508,9 +544,15 @@ export function InternalChatView({
           channelId,
           content: "",
           mediaUrl,
-          mediaType: file.type || "application/octet-stream",
+          mediaType: cleanMime,
           fileName: file.name,
           fileSize: file.size,
+          replyTo: replyTo
+            ? {
+                content: replyTo.content || (replyTo.mediaUrl ? "📎 Archivo adjunto" : "Mensaje"),
+                author: replyTo.senderName || "Compañero",
+              }
+            : null,
         }),
       });
 
@@ -519,6 +561,7 @@ export function InternalChatView({
 
       const saved: InternalMessage = data.message;
       setMessages((prev) => [...prev, saved]);
+      setReplyTo(null);
       setTimeout(() => scrollToBottom("smooth"), 80);
 
       broadcastMessage(saved);
@@ -586,15 +629,125 @@ export function InternalChatView({
     }
   };
 
+  const getCleanAudioMimeAndExt = (rawMime: string) => {
+    const base = (rawMime || "").split(";")[0].trim().toLowerCase();
+    if (base === "audio/mp4" || base === "audio/x-m4a") {
+      return { cleanMime: "audio/mp4", ext: "m4a" };
+    }
+    if (base === "audio/ogg") {
+      return { cleanMime: "audio/ogg", ext: "ogg" };
+    }
+    if (base === "audio/mpeg") {
+      return { cleanMime: "audio/mpeg", ext: "mp3" };
+    }
+    if (base === "audio/wav" || base === "audio/wave") {
+      return { cleanMime: "audio/wav", ext: "wav" };
+    }
+    return { cleanMime: "audio/webm", ext: "webm" };
+  };
+
+  const pickSupportedAudioMime = () => {
+    if (typeof MediaRecorder === "undefined" || typeof MediaRecorder.isTypeSupported !== "function") {
+      return "";
+    }
+    const candidates = [
+      "audio/webm;codecs=opus",
+      "audio/webm",
+      "audio/ogg;codecs=opus",
+      "audio/ogg",
+      "audio/mp4",
+    ];
+    for (const c of candidates) {
+      try {
+        if (MediaRecorder.isTypeSupported(c)) return c;
+      } catch {}
+    }
+    return "";
+  };
+
+  const clearAudioPreviewState = useCallback(() => {
+    if (audioPreviewUrlRef.current) {
+      try {
+        URL.revokeObjectURL(audioPreviewUrlRef.current);
+      } catch {}
+      audioPreviewUrlRef.current = null;
+    }
+    setAudioPreview(null);
+    setRecordedAudioBlob(null);
+    setRecordingTime(0);
+  }, []);
+
+  const sendAudioBlob = async (blob: Blob, rawMime?: string) => {
+    if (!blob || blob.size === 0) return;
+    setUploadingFile(true);
+    const toastId = toast.loading("Enviando nota de voz...");
+
+    try {
+      const { cleanMime, ext } = getCleanAudioMimeAndExt(rawMime || blob.type || "audio/webm");
+      const fileName = `nota_voz_${Date.now()}.${ext}`;
+      const audioFile = new File([blob], fileName, { type: cleanMime });
+
+      const mediaUrl = await uploadBlobToStorage(audioFile, cleanMime);
+
+      const res = await fetch("/api/internal-chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          channelId,
+          content: "",
+          mediaUrl,
+          mediaType: cleanMime,
+          fileName: "Nota de voz",
+          fileSize: audioFile.size,
+          replyTo: replyTo
+            ? {
+                content: replyTo.content || (replyTo.mediaUrl ? "📎 Archivo adjunto" : "Mensaje"),
+                author: replyTo.senderName || "Compañero",
+              }
+            : null,
+        }),
+      });
+
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Error al registrar nota de voz");
+
+      const saved: InternalMessage = data.message;
+      setMessages((prev) => [...prev, saved]);
+      setReplyTo(null);
+      clearAudioPreviewState();
+      setTimeout(() => scrollToBottom("smooth"), 80);
+
+      broadcastMessage(saved);
+
+      if (onNewMessageSent) onNewMessageSent(saved);
+      toast.success("Nota de voz enviada", { id: toastId });
+    } catch (err: any) {
+      console.error("[InternalChat] Error enviando nota de voz:", err);
+      toast.error(err?.message || "Error al enviar nota de voz", { id: toastId });
+    } finally {
+      setUploadingFile(false);
+    }
+  };
+
   // Grabar Nota de Voz
   const startRecording = async () => {
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = MediaRecorder.isTypeSupported("audio/webm;codecs=opus")
-        ? "audio/webm;codecs=opus"
-        : "audio/webm";
+      if (typeof navigator === "undefined" || !navigator.mediaDevices?.getUserMedia || typeof MediaRecorder === "undefined") {
+        toast.error("Tu navegador o dispositivo no soporta grabación de audio");
+        return;
+      }
 
-      const mr = new MediaRecorder(stream, { mimeType: mime });
+      clearAudioPreviewState();
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      recordingStreamRef.current = stream;
+
+      const selectedMime = pickSupportedAudioMime();
+      const mr = selectedMime
+        ? new MediaRecorder(stream, { mimeType: selectedMime })
+        : new MediaRecorder(stream);
+
+      recordedMimeRef.current = mr.mimeType || selectedMime || "audio/webm";
+      recordingActionRef.current = "preview";
       audioChunksRef.current = [];
 
       mr.ondataavailable = (e) => {
@@ -604,13 +757,43 @@ export function InternalChatView({
       };
 
       mr.onstop = () => {
-        const audioBlob = new Blob(audioChunksRef.current, { type: mime });
-        stream.getTracks().forEach((track) => track.stop());
-        if (audioBlob.size > 2000) {
-          setRecordedAudioBlob(audioBlob);
-          const previewUrl = URL.createObjectURL(audioBlob);
-          setAudioPreview(previewUrl);
+        if (recordingTimerRef.current) {
+          clearInterval(recordingTimerRef.current);
+          recordingTimerRef.current = null;
         }
+        stream.getTracks().forEach((track) => track.stop());
+        if (recordingStreamRef.current === stream) {
+          recordingStreamRef.current = null;
+        }
+        mediaRecorderRef.current = null;
+        setIsRecording(false);
+
+        const action = recordingActionRef.current;
+        const { cleanMime } = getCleanAudioMimeAndExt(recordedMimeRef.current);
+        const audioBlob = new Blob(audioChunksRef.current, { type: cleanMime });
+        audioChunksRef.current = [];
+
+        if (action === "cancel") {
+          clearAudioPreviewState();
+          return;
+        }
+
+        if (audioBlob.size < 200) {
+          clearAudioPreviewState();
+          toast.warning("Grabación muy corta. Habla al menos 1 segundo para enviar el audio.");
+          return;
+        }
+
+        if (action === "send") {
+          void sendAudioBlob(audioBlob, cleanMime);
+          return;
+        }
+
+        const previewUrl = URL.createObjectURL(audioBlob);
+        audioPreviewUrlRef.current = previewUrl;
+        setRecordedAudioBlob(audioBlob);
+        setRecordedAudioMime(cleanMime);
+        setAudioPreview(previewUrl);
       };
 
       mr.start(250);
@@ -618,86 +801,101 @@ export function InternalChatView({
       setIsRecording(true);
       setRecordingTime(0);
 
+      if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
       recordingTimerRef.current = setInterval(() => {
         setRecordingTime((prev) => prev + 1);
       }, 1000);
     } catch (err: any) {
-      toast.error("No se pudo acceder al micrófono");
+      console.warn("[InternalChat] Error micrófono:", err);
+      const blocked = err?.name === "NotAllowedError" || err?.name === "PermissionDeniedError";
+      toast.error(blocked ? "Permiso de micrófono bloqueado" : "No se pudo acceder al micrófono");
     }
   };
 
   const stopRecording = () => {
-    if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    const mr = mediaRecorderRef.current;
+    if (mr && mr.state !== "inactive") {
+      recordingActionRef.current = "preview";
+      try {
+        mr.requestData();
+      } catch {}
+      mr.stop();
+      setIsRecording(false);
+    }
+  };
+
+  const stopAndSendRecording = () => {
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
+    }
+    const mr = mediaRecorderRef.current;
+    if (mr && mr.state !== "inactive") {
+      recordingActionRef.current = "send";
+      try {
+        mr.requestData();
+      } catch {}
+      mr.stop();
       setIsRecording(false);
     }
   };
 
   const cancelRecording = () => {
-    if (recordingTimerRef.current) clearInterval(recordingTimerRef.current);
-    if (mediaRecorderRef.current && isRecording) {
-      mediaRecorderRef.current.stop();
-      setIsRecording(false);
+    if (recordingTimerRef.current) {
+      clearInterval(recordingTimerRef.current);
+      recordingTimerRef.current = null;
     }
-    setAudioPreview(null);
-    setRecordedAudioBlob(null);
-    setRecordingTime(0);
+    recordingActionRef.current = "cancel";
+    const mr = mediaRecorderRef.current;
+    if (mr && mr.state !== "inactive") {
+      try {
+        mr.stop();
+      } catch {}
+    }
+    if (recordingStreamRef.current) {
+      recordingStreamRef.current.getTracks().forEach((track) => track.stop());
+      recordingStreamRef.current = null;
+    }
+    mediaRecorderRef.current = null;
+    setIsRecording(false);
+    clearAudioPreviewState();
   };
+
+  // Liberar micrófono y preview si el usuario cambia de canal o cierra el chat
+  useEffect(() => {
+    setIsRecording(false);
+    clearAudioPreviewState();
+    return () => {
+      if (recordingTimerRef.current) {
+        clearInterval(recordingTimerRef.current);
+        recordingTimerRef.current = null;
+      }
+      recordingActionRef.current = "cancel";
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        try {
+          mediaRecorderRef.current.stop();
+        } catch {}
+      }
+      if (recordingStreamRef.current) {
+        recordingStreamRef.current.getTracks().forEach((track) => track.stop());
+        recordingStreamRef.current = null;
+      }
+      if (audioPreviewUrlRef.current) {
+        try {
+          URL.revokeObjectURL(audioPreviewUrlRef.current);
+        } catch {}
+        audioPreviewUrlRef.current = null;
+      }
+    };
+  }, [channelId, clearAudioPreviewState]);
 
   const sendAudioNote = async () => {
     if (!recordedAudioBlob) return;
-    setUploadingFile(true);
-    const toastId = toast.loading("Enviando nota de voz...");
-
-    try {
-      const fileName = `nota_voz_${Date.now()}.webm`;
-      const path = `internal-chat/${channelId}/${fileName}`;
-
-      const { error: upErr } = await supabase.storage
-        .from("attachments")
-        .upload(path, recordedAudioBlob, {
-          upsert: true,
-          contentType: "audio/webm",
-        });
-
-      if (upErr) throw upErr;
-
-      const { data: pubData } = supabase.storage.from("attachments").getPublicUrl(path);
-      const mediaUrl = pubData?.publicUrl;
-
-      if (!mediaUrl) throw new Error("No se obtuvo URL de audio");
-
-      const res = await fetch("/api/internal-chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          channelId,
-          content: "",
-          mediaUrl,
-          mediaType: "audio/webm",
-          fileName: "Nota de voz",
-          fileSize: recordedAudioBlob.size,
-        }),
-      });
-
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error al registrar nota de voz");
-
-      const saved: InternalMessage = data.message;
-      setMessages((prev) => [...prev, saved]);
-      cancelRecording();
-      setTimeout(() => scrollToBottom("smooth"), 80);
-
-      broadcastMessage(saved);
-
-      if (onNewMessageSent) onNewMessageSent(saved);
-      toast.success("Nota de voz enviada", { id: toastId });
-    } catch (err: any) {
-      toast.error(err.message || "Error al enviar nota de voz", { id: toastId });
-    } finally {
-      setUploadingFile(false);
-    }
+    await sendAudioBlob(recordedAudioBlob, recordedAudioMime);
   };
 
   const formatTime = (isoString: string) => {
@@ -1074,81 +1272,130 @@ export function InternalChatView({
         )}
       </div>
 
-      {/* ── BARRA DE GRABACIÓN DE AUDIO (SIMÉTRICA) ── */}
+      {/* ── BARRA DE GRABACIÓN DE AUDIO (ADAPTABLE A BARRA LATERAL Y EXPANDIDO) ── */}
       {isRecording && (
-        <div className="p-2.5 bg-card/95 border-t border-border/80 backdrop-blur-md flex items-center justify-between gap-2.5 shrink-0 animate-in fade-in duration-150">
-          <div className="flex items-center gap-2.5 min-w-0">
-            <div className="h-9 w-9 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 flex items-center justify-center shrink-0">
-              <span className="h-3 w-3 rounded-full bg-rose-500 animate-ping" />
+        <div className="px-2.5 py-2 bg-card/95 border-t border-border/80 backdrop-blur-md flex items-center justify-between gap-2 shrink-0 animate-in fade-in duration-150">
+          <div className="flex items-center gap-2 min-w-0">
+            <div className="h-8 w-8 rounded-xl bg-rose-500/15 border border-rose-500/30 text-rose-500 flex items-center justify-center shrink-0">
+              <span className="h-2.5 w-2.5 rounded-full bg-rose-500 animate-ping" />
             </div>
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-black text-rose-400 font-mono tracking-wider">
+            <div className="flex items-center gap-2 min-w-0">
+              <span className="text-xs font-black text-rose-400 font-mono tracking-wider tabular-nums">
                 {Math.floor(recordingTime / 60)}:{String(recordingTime % 60).padStart(2, "0")}
               </span>
-              <span className="text-[11px] text-muted-foreground hidden sm:inline">
-                Grabando nota de voz...
-              </span>
+              {isExpanded && (
+                <span className="text-[11px] text-muted-foreground hidden sm:inline truncate">
+                  Grabando nota de voz...
+                </span>
+              )}
             </div>
           </div>
 
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
               type="button"
               onClick={cancelRecording}
-              className="h-9 px-3 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-semibold flex items-center gap-1.5 transition-colors cursor-pointer border border-border/50"
+              className={`h-8 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer border border-border/50 ${
+                isExpanded ? "px-2.5" : "w-8"
+              }`}
               title="Cancelar grabación"
+              aria-label="Cancelar grabación"
             >
               <X className="h-3.5 w-3.5" />
-              <span>Cancelar</span>
+              {isExpanded && <span>Cancelar</span>}
             </button>
             <button
               type="button"
               onClick={stopRecording}
-              className="h-9 px-3.5 rounded-xl bg-rose-600 hover:bg-rose-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm shadow-rose-600/30 transition-all cursor-pointer active:scale-95"
-              title="Finalizar grabación"
+              className={`h-8 rounded-xl bg-rose-600/15 hover:bg-rose-600/25 text-rose-400 border border-rose-500/35 text-xs font-bold flex items-center justify-center gap-1.5 transition-all cursor-pointer active:scale-95 ${
+                isExpanded ? "px-3" : "w-8"
+              }`}
+              title="Detener y escuchar antes de enviar"
+              aria-label="Detener y escuchar"
             >
-              <Square className="h-3.5 w-3.5 fill-current" />
-              <span>Listo</span>
-            </button>
-          </div>
-        </div>
-      )}
-
-      {/* ── PREVIEW DE AUDIO GRABADO ANTES DE ENVIAR ── */}
-      {audioPreview && !isRecording && (
-        <div className="p-2.5 bg-card/95 border-t border-border/80 backdrop-blur-md flex items-center justify-between gap-3 shrink-0 animate-in fade-in duration-150">
-          <div className="flex items-center gap-2.5 min-w-0 flex-1">
-            <div className="h-9 w-9 rounded-xl bg-violet-600/15 border border-violet-500/30 text-violet-400 flex items-center justify-center shrink-0">
-              <Volume2 className="h-4 w-4" />
-            </div>
-            <audio src={audioPreview} controls className="h-8 max-w-[220px] flex-1" />
-          </div>
-
-          <div className="flex items-center gap-2 shrink-0">
-            <button
-              type="button"
-              onClick={cancelRecording}
-              disabled={uploadingFile}
-              className="h-9 w-9 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer border border-border/50"
-              title="Descartar audio"
-            >
-              <X className="h-4 w-4" />
+              <Square className="h-3 w-3 fill-current" />
+              {isExpanded && <span>Revisar</span>}
             </button>
             <button
               type="button"
-              onClick={sendAudioNote}
+              onClick={stopAndSendRecording}
               disabled={uploadingFile}
-              className="h-9 px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center gap-1.5 shadow-sm shadow-violet-600/30 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+              className="h-8 px-3 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm shadow-violet-600/30 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+              title="Enviar nota de voz ahora"
             >
               {uploadingFile ? (
                 <Loader2 className="h-3.5 w-3.5 animate-spin" />
               ) : (
                 <>
                   <Send className="h-3.5 w-3.5" />
-                  <span>Enviar Audio</span>
+                  <span>Enviar</span>
                 </>
               )}
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* ── PREVIEW DE AUDIO GRABADO ANTES DE ENVIAR (SIN RECORTE EN BARRA LATERAL) ── */}
+      {audioPreview && !isRecording && (
+        <div
+          className={`px-2.5 py-2 bg-card/95 border-t border-border/80 backdrop-blur-md shrink-0 animate-in fade-in duration-150 ${
+            isExpanded
+              ? "flex items-center justify-between gap-3"
+              : "flex flex-col gap-2"
+          }`}
+        >
+          <div className="flex items-center gap-2 min-w-0 flex-1 w-full">
+            {isExpanded && (
+              <div className="h-8 w-8 rounded-xl bg-violet-600/15 border border-violet-500/30 text-violet-400 flex items-center justify-center shrink-0">
+                <Volume2 className="h-4 w-4" />
+              </div>
+            )}
+            <audio
+              src={audioPreview}
+              controls
+              className={`h-8 min-w-0 ${isExpanded ? "flex-1 max-w-sm" : "w-full"}`}
+            />
+          </div>
+
+          <div
+            className={`flex items-center gap-2 shrink-0 ${
+              isExpanded ? "" : "justify-between w-full"
+            }`}
+          >
+            {!isExpanded && (
+              <span className="inline-flex items-center gap-1.5 text-[11px] font-medium text-muted-foreground truncate">
+                <Volume2 className="h-3.5 w-3.5 text-violet-400 shrink-0" />
+                <span>Nota de voz lista</span>
+              </span>
+            )}
+            <div className="flex items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={cancelRecording}
+                disabled={uploadingFile}
+                className="h-8 w-8 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground flex items-center justify-center transition-colors cursor-pointer border border-border/50 disabled:opacity-50"
+                title="Descartar audio"
+                aria-label="Descartar audio"
+              >
+                <X className="h-3.5 w-3.5" />
+              </button>
+              <button
+                type="button"
+                onClick={sendAudioNote}
+                disabled={uploadingFile}
+                className="h-8 px-3.5 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold flex items-center justify-center gap-1.5 shadow-sm shadow-violet-600/30 transition-all cursor-pointer active:scale-95 disabled:opacity-50"
+              >
+                {uploadingFile ? (
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                ) : (
+                  <>
+                    <Send className="h-3.5 w-3.5" />
+                    <span>{isExpanded ? "Enviar Audio" : "Enviar"}</span>
+                  </>
+                )}
+              </button>
+            </div>
           </div>
         </div>
       )}
@@ -1385,9 +1632,20 @@ function InternalAudioPlayer({ url, isMe }: { url: string; isMe: boolean }) {
       setPlaying(false);
       setCurrentTime(0);
     };
-    const onTime = () => setCurrentTime(a.currentTime);
+    const syncDuration = () => {
+      if (isFinite(a.duration) && a.duration > 0) {
+        setDuration(a.duration);
+      } else if (a.seekable && a.seekable.length > 0) {
+        const end = a.seekable.end(a.seekable.length - 1);
+        if (isFinite(end) && end > 0) setDuration(end);
+      }
+    };
+    const onTime = () => {
+      setCurrentTime(a.currentTime);
+      syncDuration();
+    };
     const onLoaded = () => {
-      if (isFinite(a.duration)) setDuration(a.duration);
+      syncDuration();
     };
 
     a.addEventListener("play", onPlay);
@@ -1395,6 +1653,7 @@ function InternalAudioPlayer({ url, isMe }: { url: string; isMe: boolean }) {
     a.addEventListener("ended", onEnded);
     a.addEventListener("timeupdate", onTime);
     a.addEventListener("loadedmetadata", onLoaded);
+    a.addEventListener("durationchange", onLoaded);
 
     return () => {
       a.removeEventListener("play", onPlay);
@@ -1402,6 +1661,7 @@ function InternalAudioPlayer({ url, isMe }: { url: string; isMe: boolean }) {
       a.removeEventListener("ended", onEnded);
       a.removeEventListener("timeupdate", onTime);
       a.removeEventListener("loadedmetadata", onLoaded);
+      a.removeEventListener("durationchange", onLoaded);
     };
   }, []);
 
