@@ -1,0 +1,73 @@
+name: Deploy to Oracle Server
+
+on:
+  push:
+    branches:
+      - master
+  workflow_dispatch:
+
+jobs:
+  build-and-deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+
+      - name: Configure SSH for Oracle VM
+        run: |
+          mkdir -p ~/.ssh
+          printf '%s\n' "${{ secrets.ORACLE_SSH_KEY }}" > ~/.ssh/oracle_key
+          chmod 600 ~/.ssh/oracle_key
+          ssh-keyscan -H 144.24.38.92 >> ~/.ssh/known_hosts
+
+      - name: Sync env files for build
+        run: |
+          ssh -i ~/.ssh/oracle_key -o StrictHostKeyChecking=no ubuntu@144.24.38.92 \
+            'sudo bash -c "cd /opt/sekunet && tar -cf - .env*"' | tar -xf -
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build Next.js production bundle
+        env:
+          NODE_OPTIONS: "--max-old-space-size=4096"
+        run: |
+          npm run build
+          test -f .next/BUILD_ID
+
+      - name: Package .next build
+        run: tar -czf /tmp/next-build.tar.gz .next
+
+      - name: Upload build to Oracle VM
+        run: |
+          scp -i ~/.ssh/oracle_key -o StrictHostKeyChecking=no \
+            /tmp/next-build.tar.gz ubuntu@144.24.38.92:/tmp/next-build.tar.gz
+
+      - name: Atomic swap & reload PM2
+        run: |
+          ssh -i ~/.ssh/oracle_key -o StrictHostKeyChecking=no ubuntu@144.24.38.92 'sudo bash -lc "
+            set -e
+            rm -rf /opt/sekunet/.next-stage /opt/sekunet/.next-old
+            mkdir -p /opt/sekunet/.next-stage
+            tar -xzf /tmp/next-build.tar.gz -C /opt/sekunet/.next-stage
+            test -f /opt/sekunet/.next-stage/.next/BUILD_ID
+            cd /opt/sekunet
+            git config --global --add safe.directory /opt/sekunet || true
+            git fetch origin master
+            git reset --hard origin/master
+            if [ -d /opt/sekunet/.next ]; then mv /opt/sekunet/.next /opt/sekunet/.next-old; fi
+            mv /opt/sekunet/.next-stage/.next /opt/sekunet/.next
+            pm2 reload sekunet-chat || pm2 restart sekunet-chat
+            rm -rf /opt/sekunet/.next-stage /opt/sekunet/.next-old /tmp/next-build.tar.gz
+            sleep 6
+            curl -sf -o /dev/null http://127.0.0.1:3100/login
+            echo DEPLOY_OK \$(git rev-parse --short HEAD)
+          "'
