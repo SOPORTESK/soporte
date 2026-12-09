@@ -9,14 +9,18 @@ export const runtime = "nodejs";
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
-    const { agent_email, agent_name, action, category, case_id, metadata, duration_ms, created_at } = body;
+    const { agent_email, agent_name, action, category: rawCategory, case_id, metadata, duration_ms, created_at } = body;
 
-    if (!agent_email || !action || !category) {
+    if (!agent_email || !action) {
       return NextResponse.json(
-        { error: "agent_email, action and category are required" },
+        { error: "agent_email and action are required" },
         { status: 400 }
       );
     }
+
+    const category =
+      String(rawCategory || "").trim() ||
+      (metadata?.manual || metadata?.task ? "Gestión del Taller" : "Actividad general");
 
     const actLower = String(action).toLowerCase();
     const catLower = String(category || "").toLowerCase();

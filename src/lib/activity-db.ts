@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cacheGet, cacheGetFresh, cacheSet, cacheDelete } from "@/lib/supabase/cache";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { broadcastAgentEvent } from "@/lib/realtime-broadcast";
-import { HolidayItem, normalizeHolidays, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
+import { getDateStrCR, HolidayItem, normalizeHolidays, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
 
 export interface ActivityLog {
   id?: number;
