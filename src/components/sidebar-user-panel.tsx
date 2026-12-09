@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Camera, Lock, Eye, EyeOff, Check, X, ChevronUp, ChevronDown, ChevronLeft, Circle, LogOut, Activity as ActivityIcon, FileText, ChevronRight, X as XIcon, RefreshCw, Wrench, Coffee, Timer, BarChart3, Package, LayoutDashboard, ClipboardList, Sparkles, UserPlus, Briefcase, GraduationCap, Users, Utensils, Sandwich, Bath, Square, Trash2, Clock, CheckCircle2, Calendar, Maximize2, Minimize2, Plus, UserCheck, Save, MessageSquare, Search, Play, Layers, ShieldCheck, Phone, Settings, User, ExternalLink } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeCasesRealtime, subscribeAgentsRealtime, emitAgentBroadcastClient } from "@/lib/cases-realtime-bus";
@@ -14,7 +15,7 @@ import { ModalMyActivity } from "@/components/modal-my-activity";
 import { ModalAgenda } from "@/components/modal-agenda";
 import { MisGarantiasModal } from "@/components/mis-garantias-modal";
 import { AgendaEvent, AgendaTask } from "@/app/api/agenda/route";
-import { InternalChatView } from "@/components/internal-chat/internal-chat-view";
+import { InternalChatView, InternalWinkOverlay, triggerFullscreenMsnNudge, type WinkItem } from "@/components/internal-chat/internal-chat-view";
 import { buildDirectChannelId } from "@/lib/internal-chat-types";
 import { ManualTasksManagerModal, ManualTaskItem as DedicatedTaskItem, getTaskIconComponent, getTaskIconColor, Toilet } from "@/components/admin/manual-tasks-manager-modal";
 import { openSekunetPopout } from "@/lib/popout";
@@ -534,6 +535,48 @@ export function SidebarUserPanel({
 
   const chatUnreadCountsRef = useRef<Record<string, number>>({});
   const totalChatUnreadRef = useRef<number>(0);
+  const [globalWinkQueue, setGlobalWinkQueue] = useState<WinkItem[]>([]);
+  const activeGlobalWink = globalWinkQueue[0] || null;
+  const seenGlobalWinkIdsRef = useRef<Set<string>>(new Set());
+  const globalWinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const chatViewStateRef = useRef({ open: false, tab: "profile", selectedChannelId: "", expanded: false });
+  useEffect(() => {
+    chatViewStateRef.current = {
+      open,
+      tab,
+      selectedChannelId: selectedChat?.channelId || "",
+      expanded: teamChatExpanded,
+    };
+  }, [open, tab, selectedChat, teamChatExpanded]);
+
+  const closeActiveGlobalWink = useCallback(() => {
+    if (globalWinkTimerRef.current) {
+      clearTimeout(globalWinkTimerRef.current);
+      globalWinkTimerRef.current = null;
+    }
+    setGlobalWinkQueue((prev) => prev.slice(1));
+  }, []);
+
+  useEffect(() => {
+    if (globalWinkTimerRef.current) {
+      clearTimeout(globalWinkTimerRef.current);
+      globalWinkTimerRef.current = null;
+    }
+    if (!activeGlobalWink) return;
+    const rawType = (activeGlobalWink.mediaType || "").toLowerCase();
+    const isVideo = rawType.startsWith("video/");
+    const fallbackMs = isVideo || activeGlobalWink.audioUrl ? 9500 : 3200;
+    globalWinkTimerRef.current = setTimeout(() => {
+      setGlobalWinkQueue((prev) => (prev[0]?.id === activeGlobalWink.id ? prev.slice(1) : prev));
+      globalWinkTimerRef.current = null;
+    }, fallbackMs);
+    return () => {
+      if (globalWinkTimerRef.current) {
+        clearTimeout(globalWinkTimerRef.current);
+        globalWinkTimerRef.current = null;
+      }
+    };
+  }, [activeGlobalWink]);
 
   const triggerIncomingAlert = useCallback((data: {
     channelId: string;
@@ -625,43 +668,95 @@ export function SidebarUserPanel({
     };
     window.addEventListener("focus", handleFocus);
 
+    const myEmailLower = (safeAgent.email || "").toLowerCase();
+    const isChannelForMe = (chId?: string, senderEmail?: string) => {
+      if (!chId) return false;
+      if (chId === "group_general") return true;
+      if (senderEmail && myEmailLower) {
+        return chId === buildDirectChannelId(myEmailLower, senderEmail);
+      }
+      return myEmailLower ? chId.toLowerCase().includes(myEmailLower) : false;
+    };
+
+    (window as any).__sekGlobalChatActive = true;
     const ch = supabase.channel("sek_internal_chat");
     ch.on("broadcast", { event: "new_internal_message" }, ({ payload }) => {
+      try {
+        window.dispatchEvent(new CustomEvent("sek_internal_chat_message", { detail: payload }));
+      } catch {}
       const msg = payload as any;
-      if (msg) {
-        if (!selectedChat || selectedChat.channelId !== msg.channelId) {
-          if (msg.senderEmail?.toLowerCase() !== (safeAgent.email || "").toLowerCase()) {
-            setChatUnreadCounts((prev) => ({
-              ...prev,
-              [msg.channelId]: (prev[msg.channelId] || 0) + 1,
-            }));
-            setTotalChatUnread((prev) => prev + 1);
+      if (msg && isChannelForMe(msg.channelId, msg.senderEmail)) {
+        const isFromOther = msg.senderEmail?.toLowerCase() !== myEmailLower;
+        const st = chatViewStateRef.current;
+        const isViewingThisChannel = Boolean(
+          st.selectedChannelId === msg.channelId && ((st.open && st.tab === "team") || st.expanded)
+        );
 
-            triggerIncomingAlert({
-              channelId: msg.channelId,
-              senderName: msg.senderName,
-              senderAvatar: msg.senderAvatar,
-              content: msg.content,
-              mediaUrl: msg.mediaUrl,
-              isGroup: msg.channelId === "group_general" || msg.isGroup,
-            });
+        if (isFromOther && !isViewingThisChannel) {
+          setChatUnreadCounts((prev) => ({
+            ...prev,
+            [msg.channelId]: (prev[msg.channelId] || 0) + 1,
+          }));
+          setTotalChatUnread((prev) => prev + 1);
+
+          triggerIncomingAlert({
+            channelId: msg.channelId,
+            senderName: msg.senderName,
+            senderAvatar: msg.senderAvatar,
+            content: msg.content,
+            mediaUrl: msg.mediaUrl,
+            isGroup: msg.channelId === "group_general" || msg.isGroup,
+          });
+
+          // Si el mensaje trae un sticker/guiño (+sticker), abrirlo en la mitad de toda la pantalla aunque tenga el chat privado cerrado
+          const rawMediaType = String(msg.mediaType || "").toLowerCase();
+          if (msg.mediaUrl && rawMediaType.includes("+sticker") && !seenGlobalWinkIdsRef.current.has(msg.id)) {
+            seenGlobalWinkIdsRef.current.add(msg.id);
+            setGlobalWinkQueue((prev) => [
+              ...prev.slice(-7),
+              {
+                id: msg.id || `gw_${Date.now()}`,
+                url: msg.mediaUrl,
+                mediaType: msg.mediaType || "image/webp+sticker",
+                audioUrl: msg.audioUrl || null,
+                label: msg.fileName || "Guiño",
+                senderName: msg.senderName,
+                channelId: msg.channelId,
+                senderEmail: msg.senderEmail,
+                senderAvatar: msg.senderAvatar,
+                isGroup: msg.channelId === "group_general" || msg.isGroup,
+              },
+            ]);
           }
         }
         loadChatConversations();
       }
     })
     .on("broadcast", { event: "nudge_received" }, ({ payload }) => {
+      try {
+        window.dispatchEvent(new CustomEvent("sek_internal_chat_nudge", { detail: payload }));
+      } catch {}
       const p = payload as any;
-      if (p && p.senderEmail?.toLowerCase() !== (safeAgent.email || "").toLowerCase()) {
+      if (p && p.senderEmail?.toLowerCase() !== myEmailLower && isChannelForMe(p.channelId, p.senderEmail)) {
         setIsPanelShaking(true);
-        try {
-          const a = new Audio("/msn_nudge.wav");
-          a.volume = 1.0;
-          a.play().catch(() => {});
-        } catch {}
-
-        if (typeof navigator !== "undefined" && navigator.vibrate) {
-          try { navigator.vibrate([120, 80, 200, 100, 250]); } catch {}
+        const fired = triggerFullscreenMsnNudge();
+        const st = chatViewStateRef.current;
+        const isViewingThisChannel = Boolean(
+          st.selectedChannelId === p.channelId && ((st.open && st.tab === "team") || st.expanded)
+        );
+        if (fired) {
+          toast(`¡${p.senderName || "Un compañero"} te acaba de enviar un zumbido!`, {
+            icon: "⚡",
+            duration: 4000,
+          });
+        }
+        if (!isViewingThisChannel) {
+          triggerIncomingAlert({
+            channelId: p.channelId,
+            senderName: p.senderName || "Compañero",
+            content: "⚡ ¡Te envió un zumbido!",
+            isGroup: p.channelId === "group_general",
+          });
         }
 
         setTimeout(() => setIsPanelShaking(false), 900);
@@ -670,11 +765,12 @@ export function SidebarUserPanel({
     .subscribe();
 
     return () => {
+      (window as any).__sekGlobalChatActive = false;
       window.removeEventListener("focus", handleFocus);
       supabase.removeChannel(ch);
       if (popupTimerRef.current) clearTimeout(popupTimerRef.current);
     };
-  }, [loadChatConversations, selectedChat, safeAgent.email, supabase, triggerIncomingAlert]);
+  }, [loadChatConversations, safeAgent.email, supabase, triggerIncomingAlert]);
 
   const openInternalChat = (channelId: string, name: string, avatar?: string | null, status?: string | null, isGroup = false) => {
     setSelectedChat({ channelId, channelName: name, channelAvatar: avatar, channelStatus: status, isGroup });
@@ -3209,6 +3305,30 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
         categoriesConfig={categoriesConfig}
         onTasksUpdated={(updated) => setDedicatedManualTasks(updated)}
       />
+
+      {/* Guiño MSN global en pantalla completa cuando llega aunque el chat esté cerrado */}
+      {activeGlobalWink &&
+        typeof document !== "undefined" &&
+        createPortal(
+          <InternalWinkOverlay
+            wink={activeGlobalWink}
+            fullscreen
+            onClose={closeActiveGlobalWink}
+            onOpenChat={() => {
+              if (!activeGlobalWink.channelId) return;
+              setOpen(true);
+              setTab("team");
+              openInternalChat(
+                activeGlobalWink.channelId,
+                activeGlobalWink.isGroup ? "Chat General del Equipo" : (activeGlobalWink.senderName || "Compañero"),
+                activeGlobalWink.senderAvatar,
+                null,
+                Boolean(activeGlobalWink.isGroup)
+              );
+            }}
+          />,
+          document.body
+        )}
     </div>
   );
 }

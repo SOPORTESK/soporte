@@ -265,7 +265,9 @@ const ALL_EMOJIS: EmojiEntry[] = [
 const DEFAULT_RECENT_EMOJIS = ["👍", "😂", "🔥", "✅", "🫡", "🙏", "👀", "❤️", "😎", "🎉", "👌", "☕"];
 
 // ── REPRODUCTOR DE SONIDO OFICIAL Y AUTÉNTICO MSN NUDGE ──
-function playMsnNudgeSound() {
+let _lastFullscreenNudgeAt = 0;
+
+export function playMsnNudgeSound() {
   try {
     const audio = new Audio("/msn_nudge.wav");
     audio.volume = 1.0;
@@ -279,6 +281,43 @@ function playMsnNudgeSound() {
   } catch (e) {
     console.warn("Error al reproducir msn_nudge.wav:", e);
   }
+}
+
+export function triggerFullscreenMsnNudge(): boolean {
+  const now = Date.now();
+  if (now - _lastFullscreenNudgeAt < 1000) return false;
+  _lastFullscreenNudgeAt = now;
+
+  playMsnNudgeSound();
+  if (typeof navigator !== "undefined" && navigator.vibrate) {
+    try {
+      navigator.vibrate([120, 80, 200, 100, 250]);
+    } catch {}
+  }
+  if (typeof document !== "undefined" && document.body) {
+    try {
+      document.body.classList.remove("animate-nudge-shake");
+      void document.body.offsetWidth;
+      document.body.classList.add("animate-nudge-shake");
+      setTimeout(() => {
+        document.body?.classList.remove("animate-nudge-shake");
+      }, 920);
+    } catch {}
+  }
+  return true;
+}
+
+export interface WinkItem {
+  id: string;
+  url: string;
+  mediaType: string;
+  audioUrl?: string | null;
+  label?: string;
+  senderName?: string;
+  channelId?: string;
+  senderEmail?: string;
+  senderAvatar?: string | null;
+  isGroup?: boolean;
 }
 
 // ── UTILIDADES PREMIUM PARA EL CHAT INTERNO ──
@@ -577,29 +616,24 @@ export function InternalChatView({
     setShowScrollBottom(distanceToBottom > 250);
   }, []);
 
-  // Función para activar la vibración MSN con sonido
+  // Función para activar la vibración MSN con sonido en toda la pantalla
   const triggerNudgeEffect = useCallback((senderName: string, isFromMe: boolean) => {
     setIsShaking(true);
-    playMsnNudgeSound();
+    const fired = triggerFullscreenMsnNudge();
 
-    // Notificación emergente estilo MSN
-    if (isFromMe) {
-      toast("¡Has enviado un zumbido!", {
-        icon: "⚡",
-        duration: 2500,
-      });
-    } else {
-      toast(`¡${senderName} te acaba de enviar un zumbido!`, {
-        icon: "⚡",
-        duration: 3500,
-      });
-    }
-
-    // Vibración háptica en móviles si está soportada
-    if (typeof navigator !== "undefined" && navigator.vibrate) {
-      try {
-        navigator.vibrate([120, 80, 200, 100, 250]);
-      } catch {}
+    // Notificación emergente estilo MSN (solo si no lo acaba de disparar el listener global)
+    if (fired) {
+      if (isFromMe) {
+        toast("¡Has enviado un zumbido!", {
+          icon: "⚡",
+          duration: 2500,
+        });
+      } else {
+        toast(`¡${senderName} te acaba de enviar un zumbido!`, {
+          icon: "⚡",
+          duration: 3500,
+        });
+      }
     }
 
     setTimeout(() => {
@@ -699,36 +733,57 @@ export function InternalChatView({
     };
   }, [fetchMessagesSilent]);
 
-  // Escuchar mensajes en tiempo real vía Supabase Broadcast (Canal persistente)
+  // Escuchar mensajes en tiempo real vía Supabase Broadcast (reutiliza canal global si SidebarUserPanel está montado)
   useEffect(() => {
     const channel = supabase.channel("sek_internal_chat");
     realtimeChannelRef.current = channel;
 
+    const handleIncomingMessage = (msg: InternalMessage) => {
+      if (msg && msg.channelId === channelId) {
+        setMessages((prev) => {
+          if (prev.some((m) => m.id === msg.id)) return prev;
+          return [...prev, msg];
+        });
+        if (msg.mediaType?.toLowerCase().includes("+sticker")) {
+          launchStickerWink(msg);
+        }
+        setTimeout(() => scrollToBottom("smooth"), 80);
+        // Marcar como leído
+        fetch("/api/internal-chat/read", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ channelId }),
+        }).catch(() => {});
+      }
+    };
+
+    const handleIncomingNudge = (payload: any) => {
+      if (payload && payload.channelId === channelId) {
+        // Activar sacudida y sonido en la pantalla del receptor
+        triggerNudgeEffect(payload.senderName || "Compañero", false);
+      }
+    };
+
+    const hasGlobalListener = typeof window !== "undefined" && Boolean((window as any).__sekGlobalChatActive);
+
+    if (hasGlobalListener) {
+      const onMsgEv = (e: Event) => handleIncomingMessage((e as CustomEvent).detail);
+      const onNudgeEv = (e: Event) => handleIncomingNudge((e as CustomEvent).detail);
+      window.addEventListener("sek_internal_chat_message", onMsgEv);
+      window.addEventListener("sek_internal_chat_nudge", onNudgeEv);
+      return () => {
+        realtimeChannelRef.current = null;
+        window.removeEventListener("sek_internal_chat_message", onMsgEv);
+        window.removeEventListener("sek_internal_chat_nudge", onNudgeEv);
+      };
+    }
+
     channel
       .on("broadcast", { event: "new_internal_message" }, ({ payload }) => {
-        const msg = payload as InternalMessage;
-        if (msg && msg.channelId === channelId) {
-          setMessages((prev) => {
-            if (prev.some((m) => m.id === msg.id)) return prev;
-            return [...prev, msg];
-          });
-          if (msg.mediaType?.toLowerCase().includes("+sticker")) {
-            launchStickerWink(msg);
-          }
-          setTimeout(() => scrollToBottom("smooth"), 80);
-          // Marcar como leído
-          fetch("/api/internal-chat/read", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({ channelId }),
-          }).catch(() => {});
-        }
+        handleIncomingMessage(payload as InternalMessage);
       })
       .on("broadcast", { event: "nudge_received" }, ({ payload }) => {
-        if (payload && payload.channelId === channelId) {
-          // Activar sacudida y sonido en la pantalla del receptor
-          triggerNudgeEffect(payload.senderName || "Compañero", false);
-        }
+        handleIncomingNudge(payload);
       })
       .subscribe();
 
@@ -736,7 +791,7 @@ export function InternalChatView({
       realtimeChannelRef.current = null;
       supabase.removeChannel(channel);
     };
-  }, [channelId, supabase]);
+  }, [channelId, supabase, launchStickerWink, triggerNudgeEffect]);
 
   // Función segura de emisión broadcast
   const broadcastMessage = (msg: InternalMessage) => {
@@ -2968,19 +3023,16 @@ function InternalImageSticker({
 }
 
 // ── OVERLAY DE GUIÑO ESTILO MSN MESSENGER (SE DESPLIEGA GRANDE, REPRODUCE ANIMACIÓN + AUDIO Y SE CIERRA) ──
-function InternalWinkOverlay({
+export function InternalWinkOverlay({
   wink,
   onClose,
+  fullscreen = false,
+  onOpenChat,
 }: {
-  wink: {
-    id: string;
-    url: string;
-    mediaType: string;
-    audioUrl?: string | null;
-    label?: string;
-    senderName?: string;
-  };
+  wink: WinkItem;
   onClose: () => void;
+  fullscreen?: boolean;
+  onOpenChat?: () => void;
 }) {
   const cachedMedia = toCachedMediaUrl(wink.url);
   const cachedAudio = wink.audioUrl ? toCachedMediaUrl(wink.audioUrl) : null;
@@ -3012,7 +3064,11 @@ function InternalWinkOverlay({
   return (
     <div
       onClick={onClose}
-      className="absolute inset-0 z-40 flex flex-col items-center justify-center bg-slate-950/60 backdrop-blur-[3px] p-4 animate-in fade-in zoom-in-75 duration-200 select-none"
+      className={`${
+        fullscreen
+          ? "fixed inset-0 z-[999999] bg-slate-950/70 backdrop-blur-[4px]"
+          : "absolute inset-0 z-40 bg-slate-950/60 backdrop-blur-[3px]"
+      } flex flex-col items-center justify-center p-4 animate-in fade-in zoom-in-75 duration-200 select-none`}
     >
       <div
         onClick={(e) => {
@@ -3039,7 +3095,7 @@ function InternalWinkOverlay({
         )}
 
         {isVideo ? (
-          <div className="relative w-52 h-52 sm:w-64 sm:h-64 rounded-3xl overflow-hidden shadow-[0_24px_60px_rgba(124,58,237,0.45)] ring-1 ring-white/20 bg-black/60">
+          <div className={`relative ${fullscreen ? "w-64 h-64 sm:w-80 sm:h-80" : "w-52 h-52 sm:w-64 sm:h-64"} rounded-3xl overflow-hidden shadow-[0_24px_60px_rgba(124,58,237,0.45)] ring-1 ring-white/20 bg-black/60`}>
             <video
               ref={videoRef}
               src={cachedMedia}
@@ -3061,21 +3117,36 @@ function InternalWinkOverlay({
             <img
               src={cachedMedia}
               alt={wink.label || "Guiño"}
-              className="h-44 w-44 sm:h-56 sm:w-56 object-contain drop-shadow-[0_18px_42px_rgba(139,92,246,0.5)] animate-bounce"
+              className={`${fullscreen ? "h-52 w-52 sm:h-64 sm:w-64" : "h-44 w-44 sm:h-56 sm:w-56"} object-contain drop-shadow-[0_18px_42px_rgba(139,92,246,0.5)] animate-bounce`}
               style={{ animationDuration: "1.6s" }}
             />
           </div>
         )}
 
-        {(wink.senderName || wink.label) && (
-          <div className="px-3 py-1 rounded-full bg-slate-900/90 border border-violet-500/40 text-white text-[11px] font-bold shadow-lg flex items-center gap-1.5 backdrop-blur-md">
-            <Sparkles className="h-3 w-3 text-amber-400" />
-            <span className="truncate max-w-[210px]">
-              {wink.senderName ? `${wink.senderName} · ` : ""}
-              {wink.label || "Guiño"}
-            </span>
-          </div>
-        )}
+        <div className="flex items-center gap-2 flex-wrap justify-center">
+          {(wink.senderName || wink.label) && (
+            <div className="px-3 py-1 rounded-full bg-slate-900/90 border border-violet-500/40 text-white text-[11px] font-bold shadow-lg flex items-center gap-1.5 backdrop-blur-md">
+              <Sparkles className="h-3 w-3 text-amber-400" />
+              <span className="truncate max-w-[220px]">
+                {wink.senderName ? `${wink.senderName} · ` : ""}
+                {wink.label || "Guiño"}
+              </span>
+            </div>
+          )}
+          {fullscreen && onOpenChat && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                onOpenChat();
+                onClose();
+              }}
+              className="px-3 py-1 rounded-full bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold shadow-lg transition-colors cursor-pointer"
+            >
+              Abrir chat
+            </button>
+          )}
+        </div>
       </div>
     </div>
   );
