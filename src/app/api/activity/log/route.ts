@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { insertActivityLog, hasActiveManualTask, getAgentSchedule } from "@/lib/activity-db";
+import { insertActivityLog, hasActiveManualTask, wasManualTaskActiveAt, getAgentSchedule } from "@/lib/activity-db";
 import { clearTimelineCache } from "@/lib/timeline-cache";
 import { createServiceClient } from "@/lib/supabase/service";
 import { getDateStrCR, isActiveHoliday } from "@/lib/cr-holidays";
@@ -72,7 +72,7 @@ export async function POST(req: NextRequest) {
       ? 60000
       : duration_ms;
 
-    // Si el usuario tiene una labor manual activa en curso, SE PAUSAN TODOS LOS DEMÁS LOGS
+    // Si el usuario tiene una labor manual activa en curso (o la inactividad ocurrió durante una labor manual previa sincronizada tarde), SE PAUSAN TODOS LOS DEMÁS LOGS
     if (!isManualAction) {
       const activeManual = await hasActiveManualTask(agent_email);
       if (activeManual) {
@@ -81,6 +81,16 @@ export async function POST(req: NextRequest) {
           paused: true,
           message: "Logs automáticos pausados debido a una labor manual activa en curso."
         });
+      }
+      if (catLower === "inactividad") {
+        const refIdleIso = String(metadata?.idle_start || created_at || "");
+        if (refIdleIso && (await wasManualTaskActiveAt(agent_email, refIdleIso))) {
+          return NextResponse.json({
+            success: true,
+            paused: true,
+            message: "Inactividad ocurrida durante una labor manual activa: omitida."
+          });
+        }
       }
 
       // El tracking mide tiempo activo 24/7 (para horas extras), pero el tiempo inactivo SOLO se envía dentro del horario laboral.

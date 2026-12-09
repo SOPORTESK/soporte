@@ -381,7 +381,7 @@ export function getTodayCostaRica(): string {
 export async function hasActiveManualTask(agentEmail: string): Promise<boolean> {
   const normEmail = (agentEmail || "").toLowerCase().trim();
   const cacheKey = `active_manual_${normEmail}`;
-  const cached = cacheGetFresh(cacheKey, 30000);
+  const cached = cacheGetFresh(cacheKey, 10000);
   if (cached !== null && cached !== undefined) return Boolean(cached);
 
   const supabase = getClient();
@@ -389,7 +389,7 @@ export async function hasActiveManualTask(agentEmail: string): Promise<boolean> 
   const { data, error } = await supabase
     .from("activity_log")
     .select("id, action, category, metadata, created_at")
-    .eq("agent_email", agentEmail)
+    .ilike("agent_email", normEmail)
     .gte("created_at", `${today}T00:00:00-06:00`)
     .or("action.ilike.Inició:%,action.ilike.Inicio:%,action.ilike.Terminó:%,action.ilike.Termino:%")
     .order("created_at", { ascending: false })
@@ -420,13 +420,61 @@ export async function hasActiveManualTask(agentEmail: string): Promise<boolean> 
         act.includes("baño") ||
         act.includes("bano") ||
         act.includes("sanitaria");
-      const maxWindowMs = isBreakOrSanitary ? 90 * 60 * 1000 : 4 * 60 * 60 * 1000;
+      const maxWindowMs = isBreakOrSanitary ? 2 * 60 * 60 * 1000 : 8 * 60 * 60 * 1000;
       const active = Date.now() - startMs < maxWindowMs;
       cacheSet(cacheKey, active);
       return active;
     }
   }
   cacheSet(cacheKey, false);
+  return false;
+}
+
+export async function wasManualTaskActiveAt(agentEmail: string, refIso?: string | null): Promise<boolean> {
+  if (!refIso || !agentEmail) return false;
+  const refMs = new Date(refIso).getTime();
+  if (isNaN(refMs)) return false;
+
+  const normEmail = agentEmail.toLowerCase().trim();
+  const crDate = getDateStrCR(new Date(refMs));
+  const supabase = getClient();
+  const { data, error } = await supabase
+    .from("activity_log")
+    .select("action, metadata, duration_ms, created_at")
+    .ilike("agent_email", normEmail)
+    .gte("created_at", `${crDate}T00:00:00-06:00`)
+    .lte("created_at", `${crDate}T23:59:59-06:00`)
+    .or("action.ilike.Inició:%,action.ilike.Inicio:%,action.ilike.Terminó:%,action.ilike.Termino:%")
+    .order("created_at", { ascending: true })
+    .limit(100);
+
+  if (error || !data || data.length === 0) return false;
+
+  let openStartMs: number | null = null;
+  for (const it of data) {
+    const act = (it.action || "").toLowerCase();
+    const meta = (it.metadata || {}) as Record<string, any>;
+    const tMs = new Date(it.created_at).getTime();
+    if (isNaN(tMs)) continue;
+
+    const isStart = (act.startsWith("inició:") || act.startsWith("inicio:")) && (meta.manual || meta.task);
+    const isEnd = (act.startsWith("terminó:") || act.startsWith("termino:")) && (meta.manual || meta.task);
+
+    if (isStart) {
+      openStartMs = tMs;
+    } else if (isEnd) {
+      const durMs = Number(it.duration_ms || (meta.duration_seconds ? meta.duration_seconds * 1000 : 0)) || 0;
+      const windowStart = openStartMs !== null ? openStartMs : (durMs > 0 ? tMs - durMs : tMs);
+      if (refMs >= windowStart - 60_000 && refMs <= tMs + 60_000) {
+        return true;
+      }
+      openStartMs = null;
+    }
+  }
+
+  if (openStartMs !== null && refMs >= openStartMs - 60_000 && refMs - openStartMs <= 8 * 60 * 60 * 1000) {
+    return true;
+  }
   return false;
 }
 

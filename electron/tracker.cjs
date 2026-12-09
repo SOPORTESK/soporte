@@ -216,6 +216,44 @@ let _db = null;
 let _keyBuffer = [];
 let _clickCount = 0;
 let _screenshotsDir = null;
+let _manualTaskActive = false;
+let _manualTaskLabel = '';
+let _manualTaskStartMs = 0;
+
+function setManualTaskState(active, label = '', startMs = Date.now()) {
+  const isNowActive = Boolean(active);
+  const now = Date.now();
+  _manualTaskActive = isNowActive;
+  if (isNowActive) {
+    _manualTaskLabel = String(label || '');
+    _manualTaskStartMs = Number(startMs) || now;
+    _isIdle = false;
+    _idleStartTime = 0;
+    _lastIdleHeartbeat = 0;
+    _keyBuffer = [];
+    _clickCount = 0;
+    // Limpiar inactividades pendientes en cola local dentro de la ventana de esta labor manual
+    if (_db) {
+      try {
+        const cutoffIso = new Date(Math.max(0, _manualTaskStartMs - 120_000)).toISOString();
+        _db.prepare("DELETE FROM activity_queue WHERE synced = 0 AND lower(category) = 'inactividad' AND created_at >= ?").run(cutoffIso);
+      } catch {}
+    }
+    console.log(`[tracker] Labor manual activa (${_manualTaskLabel}) — tracking automático pausado`);
+  } else {
+    _manualTaskLabel = '';
+    _manualTaskStartMs = 0;
+    _isIdle = false;
+    _idleStartTime = 0;
+    _lastIdleHeartbeat = 0;
+    _appEnterTime = now;
+    _lastActivityTime = now;
+    _lastHeartbeatSec = 0;
+    _keyBuffer = [];
+    _clickCount = 0;
+    console.log('[tracker] Labor manual finalizada — tracking automático reanudado');
+  }
+}
 
 // ─── CATEGORIZE APP ───────────────────────────────────────────────────────────
 function categorizeApp(appName, title, url = '') {
@@ -493,17 +531,18 @@ function initDB() {
   }
 }
 
-function saveToDB(type, action, category, metadata, screenshotPath) {
+function saveToDB(type, action, category, metadata, screenshotPath, createdAt = null) {
   if (!_db) return;
   try {
     _db.prepare('INSERT INTO activity_queue (type, action, category, metadata, screenshot_path, created_at) VALUES (?, ?, ?, ?, ?, ?)')
-      .run(type, action || '', category || '', JSON.stringify(metadata || {}), screenshotPath || null, new Date().toISOString());
+      .run(type, action || '', category || '', JSON.stringify(metadata || {}), screenshotPath || null, createdAt || new Date().toISOString());
   } catch (e) { console.error('[tracker] Error saveToDB:', e.message); }
 }
 
 // ─── SEND LOG ─────────────────────────────────────────────────────────────────
 async function sendLog(action, category, metadata, createdAt = null, fromSyncQueue = false) {
   if (!_agentEmail) return false;
+  if (_manualTaskActive) return true;
   const catLower = String(category || '').toLowerCase();
   const refMs = createdAt ? new Date(createdAt).getTime() : Date.now();
   // Fuera del horario laboral solo se envía el tiempo activo; el inactivo no se envía a ningún proceso
@@ -533,7 +572,7 @@ async function sendLog(action, category, metadata, createdAt = null, fromSyncQue
     refreshServerUrlThrottled().catch(() => {});
   }
   if (!fromSyncQueue) {
-    saveToDB('log', action, category, metadata, null);
+    saveToDB('log', action, category, metadata, null, createdAt);
   }
   return false;
 }
@@ -604,6 +643,12 @@ let _lastIdleHeartbeat = 0;
 // ─── ACTIVE WINDOW POLLING ────────────────────────────────────────────────────
 async function pollActivity() {
   if (!_agentEmail) return;
+  if (_manualTaskActive) {
+    _isIdle = false;
+    _idleStartTime = 0;
+    _lastIdleHeartbeat = 0;
+    return;
+  }
   try {
     const idleThresholdMs = Math.max(1, _toleranceMinutes) * 60 * 1000;
     let now = Date.now();
@@ -833,6 +878,11 @@ function setupKeylogger() {
 
 async function flushKeyBuffer() {
   if (!_agentEmail || _keyBuffer.length === 0) return;
+  if (_manualTaskActive) {
+    _keyBuffer = [];
+    _clickCount = 0;
+    return;
+  }
 
   // Agrupar por app+title
   const groups = {};
@@ -903,7 +953,7 @@ function setupPowerMonitor() {
   _powerMonitorInitialized = true;
 
   powerMonitor.on('lock-screen', () => {
-    if (!_agentEmail) return;
+    if (!_agentEmail || _manualTaskActive) return;
     const now = Date.now();
     const idleSec = powerMonitor.getSystemIdleTime ? powerMonitor.getSystemIdleTime() : 0;
     const lockOffsetMs = Math.min(idleSec * 1000, 30 * 60 * 1000);
@@ -935,6 +985,12 @@ function setupPowerMonitor() {
 
   powerMonitor.on('unlock-screen', () => {
     if (!_agentEmail) return;
+    if (_manualTaskActive) {
+      _isIdle = false;
+      _idleStartTime = 0;
+      _lastIdleHeartbeat = 0;
+      return;
+    }
     const now = Date.now();
     const prevIdleStart = _idleStartTime;
     const totalIdleMs = prevIdleStart ? Math.max(0, now - prevIdleStart) : 0;
@@ -966,7 +1022,7 @@ function setupPowerMonitor() {
   });
 
   powerMonitor.on('suspend', () => {
-    if (!_agentEmail) return;
+    if (!_agentEmail || _manualTaskActive) return;
     sendLog('Equipo entró en suspensión/sleep', 'Inactividad', { reason: 'suspend' });
     _isIdle = true;
   });
@@ -1037,4 +1093,4 @@ function stopDesktopTracking() {
   console.log('[tracker] Tracking detenido');
 }
 
-module.exports = { startDesktopTracking, stopDesktopTracking, setServerBaseUrl };
+module.exports = { startDesktopTracking, stopDesktopTracking, setServerBaseUrl, setManualTaskState };

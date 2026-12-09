@@ -7,7 +7,7 @@ import { subscribeCasesRealtime, subscribeAgentsRealtime, emitAgentBroadcastClie
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
-import { logActivity } from "@/lib/activity-client";
+import { logActivity, flushPendingManualLogs } from "@/lib/activity-client";
 import { isWorkHoursCR } from "@/lib/utils";
 import { computeUnifiedActivityMetrics, formatDurationMs } from "@/lib/activity-engine";
 import { ModalMyActivity } from "@/components/modal-my-activity";
@@ -1250,6 +1250,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
     };
 
     // Verificación inmediata al montar
+    flushPendingManualLogs().catch(() => {});
     let lastServerTimelineCheck = Date.now();
     checkServerTimeline();
 
@@ -1320,6 +1321,16 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       })
       .catch(() => {});
   }, [safeAgent.email, toleranceMin]);
+
+  // Sincronizar en todo momento el estado de labor manual hacia Electron
+  useEffect(() => {
+    try {
+      const eApi = (window as any).electronAPI;
+      if (typeof eApi?.setManualTask === "function") {
+        eApi.setManualTask(Boolean(manualTask), manualTask?.label || "", manualTask?.start);
+      }
+    } catch {}
+  }, [manualTask]);
 
   // Precargar métricas de jornada en cuanto monta el panel para no mostrar 0% al abrir
   useEffect(() => {

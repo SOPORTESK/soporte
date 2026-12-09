@@ -956,6 +956,7 @@ export function computeUnifiedActivityMetrics(
     fromJustification?: boolean;
   }
   const manualIntervals: ActiveInterval[] = [];
+  const gapCoverageIntervals: { startMs: number; endMs: number }[] = [];
   const handledEndIndices = new Set<number>();
   let totalJustifiedMs = 0;
   let sanitaryJustifiedMs = 0;
@@ -990,6 +991,7 @@ export function computeUnifiedActivityMetrics(
         }
       }
       if (foundEndMs > tMs) {
+        gapCoverageIntervals.push({ startMs: tMs, endMs: foundEndMs });
         const catLower = (it.category || "").toLowerCase();
         const isSanitary = catLower.includes("sanitaria") || taskLabel.toLowerCase().includes("baño") || taskLabel.toLowerCase().includes("bano");
         const isBreak = isSanitary || catLower.includes("descanso") || taskLabel.toLowerCase().includes("almuerzo") || taskLabel.toLowerCase().includes("café") || taskLabel.toLowerCase().includes("cafe");
@@ -1069,6 +1071,7 @@ export function computeUnifiedActivityMetrics(
           : (isTodayDay ? Math.min(Date.now(), shiftEnd) : shiftEnd);
 
         if (effectiveEndMs > tMs + 15000) {
+          gapCoverageIntervals.push({ startMs: tMs, endMs: effectiveEndMs });
           const catLower = (it.category || "").toLowerCase();
           const isSanitary = catLower.includes("sanitaria") || taskLabel.toLowerCase().includes("baño") || taskLabel.toLowerCase().includes("bano");
           const durMs = effectiveEndMs - tMs;
@@ -1094,6 +1097,7 @@ export function computeUnifiedActivityMetrics(
         );
         if (!alreadyCovered) {
           const taskLabel = meta.task || it.action.replace(/^termin[oó]:\s*/i, "").split("(")[0].trim();
+          gapCoverageIntervals.push({ startMs, endMs: tMs });
           manualIntervals.push({
             startMs,
             endMs: tMs,
@@ -1170,6 +1174,7 @@ export function computeUnifiedActivityMetrics(
         justEndMs = new Date(`${meta.date}T${meta.end_time}:00-06:00`).getTime();
       }
       if (justEndMs > justStartMs) {
+        gapCoverageIntervals.push({ startMs: justStartMs, endMs: justEndMs });
         const invCat = isJustSanitary ? "Pausa Sanitaria" : isJustBreak ? "Descansos" : (meta.original_category || "Justificación Manual");
         manualIntervals.push({
           startMs: justStartMs,
@@ -1182,7 +1187,7 @@ export function computeUnifiedActivityMetrics(
     }
   }
 
-  // Fusión de intervalos manuales para calcular cobertura física sin duplicar tiempos superpuestos
+  // Fusión de intervalos manuales y cobertura completa de brechas/inactividad
   manualIntervals.sort((a, b) => a.startMs - b.startMs);
   const mergedManualIntervals: ActiveInterval[] = [];
   for (const inv of manualIntervals) {
@@ -1194,10 +1199,22 @@ export function computeUnifiedActivityMetrics(
     }
   }
 
+  gapCoverageIntervals.sort((a, b) => a.startMs - b.startMs);
+  const mergedGapCoverage: { startMs: number; endMs: number }[] = [];
+  for (const cov of gapCoverageIntervals) {
+    const prev = mergedGapCoverage[mergedGapCoverage.length - 1];
+    if (prev && cov.startMs <= prev.endMs) {
+      prev.endMs = Math.max(prev.endMs, cov.endMs);
+    } else {
+      mergedGapCoverage.push({ ...cov });
+    }
+  }
+
   let usedOverlapJustificationMs = 0;
   const getCoveredOverlap = (gapStart: number, gapEnd: number) => {
     let overlapMs = 0;
-    for (const inv of mergedManualIntervals) {
+    const coverageSource = mergedGapCoverage.length > 0 ? mergedGapCoverage : mergedManualIntervals;
+    for (const inv of coverageSource) {
       const s = Math.max(gapStart, inv.startMs);
       const e = Math.min(gapEnd, inv.endMs);
       if (e > s) {

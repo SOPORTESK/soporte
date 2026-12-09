@@ -15,7 +15,7 @@ import { createClient } from "@/lib/supabase/client";
 import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
-import { logActivity } from "@/lib/activity-client";
+import { logActivity, flushPendingManualLogs } from "@/lib/activity-client";
 import { computeUnifiedActivityMetrics, formatDurationMs } from "@/lib/activity-engine";
 import { SmartInboxBadge } from "@/components/smart-inbox-badge";
 import { N2Badge } from "@/components/n2-badge";
@@ -416,6 +416,51 @@ export function MobileProfileDrawer({
     } catch {}
 
     if (!agentEmail) return;
+    flushPendingManualLogs().catch(() => {});
+
+    const checkServerTimeline = async () => {
+      try {
+        const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+        const res = await fetch(`/api/activity/timeline?agent=${encodeURIComponent(agentEmail)}&date=${today}&lastMinutes=180&_t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const timeline = Array.isArray(data?.timeline) ? data.timeline : [];
+        const sorted = [...timeline].filter((t: any) => Boolean(t.created_at));
+        const lastManual = sorted.find((it: any) => {
+          const act = (it.action || "").toLowerCase();
+          return (act.startsWith("inició:") || act.startsWith("inicio:") || act.startsWith("terminó:") || act.startsWith("termino:")) && (it.metadata?.manual || it.metadata?.task);
+        });
+        if (!lastManual) return;
+        const act = (lastManual.action || "").toLowerCase();
+        if (act.startsWith("terminó:") || act.startsWith("termino:")) {
+          setManualTask(null);
+          try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+        } else {
+          const startMs = new Date(lastManual.created_at).getTime();
+          const hasEnd = sorted.some((it: any) => {
+            const a = (it.action || "").toLowerCase();
+            return (a.startsWith("terminó:") || a.startsWith("termino:")) && new Date(it.created_at).getTime() > startMs;
+          });
+          if (hasEnd || Date.now() - startMs > 8 * 60 * 60 * 1000) {
+            setManualTask(null);
+            try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+          } else {
+            const label = lastManual.metadata?.task || lastManual.metadata?.label || lastManual.action.replace(/^inici[oó]:\s*/i, "").trim();
+            const restored = {
+              type: lastManual.category || "Labores manuales",
+              label,
+              subcategory: lastManual.metadata?.subcategory,
+              start: startMs,
+            };
+            setManualTask(restored);
+            try { localStorage.setItem("sekunet_manual_task", JSON.stringify(restored)); } catch {}
+          }
+        }
+      } catch {}
+    };
+
+    checkServerTimeline();
+
     const syncChannel = supabase
       .channel(`sek_manual_task_sync_${agentEmail}`)
       .on("broadcast", { event: "manual_task_change" }, (payload: any) => {
@@ -510,6 +555,12 @@ export function MobileProfileDrawer({
     if (tab === "activity") {
       fetchMetrics();
       fetchManualTasks();
+      const iv = setInterval(() => {
+        if (typeof document !== "undefined" && document.visibilityState === "visible") {
+          fetchMetrics(true);
+        }
+      }, 45000);
+      return () => clearInterval(iv);
     } else if (tab === "agenda") {
       fetchAgenda();
     }

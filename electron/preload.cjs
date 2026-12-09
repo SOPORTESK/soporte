@@ -14,4 +14,5 @@ contextBridge.exposeInMainWorld('electronAPI', {
   reconectarServidor : () => ipcRenderer.send('reconectar-servidor'),
   activityStart      : (email, name) => ipcRenderer.send('activity-start', { email, name }),
   activityStop       : () => ipcRenderer.send('activity-stop'),
+  setManualTask      : (active, label, startMs) => ipcRenderer.send('manual-task-state', { active: Boolean(active), label: label || '', startMs: Number(startMs) || Date.now() }),
 });

@@ -26,11 +26,12 @@ app.commandLine.appendSwitch('disable-software-rasterizer');
 
 // ─── ACTIVITY TRACKER (global desktop-level) ──────────────────────────────────
 const { resolveActiveServerUrl, isAppOrigin } = require('./server-resolver.cjs');
-const { startDesktopTracking, stopDesktopTracking, setServerBaseUrl } = require('./tracker.cjs');
+const { startDesktopTracking, stopDesktopTracking, setServerBaseUrl, setManualTaskState } = require('./tracker.cjs');
 
 // IPC para recibir el email del agente desde la web
 ipcMain.on('activity-start', (_, { email, name }) => startDesktopTracking(email, name));
 ipcMain.on('activity-stop', () => stopDesktopTracking());
+ipcMain.on('manual-task-state', (_, data) => setManualTaskState(Boolean(data?.active), data?.label, data?.startMs));
 
 const DEV_URL = 'http://localhost:3100';
 const isDev = !app.isPackaged && process.env.NODE_ENV === 'development';
@@ -368,22 +369,23 @@ async function createWindow() {
   // ─── MANEJO DE ERRORES Y AUTO-RECUPERACIÓN ─────────────────────────────────
   let reloadAttempts = 0;
 
-  win.webContents.on('did-fail-load', (_, errorCode, errorDescription, validatedURL) => {
-    if (errorCode === -3 || (validatedURL && validatedURL.startsWith('data:'))) return; // ERR_ABORTED / pantalla interna
+  win.webContents.on('did-fail-load', (_, errorCode, errorDescription, validatedURL, isMainFrame) => {
+    if (errorCode === -3 || isMainFrame === false || (validatedURL && validatedURL.startsWith('data:'))) return; // ERR_ABORTED / subframes / pantalla interna
     console.error(`[did-fail-load] ${errorCode}: ${errorDescription} | URL: ${validatedURL}`);
+
+    closeSplashWindow();
+    if (win && !win.isDestroyed()) {
+      if (!win.isVisible()) win.show();
+      // Nunca dejar atrapada la ventana en chrome-error://chromewebdata/
+      win.loadURL(getErrorHTML(validatedURL, errorDescription));
+    }
 
     if (reloadAttempts < 2) {
       reloadAttempts++;
       console.log('[electron] Reintentando resolver servidor activo automáticamente...');
       setTimeout(() => {
         reconnectToActiveServer();
-      }, 1500);
-      return;
-    }
-
-    // Inyectar pantalla visual de reconexión
-    if (win && !win.isDestroyed()) {
-      win.loadURL(getErrorHTML(validatedURL, errorDescription));
+      }, 2000);
     }
   });
 

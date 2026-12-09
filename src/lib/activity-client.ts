@@ -9,6 +9,91 @@ interface LogActivityParams {
   created_at?: string;
 }
 
+const PENDING_MANUAL_QUEUE_KEY = "sekunet_pending_manual_logs";
+let _flushTimer: ReturnType<typeof setInterval> | null = null;
+let _flushingPending = false;
+let _listenersAttached = false;
+
+function readPendingQueue(): LogActivityParams[] {
+  try {
+    const raw = localStorage.getItem(PENDING_MANUAL_QUEUE_KEY);
+    if (!raw) return [];
+    const parsed = JSON.parse(raw);
+    return Array.isArray(parsed) ? parsed : [];
+  } catch {
+    return [];
+  }
+}
+
+function writePendingQueue(queue: LogActivityParams[]) {
+  try {
+    if (queue.length === 0) {
+      localStorage.removeItem(PENDING_MANUAL_QUEUE_KEY);
+      if (_flushTimer) {
+        clearInterval(_flushTimer);
+        _flushTimer = null;
+      }
+    } else {
+      localStorage.setItem(PENDING_MANUAL_QUEUE_KEY, JSON.stringify(queue.slice(-50)));
+    }
+  } catch {}
+}
+
+export async function flushPendingManualLogs(): Promise<void> {
+  if (typeof window === "undefined" || _flushingPending) return;
+  const queue = readPendingQueue();
+  if (queue.length === 0) return;
+
+  _flushingPending = true;
+  try {
+    const remaining: LogActivityParams[] = [];
+    for (let i = 0; i < queue.length; i++) {
+      const item = queue[i];
+      try {
+        const res = await fetch("/api/activity/log", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(item),
+          keepalive: true,
+        });
+        if (!res.ok) {
+          remaining.push(...queue.slice(i));
+          break;
+        }
+      } catch {
+        remaining.push(...queue.slice(i));
+        break;
+      }
+    }
+    writePendingQueue(remaining);
+  } finally {
+    _flushingPending = false;
+  }
+}
+
+function enqueuePendingManualLog(entry: LogActivityParams) {
+  const queue = readPendingQueue();
+  queue.push(entry);
+  writePendingQueue(queue);
+
+  if (!_flushTimer) {
+    _flushTimer = setInterval(() => {
+      flushPendingManualLogs().catch(() => {});
+    }, 15000);
+  }
+  if (!_listenersAttached && typeof window !== "undefined") {
+    _listenersAttached = true;
+    window.addEventListener("online", () => {
+      flushPendingManualLogs().catch(() => {});
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        flushPendingManualLogs().catch(() => {});
+      }
+    });
+  }
+}
+
 export function logActivity(params: LogActivityParams): void {
   if (typeof window === "undefined") return;
   try {
@@ -52,15 +137,40 @@ export function logActivity(params: LogActivityParams): void {
       } catch {}
     }
 
-    const payload = JSON.stringify(params);
-    // Para acciones manuales críticas (iniciar o terminar descansos y tareas), usar fetch directo con alta prioridad
+    // Sincronizar estado de labor manual al tracker nativo de Electron al instante
     if (isManualAction) {
+      try {
+        const eApi = (window as any).electronAPI;
+        if (typeof eApi?.setManualTask === "function") {
+          if (act.startsWith("inició:") || act.startsWith("inicio:")) {
+            eApi.setManualTask(true, String(meta.task || params.action || ""), Date.now());
+          } else if (act.startsWith("terminó:") || act.startsWith("termino:")) {
+            eApi.setManualTask(false, String(meta.task || ""), Date.now());
+          }
+        }
+      } catch {}
+    }
+
+    const enrichedParams: LogActivityParams = isManualAction
+      ? { ...params, created_at: params.created_at || new Date().toISOString() }
+      : params;
+    const payload = JSON.stringify(enrichedParams);
+
+    // Para acciones manuales críticas (iniciar o terminar descansos y tareas), usar fetch directo con respaldo offline persistente
+    if (isManualAction) {
+      flushPendingManualLogs().catch(() => {});
       fetch("/api/activity/log", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: payload,
         keepalive: true,
-      }).catch(() => {});
+      })
+        .then((res) => {
+          if (!res.ok) enqueuePendingManualLog(enrichedParams);
+        })
+        .catch(() => {
+          enqueuePendingManualLog(enrichedParams);
+        });
     } else if (typeof navigator !== "undefined" && navigator.sendBeacon) {
       const blob = new Blob([payload], { type: "application/json" });
       navigator.sendBeacon("/api/activity/log", blob);
