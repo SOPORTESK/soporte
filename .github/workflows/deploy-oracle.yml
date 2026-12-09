@@ -67,7 +67,10 @@ jobs:
             mv /opt/sekunet/.next-stage/.next /opt/sekunet/.next
             pm2 reload sekunet-chat || pm2 restart sekunet-chat
             rm -rf /opt/sekunet/.next-stage /opt/sekunet/.next-old /tmp/next-build.tar.gz
-            sleep 6
+            for i in \$(seq 1 15); do
+              curl -sf -o /dev/null http://127.0.0.1:3100/login && break
+              sleep 2
+            done
             curl -sf -o /dev/null http://127.0.0.1:3100/login
             echo DEPLOY_OK \$(git rev-parse --short HEAD)
           "'
