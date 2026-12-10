@@ -1,6 +1,7 @@
 "use client";
 
 import React, { useState, useEffect, useRef, useCallback, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import {
   ArrowLeft,
@@ -42,6 +43,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeOracleRealtime, emitOracleTyping } from "@/lib/oracle-realtime-client";
 import type { InternalMessage, SavedSticker } from "@/lib/internal-chat-types";
+import { getGlobalViewedWinksSet } from "./global-internal-alerts";
 import { compressImageIfApplicable } from "@/lib/compress-media";
 
 interface InternalChatViewProps {
@@ -471,6 +473,9 @@ export function InternalChatView({
     if (!msg?.mediaUrl || !rawType.includes("+sticker")) return;
     if (!forceReplay && seenWinkIdsRef.current.has(msg.id)) return;
     seenWinkIdsRef.current.add(msg.id);
+    if (!forceReplay && msg.id) {
+      getGlobalViewedWinksSet().add(msg.id);
+    }
 
     const item = {
       id: forceReplay ? `${msg.id}_replay_${Date.now()}` : msg.id,
@@ -617,10 +622,15 @@ export function InternalChatView({
     setShowScrollBottom(distanceToBottom > 250);
   }, []);
 
-  // Función para activar la vibración MSN con sonido en toda la pantalla
+  // Función para activar la vibración MSN con sonido en toda la pantalla y barra de tareas
   const triggerNudgeEffect = useCallback((senderName: string, isFromMe: boolean) => {
     setIsShaking(true);
     const fired = triggerFullscreenMsnNudge();
+    if (!isFromMe && typeof window !== "undefined") {
+      try {
+        (window as any).electronAPI?.zumbidoAlerta?.();
+      } catch {}
+    }
 
     // Notificación emergente estilo MSN (solo si no lo acaba de disparar el listener global)
     if (fired) {
@@ -734,11 +744,22 @@ export function InternalChatView({
     };
   }, [fetchMessagesSilent]);
 
-  // Escuchar mensajes en tiempo real vía Supabase Broadcast (reutiliza canal global si SidebarUserPanel está montado)
+  // Marcar canal interno activo para evitar doble notificación si el usuario ya lo está viendo
   useEffect(() => {
-    const channel = supabase.channel("sek_internal_chat");
-    realtimeChannelRef.current = channel;
+    if (typeof window === "undefined") return;
+    const w = window as any;
+    w.__sekActiveInternalChannel = channelId;
+    w.__sekActiveInternalVisible = true;
+    return () => {
+      if (w.__sekActiveInternalChannel === channelId) {
+        w.__sekActiveInternalChannel = null;
+        w.__sekActiveInternalVisible = false;
+      }
+    };
+  }, [channelId]);
 
+  // Escuchar mensajes y zumbidos en tiempo real vía Oracle SSE nativo
+  useEffect(() => {
     const handleIncomingMessage = (msg: InternalMessage) => {
       if (msg && msg.channelId === channelId) {
         if (msg.senderEmail) {
@@ -769,39 +790,34 @@ export function InternalChatView({
 
     const handleIncomingNudge = (payload: any) => {
       if (payload && payload.channelId === channelId) {
-        // Activar sacudida y sonido en la pantalla del receptor
+        const senderLower = String(payload.senderEmail || "").trim().toLowerCase();
+        const meLower = currentUserEmail.trim().toLowerCase();
+        if (senderLower && senderLower === meLower) return;
+        // Activar sacudida global y sonido en toda la pantalla
         triggerNudgeEffect(payload.senderName || "Compañero", false);
       }
     };
 
-    const hasGlobalListener = typeof window !== "undefined" && Boolean((window as any).__sekGlobalChatActive);
+    const unsubOracle = subscribeOracleRealtime((ev) => {
+      if (ev.kind === "internal_message") {
+        handleIncomingMessage(ev.message as unknown as InternalMessage);
+      } else if (ev.kind === "internal_nudge") {
+        handleIncomingNudge(ev);
+      }
+    });
 
-    if (hasGlobalListener) {
-      const onMsgEv = (e: Event) => handleIncomingMessage((e as CustomEvent).detail);
-      const onNudgeEv = (e: Event) => handleIncomingNudge((e as CustomEvent).detail);
-      window.addEventListener("sek_internal_chat_message", onMsgEv);
-      window.addEventListener("sek_internal_chat_nudge", onNudgeEv);
-      return () => {
-        realtimeChannelRef.current = null;
-        window.removeEventListener("sek_internal_chat_message", onMsgEv);
-        window.removeEventListener("sek_internal_chat_nudge", onNudgeEv);
-      };
-    }
-
-    channel
-      .on("broadcast", { event: "new_internal_message" }, ({ payload }) => {
-        handleIncomingMessage(payload as InternalMessage);
-      })
-      .on("broadcast", { event: "nudge_received" }, ({ payload }) => {
-        handleIncomingNudge(payload);
-      })
-      .subscribe();
+    const onMsgEv = (e: Event) => handleIncomingMessage((e as CustomEvent).detail);
+    const onNudgeEv = (e: Event) => handleIncomingNudge((e as CustomEvent).detail);
+    window.addEventListener("sek_internal_chat_message", onMsgEv);
+    window.addEventListener("sek_internal_chat_nudge", onNudgeEv);
 
     return () => {
       realtimeChannelRef.current = null;
-      supabase.removeChannel(channel);
+      unsubOracle();
+      window.removeEventListener("sek_internal_chat_message", onMsgEv);
+      window.removeEventListener("sek_internal_chat_nudge", onNudgeEv);
     };
-  }, [channelId, supabase, launchStickerWink, triggerNudgeEffect]);
+  }, [channelId, currentUserEmail, launchStickerWink, triggerNudgeEffect]);
 
   const [typingPeers, setTypingPeers] = useState<Record<string, { name: string; at: number }>>({});
   const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -918,19 +934,16 @@ export function InternalChatView({
     setNudgeCooldown(true);
     triggerNudgeEffect(currentUserName, true);
 
-    // Emitir broadcast a todos en el canal
-    if (realtimeChannelRef.current) {
-      realtimeChannelRef.current.send({
-        type: "broadcast",
-        event: "nudge_received",
-        payload: {
-          channelId,
-          senderName: currentUserName,
-          senderEmail: currentUserEmail,
-          timestamp: new Date().toISOString(),
-        },
-      });
-    }
+    // Emitir zumbido instantáneo global a todos vía Oracle SSE (0 egresos de Supabase)
+    emitOracleTyping(
+      {
+        kind: "internal_nudge",
+        channelId,
+        senderEmail: currentUserEmail,
+        senderName: currentUserName,
+      },
+      0
+    );
 
     // Registrar mensaje en el historial para constancia en el chat
     try {
@@ -1729,7 +1742,9 @@ export function InternalChatView({
                   : channelStatus === "away"
                   ? "Ausente"
                   : channelStatus === "busy"
-                  ? "Ocupado"
+                  ? "Atendiendo"
+                  : channelStatus?.startsWith("Ocupado")
+                  ? channelStatus
                   : "Mensaje directo"}
               </p>
             )}
@@ -2780,10 +2795,12 @@ export function InternalChatView({
         </div>
       )}
 
-      {/* ── GUIÑO FLOTANTE ESTILO MSN MESSENGER (ANIMACIÓN + AUDIO CON AUTO-CIERRE) ── */}
-      {activeWink && (
-        <InternalWinkOverlay wink={activeWink} onClose={closeActiveWink} />
-      )}
+      {/* ── GUIÑO FLOTANTE ESTILO MSN MESSENGER EXPANDIDO A MEDIA PANTALLA GLOBAL (PORTAL) ── */}
+      {activeWink && typeof document !== "undefined" &&
+        createPortal(
+          <InternalWinkOverlay wink={activeWink} fullscreen onClose={closeActiveWink} />,
+          document.body
+        )}
 
       {/* ── MODAL LIGHTBOX DE IMÁGENES ── */}
       {previewMedia && (
@@ -3209,7 +3226,7 @@ export function InternalWinkOverlay({
         )}
 
         {isVideo ? (
-          <div className={`relative ${fullscreen ? "w-64 h-64 sm:w-80 sm:h-80" : "w-52 h-52 sm:w-64 sm:h-64"} rounded-3xl overflow-hidden shadow-[0_24px_60px_rgba(124,58,237,0.45)] ring-1 ring-white/20 bg-black/60`}>
+          <div className={`relative ${fullscreen ? "w-[min(52vh,82vw)] h-[min(52vh,82vw)] min-w-[240px] min-h-[240px] max-w-[520px] max-h-[520px]" : "w-52 h-52 sm:w-64 sm:h-64"} rounded-3xl overflow-hidden shadow-[0_24px_60px_rgba(124,58,237,0.45)] ring-1 ring-white/20 bg-black/60`}>
             <video
               ref={videoRef}
               src={cachedMedia}
@@ -3231,7 +3248,7 @@ export function InternalWinkOverlay({
             <img
               src={cachedMedia}
               alt={wink.label || "Guiño"}
-              className={`${fullscreen ? "h-52 w-52 sm:h-64 sm:w-64" : "h-44 w-44 sm:h-56 sm:w-56"} object-contain drop-shadow-[0_18px_42px_rgba(139,92,246,0.5)] animate-bounce`}
+              className={`${fullscreen ? "h-[min(46vh,74vw)] w-[min(46vh,74vw)] min-h-[220px] min-w-[220px] max-h-[480px] max-w-[480px]" : "h-44 w-44 sm:h-56 sm:w-56"} object-contain drop-shadow-[0_18px_42px_rgba(139,92,246,0.5)] animate-bounce`}
               style={{ animationDuration: "1.6s" }}
             />
           </div>

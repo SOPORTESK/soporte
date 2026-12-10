@@ -93,10 +93,10 @@ export function MobileBottomNav(props: MobileBottomNavProps) {
 
 /* ── Status config unificado con Desktop ── */
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
-  online:  { label: "En línea",              color: "bg-emerald-500" },
-  away:    { label: "Ausente",               color: "bg-amber-400" },
-  busy:    { label: "Ocupado (Atendiendo)",  color: "bg-rose-500" },
-  offline: { label: "Desconectado",          color: "bg-zinc-400" },
+  online:  { label: "En línea",     color: "bg-emerald-500" },
+  away:    { label: "Ausente",      color: "bg-amber-400" },
+  busy:    { label: "Atendiendo",   color: "bg-rose-500" },
+  offline: { label: "Desconectado", color: "bg-zinc-400" },
 };
 
 /* ── Avatar helper ── */
@@ -570,6 +570,12 @@ export function MobileProfileDrawer({
     if (manualTask || !agentEmail) return;
     const taskObj = { type: item.category, label: item.label, subcategory: item.subcategory || undefined, start: Date.now() };
     setManualTask(taskObj);
+    setStatus("busy");
+    fetch("/api/profile/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "busy", email: agentEmail, manualTaskLabel: item.label }),
+    }).catch(() => {});
     try {
       localStorage.removeItem("sekunet_manual_task_stopped");
       localStorage.setItem("sekunet_manual_task", JSON.stringify(taskObj));
@@ -598,6 +604,12 @@ export function MobileProfileDrawer({
     isStoppingRef.current = true;
     const taskToStop = manualTask;
     setManualTask(null);
+    setStatus("online");
+    fetch("/api/profile/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "online", email: agentEmail, manualTaskLabel: null }),
+    }).catch(() => {});
     try {
       localStorage.setItem("sekunet_manual_task_stopped", JSON.stringify({ label: taskToStop.label, stoppedAt: Date.now() }));
       localStorage.removeItem("sekunet_manual_task");
@@ -969,7 +981,7 @@ export function MobileProfileDrawer({
                       )}
                     >
                       <span className={`h-2.5 w-2.5 rounded-full shrink-0 ${color}`} />
-                      <span className="truncate">{label}</span>
+                      <span className="truncate">{key === "busy" && manualTask ? `Ocupado · ${manualTask.label}` : label}</span>
                     </button>
                   ))}
                 </div>

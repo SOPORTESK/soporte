@@ -1,10 +1,10 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { createPortal } from "react-dom";
 import { Camera, Lock, Eye, EyeOff, Check, X, ChevronUp, ChevronDown, ChevronLeft, Circle, LogOut, Activity as ActivityIcon, FileText, ChevronRight, X as XIcon, RefreshCw, Wrench, Coffee, Timer, BarChart3, Package, LayoutDashboard, ClipboardList, Sparkles, UserPlus, Briefcase, GraduationCap, Users, Utensils, Sandwich, Bath, Square, Trash2, Clock, CheckCircle2, Calendar, Maximize2, Minimize2, Plus, UserCheck, Save, MessageSquare, Search, Play, Layers, ShieldCheck, Phone, Settings, User, ExternalLink } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeCasesRealtime, subscribeAgentsRealtime, emitAgentBroadcastClient } from "@/lib/cases-realtime-bus";
+import { subscribeOracleRealtime } from "@/lib/oracle-realtime-client";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
@@ -15,7 +15,7 @@ import { ModalMyActivity } from "@/components/modal-my-activity";
 import { ModalAgenda } from "@/components/modal-agenda";
 import { MisGarantiasModal } from "@/components/mis-garantias-modal";
 import { AgendaEvent, AgendaTask } from "@/app/api/agenda/route";
-import { InternalChatView, InternalWinkOverlay, triggerFullscreenMsnNudge, type WinkItem } from "@/components/internal-chat/internal-chat-view";
+import { InternalChatView } from "@/components/internal-chat/internal-chat-view";
 import { buildDirectChannelId } from "@/lib/internal-chat-types";
 import { ManualTasksManagerModal, ManualTaskItem as DedicatedTaskItem, getTaskIconComponent, getTaskIconColor, Toilet } from "@/components/admin/manual-tasks-manager-modal";
 import { openSekunetPopout } from "@/lib/popout";
@@ -41,10 +41,10 @@ interface OnlineAgent {
 }
 
 const STATUS_LABELS: Record<string, { label: string; color: string; icon?: string }> = {
-  online:  { label: "En línea",                 color: "bg-emerald-500" },
-  away:    { label: "Ausente",                  color: "bg-amber-400" },
-  busy:    { label: "Ocupado (Atendiendo)",    color: "bg-rose-500" },
-  offline: { label: "Desconectado",             color: "bg-gray-400" },
+  online:  { label: "En línea",     color: "bg-emerald-500" },
+  away:    { label: "Ausente",      color: "bg-amber-400" },
+  busy:    { label: "Atendiendo",   color: "bg-rose-500" },
+  offline: { label: "Desconectado", color: "bg-gray-400" },
 };
 
 const IDLE_TIMEOUT_MS = 15 * 60 * 1000; // 15 minutos (tolerancia de taller)
@@ -279,6 +279,8 @@ export function SidebarUserPanel({
   useEffect(() => {
     statusRef.current = status;
   }, [status]);
+  const manualTaskRef = useRef<{ type: string; label: string; subcategory?: string; start: number } | null>(null);
+  const [teammateTasks, setTeammateTasks] = useState<Record<string, string>>({});
 
   // Tolerancia oficial de inactividad configurada por los administradores (en minutos)
   const [toleranceMin, setToleranceMin] = useState<number>(3);
@@ -416,14 +418,14 @@ export function SidebarUserPanel({
             }).catch(() => {});
           }
         } else {
-          // Si ya no tiene chats abiertos asignados (count === 0) y estaba en "busy":
+          // Si ya no tiene chats abiertos asignados (count === 0) y no hay labor manual activa:
           // Regresa automáticamente a "online" (Verde: En línea)
-          if (statusRef.current === "busy") {
+          if (statusRef.current === "busy" && !manualTaskRef.current) {
             setStatus("online");
             fetch("/api/profile/status", {
               method: "POST",
               headers: { "Content-Type": "application/json" },
-              body: JSON.stringify({ status: "online", email: safeAgent.email }),
+              body: JSON.stringify({ status: "online", email: safeAgent.email, manualTaskLabel: null }),
             }).catch(() => {});
           }
         }
@@ -535,10 +537,6 @@ export function SidebarUserPanel({
 
   const chatUnreadCountsRef = useRef<Record<string, number>>({});
   const totalChatUnreadRef = useRef<number>(0);
-  const [globalWinkQueue, setGlobalWinkQueue] = useState<WinkItem[]>([]);
-  const activeGlobalWink = globalWinkQueue[0] || null;
-  const seenGlobalWinkIdsRef = useRef<Set<string>>(new Set());
-  const globalWinkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const chatViewStateRef = useRef({ open: false, tab: "profile", selectedChannelId: "", expanded: false });
   useEffect(() => {
     chatViewStateRef.current = {
@@ -548,35 +546,6 @@ export function SidebarUserPanel({
       expanded: teamChatExpanded,
     };
   }, [open, tab, selectedChat, teamChatExpanded]);
-
-  const closeActiveGlobalWink = useCallback(() => {
-    if (globalWinkTimerRef.current) {
-      clearTimeout(globalWinkTimerRef.current);
-      globalWinkTimerRef.current = null;
-    }
-    setGlobalWinkQueue((prev) => prev.slice(1));
-  }, []);
-
-  useEffect(() => {
-    if (globalWinkTimerRef.current) {
-      clearTimeout(globalWinkTimerRef.current);
-      globalWinkTimerRef.current = null;
-    }
-    if (!activeGlobalWink) return;
-    const rawType = (activeGlobalWink.mediaType || "").toLowerCase();
-    const isVideo = rawType.startsWith("video/");
-    const fallbackMs = isVideo || activeGlobalWink.audioUrl ? 9500 : 3200;
-    globalWinkTimerRef.current = setTimeout(() => {
-      setGlobalWinkQueue((prev) => (prev[0]?.id === activeGlobalWink.id ? prev.slice(1) : prev));
-      globalWinkTimerRef.current = null;
-    }, fallbackMs);
-    return () => {
-      if (globalWinkTimerRef.current) {
-        clearTimeout(globalWinkTimerRef.current);
-        globalWinkTimerRef.current = null;
-      }
-    };
-  }, [activeGlobalWink]);
 
   const triggerIncomingAlert = useCallback((data: {
     channelId: string;
@@ -659,7 +628,15 @@ export function SidebarUserPanel({
   useEffect(() => {
     let lastChatConvFetch = Date.now();
     loadChatConversations();
-    // Los mensajes en vivo se reciben instantáneamente mediante Supabase Realtime
+    fetch("/api/profile/status")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (d?.tasks && typeof d.tasks === "object") {
+          setTeammateTasks(d.tasks);
+        }
+      })
+      .catch(() => {});
+
     const handleFocus = () => {
       if (Date.now() - lastChatConvFetch > 120000) {
         lastChatConvFetch = Date.now();
@@ -678,99 +655,107 @@ export function SidebarUserPanel({
       return myEmailLower ? chId.toLowerCase().includes(myEmailLower) : false;
     };
 
-    (window as any).__sekGlobalChatActive = true;
-    const ch = supabase.channel("sek_internal_chat");
-    ch.on("broadcast", { event: "new_internal_message" }, ({ payload }) => {
-      try {
-        window.dispatchEvent(new CustomEvent("sek_internal_chat_message", { detail: payload }));
-      } catch {}
-      const msg = payload as any;
-      if (msg && isChannelForMe(msg.channelId, msg.senderEmail)) {
-        const isFromOther = msg.senderEmail?.toLowerCase() !== myEmailLower;
-        const st = chatViewStateRef.current;
-        const isViewingThisChannel = Boolean(
-          st.selectedChannelId === msg.channelId && ((st.open && st.tab === "team") || st.expanded)
-        );
-
-        if (isFromOther && !isViewingThisChannel) {
-          setChatUnreadCounts((prev) => ({
-            ...prev,
-            [msg.channelId]: (prev[msg.channelId] || 0) + 1,
-          }));
-          setTotalChatUnread((prev) => prev + 1);
-
-          triggerIncomingAlert({
-            channelId: msg.channelId,
-            senderName: msg.senderName,
-            senderAvatar: msg.senderAvatar,
-            content: msg.content,
-            mediaUrl: msg.mediaUrl,
-            isGroup: msg.channelId === "group_general" || msg.isGroup,
-          });
-
-          // Si el mensaje trae un sticker/guiño (+sticker), abrirlo en la mitad de toda la pantalla aunque tenga el chat privado cerrado
-          const rawMediaType = String(msg.mediaType || "").toLowerCase();
-          if (msg.mediaUrl && rawMediaType.includes("+sticker") && !seenGlobalWinkIdsRef.current.has(msg.id)) {
-            seenGlobalWinkIdsRef.current.add(msg.id);
-            setGlobalWinkQueue((prev) => [
-              ...prev.slice(-7),
-              {
-                id: msg.id || `gw_${Date.now()}`,
-                url: msg.mediaUrl,
-                mediaType: msg.mediaType || "image/webp+sticker",
-                audioUrl: msg.audioUrl || null,
-                label: msg.fileName || "Guiño",
-                senderName: msg.senderName,
-                channelId: msg.channelId,
-                senderEmail: msg.senderEmail,
-                senderAvatar: msg.senderAvatar,
-                isGroup: msg.channelId === "group_general" || msg.isGroup,
-              },
-            ]);
+    const unsubOracle = subscribeOracleRealtime((ev) => {
+      if (ev.kind === "agent_status" && ev.email) {
+        const em = String(ev.email).trim().toLowerCase();
+        setTeammateTasks((prev) => {
+          const next = { ...prev };
+          if (ev.manualTaskLabel && ev.status === "busy") {
+            next[em] = ev.manualTaskLabel;
+          } else {
+            delete next[em];
           }
-        }
-        loadChatConversations();
-      }
-    })
-    .on("broadcast", { event: "nudge_received" }, ({ payload }) => {
-      try {
-        window.dispatchEvent(new CustomEvent("sek_internal_chat_nudge", { detail: payload }));
-      } catch {}
-      const p = payload as any;
-      if (p && p.senderEmail?.toLowerCase() !== myEmailLower && isChannelForMe(p.channelId, p.senderEmail)) {
-        setIsPanelShaking(true);
-        const fired = triggerFullscreenMsnNudge();
-        const st = chatViewStateRef.current;
-        const isViewingThisChannel = Boolean(
-          st.selectedChannelId === p.channelId && ((st.open && st.tab === "team") || st.expanded)
+          return next;
+        });
+        setTeamAgents((prev) =>
+          prev.map((a) =>
+            a?.email?.toLowerCase() === em
+              ? { ...a, status: ev.status, last_seen_at: new Date(ev.ts || Date.now()).toISOString() }
+              : a
+          )
         );
-        if (fired) {
-          toast(`¡${p.senderName || "Un compañero"} te acaba de enviar un zumbido!`, {
-            icon: "⚡",
-            duration: 4000,
-          });
-        }
-        if (!isViewingThisChannel) {
-          triggerIncomingAlert({
-            channelId: p.channelId,
-            senderName: p.senderName || "Compañero",
-            content: "⚡ ¡Te envió un zumbido!",
-            isGroup: p.channelId === "group_general",
-          });
-        }
-
-        setTimeout(() => setIsPanelShaking(false), 900);
+        return;
       }
-    })
-    .subscribe();
+
+      if (ev.kind === "internal_message") {
+        const msg = ev.message as any;
+        if (msg && isChannelForMe(msg.channelId, msg.senderEmail)) {
+          const isFromOther = msg.senderEmail?.toLowerCase() !== myEmailLower;
+          const st = chatViewStateRef.current;
+          const isViewingThisChannel = Boolean(
+            st.selectedChannelId === msg.channelId && ((st.open && st.tab === "team") || st.expanded)
+          );
+
+          if (isFromOther && !isViewingThisChannel) {
+            setChatUnreadCounts((prev) => ({
+              ...prev,
+              [msg.channelId]: (prev[msg.channelId] || 0) + 1,
+            }));
+            setTotalChatUnread((prev) => prev + 1);
+
+            triggerIncomingAlert({
+              channelId: msg.channelId,
+              senderName: msg.senderName,
+              senderAvatar: msg.senderAvatar,
+              content: msg.content,
+              mediaUrl: msg.mediaUrl,
+              isGroup: msg.channelId === "group_general" || msg.isGroup,
+            });
+          }
+          loadChatConversations();
+        }
+        return;
+      }
+
+      if (ev.kind === "internal_nudge") {
+        if (ev.senderEmail?.toLowerCase() !== myEmailLower && isChannelForMe(ev.channelId, ev.senderEmail)) {
+          setIsPanelShaking(true);
+          const st = chatViewStateRef.current;
+          const isViewingThisChannel = Boolean(
+            st.selectedChannelId === ev.channelId && ((st.open && st.tab === "team") || st.expanded)
+          );
+          if (!isViewingThisChannel) {
+            triggerIncomingAlert({
+              channelId: ev.channelId,
+              senderName: ev.senderName || "Compañero",
+              content: "⚡ ¡Te envió un zumbido!",
+              isGroup: ev.channelId === "group_general",
+            });
+          }
+          setTimeout(() => setIsPanelShaking(false), 900);
+        }
+      }
+    });
+
+    const onOpenChannel = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (!detail?.channelId) return;
+      setOpen(true);
+      setTab("team");
+      setSelectedChat({
+        channelId: detail.channelId,
+        channelName: detail.channelName || (detail.isGroup ? "Chat General del Equipo" : "Compañero"),
+        channelAvatar: detail.senderAvatar || null,
+        channelStatus: null,
+        isGroup: Boolean(detail.isGroup),
+      });
+      setChatUnreadCounts((prev) => {
+        const copy = { ...prev };
+        const current = copy[detail.channelId] || 0;
+        delete copy[detail.channelId];
+        setTotalChatUnread((t) => Math.max(0, t - current));
+        return copy;
+      });
+    };
+    window.addEventListener("sek_open_internal_channel", onOpenChannel);
 
     return () => {
-      (window as any).__sekGlobalChatActive = false;
       window.removeEventListener("focus", handleFocus);
-      supabase.removeChannel(ch);
+      window.removeEventListener("sek_open_internal_channel", onOpenChannel);
+      unsubOracle();
       if (popupTimerRef.current) clearTimeout(popupTimerRef.current);
     };
-  }, [loadChatConversations, safeAgent.email, supabase, triggerIncomingAlert]);
+  }, [loadChatConversations, safeAgent.email, triggerIncomingAlert]);
 
   const openInternalChat = (channelId: string, name: string, avatar?: string | null, status?: string | null, isGroup = false) => {
     setSelectedChat({ channelId, channelName: name, channelAvatar: avatar, channelStatus: status, isGroup });
@@ -1468,8 +1453,9 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       .catch(() => {});
   }, [safeAgent.email, toleranceMin]);
 
-  // Sincronizar en todo momento el estado de labor manual hacia Electron
+  // Sincronizar en todo momento el estado de labor manual hacia Electron y ref local
   useEffect(() => {
+    manualTaskRef.current = manualTask;
     try {
       const eApi = (window as any).electronAPI;
       if (typeof eApi?.setManualTask === "function") {
@@ -1504,7 +1490,14 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       localStorage.removeItem("sekunet_manual_task_stopped");
     } catch {}
     const taskObj = { type, label, subcategory, start: Date.now() };
+    manualTaskRef.current = taskObj;
     setManualTask(taskObj);
+    setStatus("busy");
+    fetch("/api/profile/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: "busy", email: agent.email, manualTaskLabel: label }),
+    }).catch(() => {});
     try {
       localStorage.setItem("sekunet_manual_task", JSON.stringify(taskObj));
     } catch {}
@@ -1535,7 +1528,15 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
     try {
       localStorage.setItem("sekunet_manual_task_stopped", JSON.stringify({ label: taskToStop.label, stoppedAt: Date.now() }));
     } catch {}
+    manualTaskRef.current = null;
     setManualTask(null);
+    const nextStatusAfterTask = activeChatsRef.current > 0 ? "busy" : "online";
+    setStatus(nextStatusAfterTask);
+    fetch("/api/profile/status", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status: nextStatusAfterTask, email: agent.email, manualTaskLabel: null }),
+    }).catch(() => {});
     try {
       localStorage.removeItem("sekunet_manual_task");
     } catch {}
@@ -1603,12 +1604,12 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
 
   // Marcar estado al montar + auto-away por inactividad con tolerancia oficial + heartbeat + registro de inicio de sesión
   useEffect(() => {
-    const initialStatus = activeChatsRef.current > 0 ? "busy" : (statusRef.current === "busy" ? "busy" : "online");
+    const initialStatus = (activeChatsRef.current > 0 || manualTaskRef.current) ? "busy" : (statusRef.current === "busy" ? "busy" : "online");
     setStatus(initialStatus);
     fetch("/api/profile/status", { 
       method: "POST", 
       headers: { "Content-Type": "application/json" }, 
-      body: JSON.stringify({ status: initialStatus, email: agent.email }) 
+      body: JSON.stringify({ status: initialStatus, email: agent.email, manualTaskLabel: manualTaskRef.current?.label || null }) 
     }).catch(() => {});
     
     // Registrar Inicio de Sesión si es la primera vez que se monta en el día
@@ -1651,12 +1652,12 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       // Si tiene chats abiertos en atención -> vuelve a "busy" (Rojo)
       // Si no tiene chats abiertos -> vuelve a "online" (Verde)
       if (statusRef.current === "away" || statusRef.current === "offline") {
-        const nextStatus = activeChatsRef.current > 0 ? "busy" : "online";
+        const nextStatus = (activeChatsRef.current > 0 || manualTaskRef.current) ? "busy" : "online";
         setStatus(nextStatus);
         fetch("/api/profile/status", { 
           method: "POST", 
           headers: { "Content-Type": "application/json" }, 
-          body: JSON.stringify({ status: nextStatus, email: agent.email }) 
+          body: JSON.stringify({ status: nextStatus, email: agent.email, manualTaskLabel: manualTaskRef.current?.label || null }) 
         }).catch(() => {});
       }
       clearTimeout(idleTimer);
@@ -1985,7 +1986,15 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                     <button key={key} onClick={() => handleStatusChange(key)}
                       className={`flex items-center gap-2 px-3 py-2 rounded-lg text-xs font-medium border transition-all cursor-pointer ${status === key ? "border-violet-500/50 bg-violet-500/10 text-foreground font-semibold" : "border-border hover:bg-muted/50 text-muted-foreground"}`}>
                       <span className={`h-2 w-2 rounded-full shrink-0 ${color}`} />
-                      <span className="truncate">{key === "busy" && activeChatsCount > 0 ? `Ocupado (${activeChatsCount})` : label}</span>
+                      <span className="truncate">
+                        {key === "busy"
+                          ? manualTask
+                            ? `Ocupado · ${manualTask.label}`
+                            : activeChatsCount > 0
+                            ? `Atendiendo (${activeChatsCount})`
+                            : label
+                          : label}
+                      </span>
                     </button>
                   ))}
                 </div>
@@ -2138,13 +2147,15 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                     const n = [a.nombre, a.apellido].filter(Boolean).join(" ") || a.email;
                     const effectiveStatus = getEffectiveAgentStatus(a);
                     const s = STATUS_LABELS[effectiveStatus] || STATUS_LABELS.offline;
+                    const peerTask = effectiveStatus === "busy" ? teammateTasks[a.email.toLowerCase()] : undefined;
+                    const statusLabel = peerTask ? `Ocupado · ${peerTask}` : s.label;
                     const channelId = buildDirectChannelId(safeAgent.email, a.email);
                     const unread = chatUnreadCounts[channelId] || 0;
 
                     return (
                       <div
                         key={a.email}
-                        onClick={() => openInternalChat(channelId, n, toCachedMediaUrl(a.avatar_url), effectiveStatus, false)}
+                        onClick={() => openInternalChat(channelId, n, toCachedMediaUrl(a.avatar_url), peerTask ? statusLabel : effectiveStatus, false)}
                         className="flex items-center justify-between gap-2.5 px-2.5 py-2 rounded-xl hover:bg-muted/60 border border-transparent hover:border-border/60 transition-all cursor-pointer group"
                       >
                         <div className="flex items-center gap-2.5 min-w-0 flex-1">
@@ -2165,8 +2176,8 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                                 </span>
                               )}
                             </div>
-                            <p className="text-[10px] text-muted-foreground leading-tight mt-0.5 truncate">
-                              {s.label}
+                            <p className="text-[10px] text-muted-foreground leading-tight mt-0.5 truncate" title={statusLabel}>
+                              {statusLabel}
                             </p>
                           </div>
                         </div>
@@ -3081,6 +3092,8 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                       const n = [a.nombre, a.apellido].filter(Boolean).join(" ") || a.email;
                       const effectiveStatus = getEffectiveAgentStatus(a);
                       const s = STATUS_LABELS[effectiveStatus] || STATUS_LABELS.offline;
+                      const peerTask = effectiveStatus === "busy" ? teammateTasks[a.email.toLowerCase()] : undefined;
+                      const statusLabel = peerTask ? `Ocupado · ${peerTask}` : s.label;
                       const channelId = buildDirectChannelId(safeAgent.email, a.email);
                       const unread = chatUnreadCounts[channelId] || 0;
                       const isSelected = selectedChat?.channelId === channelId;
@@ -3088,7 +3101,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                       return (
                         <div
                           key={a.email}
-                          onClick={() => openInternalChat(channelId, n, toCachedMediaUrl(a.avatar_url), effectiveStatus, false)}
+                          onClick={() => openInternalChat(channelId, n, toCachedMediaUrl(a.avatar_url), peerTask ? statusLabel : effectiveStatus, false)}
                           className={`flex items-center justify-between gap-2.5 px-3 py-2.5 rounded-2xl border transition-all cursor-pointer group ${
                             isSelected
                               ? "bg-violet-600/20 border-violet-500/60 shadow-xs"
@@ -3104,8 +3117,8 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                               <p className="text-xs font-bold text-foreground group-hover:text-violet-400 transition-colors truncate leading-tight">
                                 {n}
                               </p>
-                              <p className="text-[10px] text-muted-foreground truncate leading-tight mt-0.5">
-                                {s.label}
+                              <p className="text-[10px] text-muted-foreground truncate leading-tight mt-0.5" title={statusLabel}>
+                                {statusLabel}
                               </p>
                             </div>
                           </div>
@@ -3233,16 +3246,37 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
               : "hover:bg-muted/60"
           }`}
         >
-          <div className="relative shrink-0">
+          <div className="group/av relative shrink-0">
             <AvatarImg url={avatarUrl} name={fullName} size={36} />
             <span className={`absolute bottom-0 right-0 h-2.5 w-2.5 rounded-full border-2 border-card ${st.color}`} />
+            {/* Tooltip flotante sobre el avatar (sin recortar ni solapar texto) */}
+            <div className="pointer-events-none absolute bottom-[calc(100%+10px)] left-0 z-[99999] opacity-0 group-hover/av:opacity-100 transition-all duration-150 translate-y-1 group-hover/av:translate-y-0">
+              <div className="relative rounded-lg bg-slate-950/95 border border-slate-700/70 px-2.5 py-1.5 shadow-2xl text-left whitespace-nowrap">
+                <p className="text-[11px] font-bold text-white leading-tight">{fullName}</p>
+                <p className="text-[10px] text-slate-300 flex items-center gap-1.5 mt-0.5 leading-tight">
+                  <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${st.color}`} />
+                  <span>
+                    {manualTask
+                      ? `Ocupado · ${manualTask.label}`
+                      : status === "busy" && activeChatsCount > 0
+                      ? `Atendiendo (${activeChatsCount})`
+                      : st.label}
+                  </span>
+                </p>
+                <span className="absolute -bottom-1 left-4 w-2 h-2 bg-slate-950/95 border-b border-r border-slate-700/70 rotate-45" />
+              </div>
+            </div>
           </div>
           <div className="min-w-0 flex-1 text-left">
             <p className="text-sm font-medium truncate leading-tight">{fullName}</p>
-            <p className="text-xs text-muted-foreground capitalize leading-tight flex items-center gap-1.5">
+            <p className="text-xs text-muted-foreground leading-tight flex items-center gap-1.5 truncate">
               <span>{safeAgent.rol || "agente"}</span>
-              <span className="text-[10px] opacity-75">
-                • {status === "busy" && activeChatsCount > 0 ? `Atendiendo (${activeChatsCount})` : st.label}
+              <span className="text-[10px] opacity-75 truncate">
+                • {manualTask
+                  ? "Ocupado"
+                  : status === "busy" && activeChatsCount > 0
+                  ? `Atendiendo (${activeChatsCount})`
+                  : st.label}
               </span>
             </p>
           </div>
@@ -3258,11 +3292,24 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
             {/* Indicadores de agentes online (desaparecen automáticamente al desconectarse) */}
             {others.map(a => {
               const n = [a?.nombre, a?.apellido].filter(Boolean).join(" ") || a?.email || "Agente";
-              const s = STATUS_LABELS[a?.status || "online"] || STATUS_LABELS.online;
+              const effStatus = getEffectiveAgentStatus(a);
+              const s = STATUS_LABELS[effStatus] || STATUS_LABELS.online;
+              const peerTask = effStatus === "busy" && a?.email ? teammateTasks[a.email.toLowerCase()] : undefined;
+              const tooltipStatus = peerTask ? `Ocupado · ${peerTask}` : s.label;
               return (
-                <div key={a?.email || Math.random().toString()} className="relative transition-all duration-300" title={`${n} — ${s.label}`}>
+                <div key={a?.email || Math.random().toString()} className="group/av relative transition-all duration-300">
                   <AvatarImg url={a?.avatar_url} name={n} size={22} />
                   <span className={`absolute bottom-0 right-0 h-1.5 w-1.5 rounded-full border border-card ${s.color}`} />
+                  <div className="pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 z-[99999] opacity-0 group-hover/av:opacity-100 transition-all duration-150 translate-y-1 group-hover/av:translate-y-0">
+                    <div className="relative rounded-lg bg-slate-950/95 border border-slate-700/70 px-2.5 py-1.5 shadow-2xl text-left whitespace-nowrap">
+                      <p className="text-[11px] font-bold text-white leading-tight">{n}</p>
+                      <p className="text-[10px] text-slate-300 flex items-center gap-1.5 mt-0.5 leading-tight">
+                        <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${s.color}`} />
+                        <span>{tooltipStatus}</span>
+                      </p>
+                      <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-slate-950/95 border-b border-r border-slate-700/70 rotate-45" />
+                    </div>
+                  </div>
                 </div>
               );
             })}
@@ -3355,30 +3402,6 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
         categoriesConfig={categoriesConfig}
         onTasksUpdated={(updated) => setDedicatedManualTasks(updated)}
       />
-
-      {/* Guiño MSN global en pantalla completa cuando llega aunque el chat esté cerrado */}
-      {activeGlobalWink &&
-        typeof document !== "undefined" &&
-        createPortal(
-          <InternalWinkOverlay
-            wink={activeGlobalWink}
-            fullscreen
-            onClose={closeActiveGlobalWink}
-            onOpenChat={() => {
-              if (!activeGlobalWink.channelId) return;
-              setOpen(true);
-              setTab("team");
-              openInternalChat(
-                activeGlobalWink.channelId,
-                activeGlobalWink.isGroup ? "Chat General del Equipo" : (activeGlobalWink.senderName || "Compañero"),
-                activeGlobalWink.senderAvatar,
-                null,
-                Boolean(activeGlobalWink.isGroup)
-              );
-            }}
-          />,
-          document.body
-        )}
     </div>
   );
 }

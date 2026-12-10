@@ -186,7 +186,15 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPermissionRequest(request: PermissionRequest?) {
                 runOnUiThread {
-                    request?.grant(request.resources)
+                    if (request == null) return@runOnUiThread
+                    val allowed = request.resources
+                        .filter { it != PermissionRequest.RESOURCE_VIDEO_CAPTURE }
+                        .toTypedArray()
+                    if (allowed.isNotEmpty()) {
+                        request.grant(allowed)
+                    } else {
+                        request.deny()
+                    }
                 }
             }
         }

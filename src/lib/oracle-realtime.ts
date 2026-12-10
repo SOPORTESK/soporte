@@ -17,6 +17,20 @@ export type OracleInternalTypingEvent = {
   ts: number;
 };
 
+export type OracleInternalMessageEvent = {
+  kind: "internal_message";
+  message: Record<string, any>;
+  ts: number;
+};
+
+export type OracleInternalNudgeEvent = {
+  kind: "internal_nudge";
+  channelId: string;
+  senderEmail: string;
+  senderName: string;
+  ts: number;
+};
+
 export type OracleCaseReceiptEvent = {
   kind: "case_receipt";
   caseId: string;
@@ -28,10 +42,21 @@ export type OracleCaseReceiptEvent = {
   ts: number;
 };
 
+export type OracleAgentStatusEvent = {
+  kind: "agent_status";
+  email: string;
+  status: string;
+  manualTaskLabel?: string | null;
+  ts: number;
+};
+
 export type OracleRealtimeEvent =
   | OracleTypingEvent
   | OracleInternalTypingEvent
-  | OracleCaseReceiptEvent;
+  | OracleInternalMessageEvent
+  | OracleInternalNudgeEvent
+  | OracleCaseReceiptEvent
+  | OracleAgentStatusEvent;
 
 type OracleRealtimeListener = (event: OracleRealtimeEvent) => void;
 

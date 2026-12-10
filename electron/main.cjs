@@ -300,6 +300,13 @@ async function createWindow() {
   _activeServerUrl = targetURL;
   setServerBaseUrl(targetURL);
 
+  win.on('focus', () => {
+    try {
+      win.flashFrame(false);
+      win.setProgressBar(-1);
+    } catch {}
+  });
+
   // Cargar URL
   const ses = win.webContents.session;
   ses.clearCache().then(() => {
@@ -533,6 +540,44 @@ ipcMain.on('notificar-mensaje-interno', (_, data) => {
   notif.show();
 });
 
+let _nudgeTimer = null;
+ipcMain.on('zumbido-alerta', () => {
+  if (!win || win.isDestroyed()) return;
+  try {
+    // Parpadea y resalta el ícono en la barra de tareas de Windows
+    win.flashFrame(true);
+    win.setProgressBar(1, { mode: 'indeterminate' });
+    setTimeout(() => {
+      try { if (win && !win.isDestroyed()) win.setProgressBar(-1); } catch {}
+    }, 1800);
+
+    // Si la ventana es visible (no minimizada/maximizada), sacude también la ventana nativa
+    if (!win.isMinimized() && !win.isMaximized() && win.isVisible()) {
+      if (_nudgeTimer) { clearInterval(_nudgeTimer); _nudgeTimer = null; }
+      const origin = win.getBounds();
+      const offsets = [
+        [-10, -6], [10, 6], [-12, 5], [12, -5],
+        [-9, 7], [9, -7], [-6, 4], [6, -4], [0, 0],
+      ];
+      let step = 0;
+      _nudgeTimer = setInterval(() => {
+        if (!win || win.isDestroyed() || step >= offsets.length) {
+          clearInterval(_nudgeTimer);
+          _nudgeTimer = null;
+          try { if (win && !win.isDestroyed()) win.setBounds(origin); } catch {}
+          return;
+        }
+        const [dx, dy] = offsets[step++];
+        try {
+          win.setBounds({ x: origin.x + dx, y: origin.y + dy, width: origin.width, height: origin.height });
+        } catch {}
+      }, 45);
+    }
+  } catch (e) {
+    console.warn('[electron] Error en zumbido-alerta:', e?.message);
+  }
+});
+
 ipcMain.on('notificar-recordatorio', (_, data) => {
   if (win && (!win.isFocused() || win.isMinimized())) {
     win.flashFrame(true);
@@ -569,6 +614,27 @@ ipcMain.on('notificar-recordatorio', (_, data) => {
 
 // ─── APP READY ────────────────────────────────────────────────────────────────
 app.whenReady().then(async () => {
+  // Bloquear acceso a cámara explícitamente; permitir audio/notificaciones sin pedir cámara
+  session.defaultSession.setPermissionRequestHandler((_webContents, permission, callback, details) => {
+    if (permission === 'media') {
+      const types = Array.isArray(details?.mediaTypes) ? details.mediaTypes : [];
+      const hasAudioOnly = types.length > 0 && types.every((t) => t === 'audio');
+      callback(hasAudioOnly);
+      return;
+    }
+    if (permission === 'camera' || permission === 'videoCapture') {
+      callback(false);
+      return;
+    }
+    callback(true);
+  });
+
+  session.defaultSession.setPermissionCheckHandler((_webContents, permission, _requestingOrigin, details) => {
+    if (permission === 'camera' || permission === 'videoCapture') return false;
+    if (permission === 'media' && details?.mediaType === 'video') return false;
+    return true;
+  });
+
   session.defaultSession.webRequest.onHeadersReceived((details, callback) => {
     callback({
       responseHeaders: {

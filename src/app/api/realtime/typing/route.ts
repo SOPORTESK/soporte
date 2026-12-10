@@ -21,6 +21,21 @@ export async function POST(req: NextRequest) {
 
     const now = Date.now();
 
+    if (body.kind === "internal_nudge") {
+      const channelId = String(body.channelId || "").trim();
+      if (!channelId) {
+        return NextResponse.json({ error: "Missing channelId" }, { status: 400 });
+      }
+      const delivered = publishOracleEvent({
+        kind: "internal_nudge",
+        channelId,
+        senderEmail: String(body.senderEmail || user.email).trim().toLowerCase(),
+        senderName: String(body.senderName || user.email.split("@")[0]).trim(),
+        ts: now,
+      });
+      return NextResponse.json({ ok: true, delivered });
+    }
+
     if (body.kind === "internal_typing") {
       const channelId = String(body.channelId || "").trim();
       if (!channelId) {

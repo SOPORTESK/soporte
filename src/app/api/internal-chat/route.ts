@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { getChannelMessages, saveChannelMessage, markChannelMessagesAsRead } from "@/lib/internal-chat-db";
 import type { InternalMessage } from "@/lib/internal-chat-types";
+import { publishOracleEvent } from "@/lib/oracle-realtime";
 import { randomUUID } from "crypto";
 
 export const runtime = "nodejs";
@@ -76,6 +77,11 @@ export async function POST(req: NextRequest) {
     };
 
     const saved = await saveChannelMessage(channelId, newMessage);
+    publishOracleEvent({
+      kind: "internal_message",
+      message: saved as unknown as Record<string, any>,
+      ts: Date.now(),
+    });
 
     return NextResponse.json({ success: true, message: saved });
   } catch (err: any) {

@@ -99,19 +99,29 @@ export type EmitOracleTypingPayload =
       senderEmail: string;
       senderName: string;
       typing: boolean;
+    }
+  | {
+      kind: "internal_nudge";
+      channelId: string;
+      senderEmail: string;
+      senderName: string;
     };
 
-/** Envía presencia de escritura al bus SSE de Oracle sin usar egresos de Supabase. */
+/** Envía presencia de escritura o zumbido al bus SSE de Oracle sin usar egresos de Supabase. */
 export function emitOracleTyping(payload: EmitOracleTypingPayload, throttleMs = 1500): void {
   if (typeof window === "undefined") return;
 
   const isStop =
-    payload.kind === "internal_typing"
+    payload.kind === "internal_nudge"
+      ? true
+      : payload.kind === "internal_typing"
       ? !payload.typing
       : payload.state !== "composing" && payload.state !== "recording";
 
   const key =
-    payload.kind === "internal_typing"
+    payload.kind === "internal_nudge"
+      ? `nudge:${payload.channelId}:${payload.senderEmail}`
+      : payload.kind === "internal_typing"
       ? `internal:${payload.channelId}:${payload.senderEmail}`
       : `case:${payload.caseId || payload.phone || "global"}:${payload.role || "agente"}`;
 
