@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeCasesRealtime, emitCaseBroadcastClient, isTabVisible } from "@/lib/cases-realtime-bus";
+import { subscribeOracleRealtime, emitOracleTyping } from "@/lib/oracle-realtime-client";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import { logActivity } from "@/lib/activity-client";
 import { Avatar, Badge } from "@/components/ui/avatar";
@@ -37,6 +38,7 @@ type UnifiedMessage = {
   authorName?: string;
   status?: "pending" | "sent" | "error";
   read_at?: string;
+  played_at?: string;
   mediaUrl?: string;
   mediaType?: string;
   fileName?: string;
@@ -84,6 +86,7 @@ function unifyMessages(c: SekCase): UnifiedMessage[] {
       authorName: isAgente ? (asText(e.author) || "Soporte Sekunet") : undefined,
       status: (e as any).queued ? "pending" : "sent",
       read_at: e.read_at as string | undefined,
+      played_at: (e as any).played_at as string | undefined,
       mediaUrl: e.mediaUrl as string | undefined,
       mediaType: e.mediaType as string | undefined,
       fileName: e.fileName as string | undefined,
@@ -114,6 +117,7 @@ function unifyMessages(c: SekCase): UnifiedMessage[] {
       authorName: asText(e.author) || undefined,
       status: (e as any).queued ? "pending" : "sent",
       read_at: e.read_at as string | undefined,
+      played_at: (e as any).played_at as string | undefined,
       mediaUrl: e.mediaUrl as string | undefined,
       mediaType: e.mediaType as string | undefined,
       fileName: e.fileName as string | undefined,
@@ -1458,41 +1462,113 @@ export function ChatView({
     };
 
 
+    const applyTypingState = (role: "cliente" | "agente", st: string) => {
+      if (role === "agente") {
+        setAgentTyping(st === "composing" || st === "recording");
+        return;
+      }
+      if (waTypingTimerRef.current) {
+        clearTimeout(waTypingTimerRef.current);
+        waTypingTimerRef.current = null;
+      }
+      if (st === "composing" || st === "recording") {
+        setClienteTypingMode(st === "recording" ? "recording" : "composing");
+        setClienteTyping(true);
+        waTypingTimerRef.current = setTimeout(() => {
+          setClienteTyping(false);
+          waTypingTimerRef.current = null;
+        }, 6000);
+      } else {
+        setClienteTyping(false);
+      }
+    };
+
+    const applyReceiptFields = (receipt: {
+      readMessageId?: string;
+      readUpToTime?: string;
+      readAt?: string;
+      playedMessageId?: string;
+      playedAt?: string;
+    }) => {
+      const upToMs = receipt.readUpToTime ? new Date(String(receipt.readUpToTime)).getTime() : NaN;
+      setSekCase(prev => {
+        const ht = Array.isArray(prev.histtecnico) ? prev.histtecnico : [];
+        let touched = false;
+        const nextHt = ht.map((m: any) => {
+          if (!m || m.queued) return m;
+          const matchPlayed = Boolean(receipt.playedMessageId && receipt.playedAt && m.messageId === receipt.playedMessageId && !m.played_at);
+          const matchById = Boolean(receipt.readMessageId && m.messageId === receipt.readMessageId);
+          const mTimeMs = m.time ? new Date(String(m.time)).getTime() : NaN;
+          const matchByTime = !isNaN(upToMs) && !isNaN(mTimeMs) && mTimeMs <= upToMs + 15000;
+          const needsRead = Boolean(receipt.readAt && !m.read_at && (matchById || matchByTime || matchPlayed));
+          if (!needsRead && !matchPlayed) return m;
+          touched = true;
+          return {
+            ...m,
+            ...(needsRead ? { read_at: receipt.readAt } : {}),
+            ...(matchPlayed ? { played_at: receipt.playedAt } : {}),
+          };
+        });
+        if (!touched) return prev;
+        const next = { ...prev, histtecnico: nextHt };
+        caseHistoryCache.set(cacheKey, { sekCase: next, timestamp: Date.now() });
+        return next;
+      });
+    };
+
+    const matchesTypingTarget = (ev: { phone?: string; lid?: string; caseId?: string }) => {
+      const groupIds = new Set<string>([
+        String(targetId),
+        ...((initialCaseRef.current._group?.caseIds || []).map(String)),
+        ...((sekCaseRef.current._group?.caseIds || []).map(String)),
+      ]);
+      if (ev.caseId && groupIds.has(String(ev.caseId))) return true;
+      const incomingPhone = String(ev.phone || "").replace(/[^0-9]/g, "");
+      const incomingLid = String(ev.lid || "").replace(/[^0-9]/g, "");
+      const curCase = sekCaseRef.current as any;
+      const curCli = (curCase?.cliente && typeof curCase.cliente === "object") ? curCase.cliente : {};
+      const ownRaw = String(curCase?.customer_phone || curCli?.telefono_real || curCli?.telefono || curCli?.phone || "");
+      const ownPhone = ownRaw.split("@")[0].replace(/[^0-9]/g, "");
+      const lidPhone = String(curCli?.lid || "").split("@")[0].replace(/[^0-9]/g, "");
+      if (incomingLid && lidPhone && incomingLid === lidPhone) return true;
+      return Boolean(
+        incomingPhone &&
+        ((ownPhone &&
+          (incomingPhone === ownPhone ||
+            (incomingPhone.length >= 8 && ownPhone.endsWith(incomingPhone.slice(-8))))) ||
+          (lidPhone && incomingPhone === lidPhone))
+      );
+    };
+
+    const unsubscribeOracle = subscribeOracleRealtime((ev) => {
+      if (!mounted) return;
+      if (ev.kind === "typing") {
+        if (matchesTypingTarget(ev)) {
+          applyTypingState(ev.role === "agente" ? "agente" : "cliente", String(ev.state || "").toLowerCase());
+        }
+        return;
+      }
+      if (ev.kind === "case_receipt") {
+        const groupIds = new Set<string>([
+          String(targetId),
+          ...((initialCaseRef.current._group?.caseIds || []).map(String)),
+          ...((sekCaseRef.current._group?.caseIds || []).map(String)),
+        ]);
+        if (ev.caseId && groupIds.has(String(ev.caseId))) {
+          applyReceiptFields(ev);
+        }
+      }
+    });
+
     let realtimeHealthy = false;
     const unsubscribeCaseBus = subscribeCasesRealtime(
       supabase,
       async (payload) => {
         if (payload.eventType !== "UPDATE" && payload.eventType !== "INSERT") return;
-        if ((payload as any).action === "typing" && (payload as any).typing?.phone) {
-          const incomingPhone = String((payload as any).typing.phone).replace(/[^0-9]/g, "");
-          const curCase = sekCaseRef.current as any;
-          const curCli = (curCase?.cliente && typeof curCase.cliente === "object") ? curCase.cliente : {};
-          const ownRaw = String(curCase?.customer_phone || curCli?.telefono || curCli?.phone || "");
-          const ownPhone = ownRaw.split("@")[0].replace(/[^0-9]/g, "");
-          const lidPhone = String(curCli?.lid || "").split("@")[0].replace(/[^0-9]/g, "");
-          const matchesPhone = Boolean(
-            incomingPhone &&
-            ((ownPhone &&
-              (incomingPhone === ownPhone ||
-                (incomingPhone.length >= 8 && ownPhone.endsWith(incomingPhone.slice(-8))))) ||
-              (lidPhone && incomingPhone === lidPhone))
-          );
-          if (matchesPhone) {
-            const st = String((payload as any).typing.state || "").toLowerCase();
-            if (waTypingTimerRef.current) {
-              clearTimeout(waTypingTimerRef.current);
-              waTypingTimerRef.current = null;
-            }
-            if (st === "composing" || st === "recording") {
-              setClienteTypingMode(st === "recording" ? "recording" : "composing");
-              setClienteTyping(true);
-              waTypingTimerRef.current = setTimeout(() => {
-                setClienteTyping(false);
-                waTypingTimerRef.current = null;
-              }, 6000);
-            } else {
-              setClienteTyping(false);
-            }
+        if ((payload as any).action === "typing" && (payload as any).typing) {
+          const tPayload = (payload as any).typing;
+          if (matchesTypingTarget({ phone: tPayload.phone, lid: tPayload.lid, caseId: payload.caseId })) {
+            applyTypingState("cliente", String(tPayload.state || "").toLowerCase());
           }
           return;
         }
@@ -1538,26 +1614,13 @@ export function ChatView({
         const newData = (payload.new || {}) as any;
         const prevCase = sekCaseRef.current;
 
-        if ((newData.readMessageId || newData.readUpToTime) && newData.readAt) {
-          const upToMs = newData.readUpToTime ? new Date(String(newData.readUpToTime)).getTime() : NaN;
-          setSekCase(prev => {
-            const ht = Array.isArray(prev.histtecnico) ? prev.histtecnico : [];
-            let touched = false;
-            const nextHt = ht.map((m: any) => {
-              if (!m || m.read_at || m.queued) return m;
-              const matchById = Boolean(newData.readMessageId && m.messageId === newData.readMessageId);
-              const mTimeMs = m.time ? new Date(String(m.time)).getTime() : NaN;
-              const matchByTime = !isNaN(upToMs) && !isNaN(mTimeMs) && mTimeMs <= upToMs + 15000;
-              if (matchById || matchByTime) {
-                touched = true;
-                return { ...m, read_at: newData.readAt };
-              }
-              return m;
-            });
-            if (!touched) return prev;
-            const next = { ...prev, histtecnico: nextHt };
-            caseHistoryCache.set(cacheKey, { sekCase: next, timestamp: Date.now() });
-            return next;
+        if ((newData.readMessageId || newData.readUpToTime || newData.playedMessageId) && (newData.readAt || newData.playedAt)) {
+          applyReceiptFields({
+            readMessageId: newData.readMessageId,
+            readUpToTime: newData.readUpToTime,
+            readAt: newData.readAt,
+            playedMessageId: newData.playedMessageId,
+            playedAt: newData.playedAt,
           });
           return;
         }
@@ -1674,15 +1737,18 @@ export function ChatView({
       }
     );
 
-    /* Presence para indicador de escritura — mismo canal que widget */
-    const presenceCh = supabase.channel(`wgt-typing-${targetId}`, { config: { presence: { key: "agent" } } })
-      .on("presence", { event: "sync" }, () => {
-        const state = presenceCh.presenceState<{ role: string; typing: boolean }>();
-        const entries = Object.values(state).flat();
-        setClienteTyping(entries.some((e: any) => e.role === "cliente" && e.typing));
-        setAgentTyping(entries.some((e: any) => e.role === "agente" && e.typing));
-      })
-      .subscribe();
+    /* Presence en Supabase solo para widget embebido externo (WhatsApp/Web interno usa Oracle SSE) */
+    const isWidgetCase = String(sekCaseRef.current?.canal || initialCaseRef.current?.canal || "").toLowerCase() === "widget";
+    const presenceCh = isWidgetCase
+      ? supabase.channel(`wgt-t-${targetId}`, { config: { presence: { key: "agent" } } })
+          .on("presence", { event: "sync" }, () => {
+            const state = presenceCh.presenceState<{ role: string; typing: boolean }>();
+            const entries = Object.values(state).flat();
+            setClienteTyping(entries.some((e: any) => e.role === "cliente" && e.typing));
+            setAgentTyping(entries.some((e: any) => e.role === "agente" && e.typing));
+          })
+          .subscribe()
+      : null;
     presenceChannelRef.current = presenceCh;
 
     /* Polling adaptativo de respaldo: 120s si Realtime está activo, 15s si falla; omitido en casos cerrados */
@@ -1746,7 +1812,12 @@ export function ChatView({
       window.removeEventListener("cases_realtime_reconnected", handleReconnected);
       window.removeEventListener("sek-case-poll-dirty", handlePollDirty);
       unsubscribeCaseBus();
-      supabase.removeChannel(presenceCh);
+      unsubscribeOracle();
+      if (waTypingTimerRef.current) {
+        clearTimeout(waTypingTimerRef.current);
+        waTypingTimerRef.current = null;
+      }
+      if (presenceCh) supabase.removeChannel(presenceCh);
     };
   }, [targetId, supabase, isGrouped]);
 
@@ -3123,11 +3194,26 @@ export function ChatView({
   }
 
   function onTyping() {
+    emitOracleTyping({
+      kind: "typing",
+      caseId: String(targetId),
+      ...(blockTargetPhone ? { phone: blockTargetPhone } : {}),
+      role: "agente",
+      state: "composing",
+    });
     const ch = presenceChannelRef.current;
-    if (!ch) return;
-    ch.track({ role: "agente", typing: true });
+    if (ch) ch.track({ role: "agente", typing: true });
     if (typingTimerRef.current) clearTimeout(typingTimerRef.current);
-    typingTimerRef.current = setTimeout(() => ch.track({ role: "agente", typing: false }), 2000);
+    typingTimerRef.current = setTimeout(() => {
+      emitOracleTyping({
+        kind: "typing",
+        caseId: String(targetId),
+        ...(blockTargetPhone ? { phone: blockTargetPhone } : {}),
+        role: "agente",
+        state: "paused",
+      }, 0);
+      if (presenceChannelRef.current) presenceChannelRef.current.track({ role: "agente", typing: false });
+    }, 2000);
   }
 
   const canalKind = (sekCase.canal as ChannelKind) || "web";
@@ -5932,7 +6018,19 @@ const Bubble = React.memo(function Bubble({ m, showHeader = true, clienteName, o
               <svg className="h-3.5 w-3.5" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="1.9" strokeLinecap="round" strokeLinejoin="round"/></svg>
             </span>
           )}
-          {isTecnico && m.read_at && (
+          {isTecnico && isAudio && m.played_at && (
+            <span
+              title="Audio reproducido por el cliente"
+              className="inline-flex items-center gap-0.5 rounded-full bg-cyan-300 text-slate-950 px-1.5 py-[1px] text-[9px] font-bold leading-none shadow-xs"
+            >
+              <span className="inline-flex items-center">
+                <svg className="h-3 w-3 -mr-1.5" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+                <svg className="h-3 w-3" viewBox="0 0 16 16" fill="none"><path d="M2 8L6 12 14 4" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"/></svg>
+              </span>
+              <span>Escuchado</span>
+            </span>
+          )}
+          {isTecnico && !(isAudio && m.played_at) && m.read_at && (
             <span
               title="Leído por el cliente"
               className="inline-flex items-center gap-0.5 rounded-full bg-amber-300 text-slate-950 px-1.5 py-[1px] text-[9px] font-bold leading-none shadow-xs"
@@ -6126,7 +6224,7 @@ const Bubble = React.memo(function Bubble({ m, showHeader = true, clienteName, o
                 <div className="flex justify-between"><span className="text-muted-foreground">Origen</span><span className="font-medium">{m.historyType === "histcliente" ? "Cliente" : m.historyType === "histtecnico" ? "Técnico/Bot" : "—"}</span></div>
                 {m.messageId && <div className="flex justify-between"><span className="text-muted-foreground">Message ID</span><span className="font-mono text-[10px] break-all">{m.messageId}</span></div>}
                 {m.mediaType && <div className="flex justify-between"><span className="text-muted-foreground">Tipo</span><span className="font-medium">{m.mediaType}</span></div>}
-                {isTecnico && <div className="flex justify-between"><span className="text-muted-foreground">Estado</span><span className="font-medium">{m.read_at ? "Leído" : m.status === "sent" ? "Entregado" : m.status === "pending" ? "Pendiente" : m.status || "—"}</span></div>}
+                {isTecnico && <div className="flex justify-between"><span className="text-muted-foreground">Estado</span><span className="font-medium">{isAudio && m.played_at ? "Escuchado" : m.read_at ? "Leído" : m.status === "sent" ? "Entregado" : m.status === "pending" ? "Pendiente" : m.status || "—"}</span></div>}
               </div>
             </div>
           </div>

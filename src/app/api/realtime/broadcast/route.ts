@@ -3,6 +3,7 @@ import { createClient } from "@/lib/supabase/server";
 import {
   broadcastAgentEvents,
   broadcastCaseEvents,
+  broadcastTypingPresence,
   pickCaseScalarMeta,
   type AgentBroadcastPayload,
   type CaseBroadcastPayload,
@@ -18,7 +19,7 @@ function sanitizeCaseEvent(raw: any): CaseBroadcastPayload | null {
   if (serializedLen > MAX_EVENT_JSON_BYTES) return null;
 
   const eventType = raw.eventType === "INSERT" || raw.eventType === "DELETE" ? raw.eventType : "UPDATE";
-  const validActions = new Set(["meta", "deltaEntry", "refresh_history", "insert", "delete", "delete_bulk"]);
+  const validActions = new Set(["meta", "deltaEntry", "refresh_history", "insert", "delete", "delete_bulk", "typing"]);
   const action = validActions.has(raw.action) ? raw.action : "meta";
 
   const cleanedNew = pickCaseScalarMeta(raw.new);
@@ -50,6 +51,15 @@ function sanitizeCaseEvent(raw: any): CaseBroadcastPayload | null {
         }
       : {}),
     ...(delta ? { delta } : {}),
+    ...(action === "typing" && raw.typing && typeof raw.typing === "object"
+      ? {
+          typing: {
+            phone: String(raw.typing.phone || ""),
+            state: String(raw.typing.state || "composing"),
+            ...(raw.typing.lid ? { lid: String(raw.typing.lid) } : {}),
+          },
+        }
+      : {}),
     ts: Date.now(),
   };
 }
@@ -115,7 +125,12 @@ export async function POST(req: NextRequest) {
     if (cleaned.length === 0) {
       return NextResponse.json({ ok: true, sent: 0 });
     }
-    const ok = await broadcastCaseEvents(cleaned);
+    const typingEvents = cleaned.filter((e: CaseBroadcastPayload) => e.action === "typing" && e.typing);
+    const nonTypingEvents = cleaned.filter((e: CaseBroadcastPayload) => e.action !== "typing");
+    for (const te of typingEvents) {
+      await broadcastTypingPresence(te.typing!.phone, te.typing!.state, te.typing!.lid);
+    }
+    const ok = nonTypingEvents.length > 0 ? await broadcastCaseEvents(nonTypingEvents) : true;
     return NextResponse.json({ ok, sent: cleaned.length });
   } catch (err: any) {
     return NextResponse.json({ error: err?.message || "Broadcast failed" }, { status: 500 });

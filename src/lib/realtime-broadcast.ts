@@ -1,5 +1,6 @@
 import "@/lib/dns-boost";
 import { cacheDelete, cacheDeletePrefix } from "@/lib/supabase/cache";
+import { publishOracleEvent } from "@/lib/oracle-realtime";
 
 export const CASES_BROADCAST_TOPIC = "sek_cases_live";
 export const CASES_BROADCAST_EVENT = "case_event";
@@ -36,7 +37,7 @@ export interface CaseBroadcastPayload {
   new?: Record<string, any>;
   old?: CaseBroadcastOldHints;
   delta?: CaseBroadcastDelta;
-  typing?: { phone: string; state: string };
+  typing?: { phone: string; state: string; lid?: string };
   ts?: number;
 }
 
@@ -211,19 +212,18 @@ export async function broadcastAgentEvents(payloads: AgentBroadcastPayload[]): P
   return postRealtimeBroadcast(messages);
 }
 
-/** Emite presencia efímera (escribiendo/grabando) sin invalidar cachés ni tocar BD. */
-export async function broadcastTypingPresence(phone: string, state: string): Promise<boolean> {
-  if (!phone) return false;
-  return postRealtimeBroadcast([
-    {
-      topic: CASES_BROADCAST_TOPIC,
-      event: CASES_BROADCAST_EVENT,
-      payload: {
-        eventType: "UPDATE",
-        action: "typing",
-        typing: { phone, state },
-        ts: Date.now(),
-      },
-    },
-  ]);
+/** Emite presencia efímera (escribiendo/grabando) vía Oracle SSE nativo sin egresos de Supabase. */
+export async function broadcastTypingPresence(phone: string, state: string, lid?: string): Promise<boolean> {
+  const cleanPhone = String(phone || "").replace(/[^0-9]/g, "");
+  const cleanLid = lid ? String(lid).replace(/[^0-9]/g, "") : undefined;
+  if (!cleanPhone && !cleanLid) return false;
+  publishOracleEvent({
+    kind: "typing",
+    ...(cleanPhone ? { phone: cleanPhone } : {}),
+    ...(cleanLid ? { lid: cleanLid } : {}),
+    state,
+    role: "cliente",
+    ts: Date.now(),
+  });
+  return true;
 }

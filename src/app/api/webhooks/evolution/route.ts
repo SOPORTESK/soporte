@@ -6,6 +6,7 @@ import { performAutoExtract } from "@/lib/ai/auto-extract";
 import { analyzeMedia, transcribeAudio } from "@/lib/ai/vision";
 import { enqueueWaOutbox, generateQueuedMessageId } from "@/lib/wa-outbox";
 import { broadcastCaseEvent, broadcastTypingPresence } from "@/lib/realtime-broadcast";
+import { publishOracleEvent } from "@/lib/oracle-realtime";
 import { isInvalidVendorStr } from "@/lib/utils";
 import { isContactBlocked } from "@/lib/blocked-contacts";
 import { getDateStrCR, findActiveHoliday, normalizeHolidays, HolidayItem, DEFAULT_HOLIDAY_MESSAGE, formatHolidayMessage } from "@/lib/cr-holidays";
@@ -565,22 +566,54 @@ async function processIncomingReaction(supabase: any, targetMessageId: string, e
   return false;
 }
 
+function isPlayedStatus(raw: unknown): boolean {
+  if (raw === 5 || raw === "5") return true;
+  const s = String(raw || "").trim().toUpperCase();
+  return s === "PLAYED";
+}
+
 function isReadStatus(raw: unknown): boolean {
   if (raw === 4 || raw === 5 || raw === "4" || raw === "5") return true;
   const s = String(raw || "").trim().toUpperCase();
   return s === "READ" || s === "PLAYED" || s === "READ_BY_ME";
 }
 
-// Procesar confirmación de lectura de mensajes (con caché en memoria para evitar consultas repetidas del mismo messageId)
+function getLidPhoneCache(): Map<string, string> {
+  const g = globalThis as Record<string, any>;
+  if (!g.__waLidPhoneCache) g.__waLidPhoneCache = new Map<string, string>();
+  return g.__waLidPhoneCache as Map<string, string>;
+}
+
+function cacheLidPhone(lidJid: string, phoneOrJid?: string | null): void {
+  const cleanLid = String(lidJid || "").trim();
+  const digits = String(phoneOrJid || "").split("@")[0].split(":")[0].replace(/[^0-9]/g, "");
+  if (!cleanLid || !digits || digits.length < 8) return;
+  const cache = getLidPhoneCache();
+  cache.set(cleanLid, digits);
+  const lidDigits = cleanLid.split("@")[0].split(":")[0].replace(/[^0-9]/g, "");
+  if (lidDigits) cache.set(lidDigits, digits);
+  if (cache.size > 5000) {
+    const first = cache.keys().next().value;
+    if (first) cache.delete(first);
+  }
+}
+
+// Procesar confirmación de lectura o reproducción de audio (caché separado para READ vs PLAYED)
 const processedReadReceipts = new Set<string>();
-async function processReadReceipt(supabase: any, messageId: string): Promise<boolean> {
-  if (!messageId || processedReadReceipts.has(messageId)) return false;
-  processedReadReceipts.add(messageId);
-  if (processedReadReceipts.size > 2000) {
+async function processReadReceipt(
+  supabase: any,
+  messageId: string,
+  options?: { isPlayed?: boolean }
+): Promise<boolean> {
+  const isPlayed = Boolean(options?.isPlayed);
+  const receiptCacheKey = `${messageId}:${isPlayed ? "played" : "read"}`;
+  if (!messageId || processedReadReceipts.has(receiptCacheKey)) return false;
+  processedReadReceipts.add(receiptCacheKey);
+  if (processedReadReceipts.size > 3000) {
     const first = processedReadReceipts.values().next().value;
     if (first) processedReadReceipts.delete(first);
   }
-  console.log("[evo-webhook] Procesando confirmación de lectura para mensaje:", messageId);
+  console.log("[evo-webhook] Procesando confirmación", isPlayed ? "de reproducción (audio)" : "de lectura", "para mensaje:", messageId);
 
   const candidateCases = await findCasesContainingMessageId(supabase, messageId, ["histtecnico"], true);
   if (!candidateCases || candidateCases.length === 0) return false;
@@ -597,12 +630,25 @@ async function processReadReceipt(supabase: any, messageId: string): Promise<boo
 
       let touched = false;
       const updatedHistory = histTecnico.map((m: any, idx: number) => {
-        if (!m || m.read_at || m.queued) return m;
+        if (!m || m.queued) return m;
+        const isSelf = idx === idxTecnico;
         const mTimeMs = m.time ? new Date(String(m.time)).getTime() : NaN;
-        const isPriorOrSelf =
-          idx <= idxTecnico ||
+        const isPrior =
+          idx < idxTecnico ||
           (!isNaN(targetTimeMs) && !isNaN(mTimeMs) && mTimeMs <= targetTimeMs + 15000);
-        if (idx === idxTecnico || isPriorOrSelf) {
+
+        if (isSelf) {
+          const needsRead = !m.read_at;
+          const needsPlayed = isPlayed && !m.played_at;
+          if (!needsRead && !needsPlayed) return m;
+          touched = true;
+          return {
+            ...m,
+            read_at: m.read_at || now,
+            ...(isPlayed ? { played_at: m.played_at || now } : {}),
+          };
+        }
+        if (isPrior && !m.read_at) {
           touched = true;
           return { ...m, read_at: now };
         }
@@ -610,7 +656,7 @@ async function processReadReceipt(supabase: any, messageId: string): Promise<boo
       });
 
       if (!touched) {
-        console.log("[evo-webhook] Mensaje ya estaba leído:", messageId);
+        console.log("[evo-webhook] Mensaje ya estaba actualizado:", receiptCacheKey);
         return true;
       }
 
@@ -620,9 +666,18 @@ async function processReadReceipt(supabase: any, messageId: string): Promise<boo
         .eq("id", c.id);
 
       if (error) {
-        console.error("[evo-webhook] Error actualizando read_at:", error);
+        console.error("[evo-webhook] Error actualizando read_at/played_at:", error);
         return false;
       }
+      publishOracleEvent({
+        kind: "case_receipt",
+        caseId: String(c.id),
+        readMessageId: messageId,
+        readUpToTime: targetTimeIso,
+        readAt: now,
+        ...(isPlayed ? { playedMessageId: messageId, playedAt: now } : {}),
+        ts: Date.now(),
+      });
       await broadcastCaseEvent({
         eventType: "UPDATE",
         action: "meta",
@@ -633,9 +688,10 @@ async function processReadReceipt(supabase: any, messageId: string): Promise<boo
           readMessageId: messageId,
           readUpToTime: targetTimeIso,
           readAt: now,
+          ...(isPlayed ? { playedMessageId: messageId, playedAt: now } : {}),
         },
       });
-      console.log(`[evo-webhook] Confirmación de lectura actualizada para mensaje ${messageId} en caso ${c.id}`);
+      console.log(`[evo-webhook] Confirmación ${isPlayed ? "PLAYED" : "READ"} actualizada para mensaje ${messageId} en caso ${c.id}`);
       return true;
     }
   }
@@ -1133,6 +1189,7 @@ async function extractJid(payload: any, evoUrl: string, evoKey: string, evoInsta
     // 1. WhatsApp envía el JID real en remoteJidAlt (ej: 50687043603@s.whatsapp.net)
     const altJid = get(msg, "key.remoteJidAlt") || get(payload, "data.key.remoteJidAlt") || get(payload, "data.remoteJidAlt") || get(payload, "remoteJidAlt");
     if (altJid && String(altJid).endsWith("@s.whatsapp.net")) {
+      cacheLidPhone(String(rawJid), String(altJid));
       console.log("[evo-webhook] LID resuelto instantáneamente con remoteJidAlt:", altJid);
       return String(altJid);
     }
@@ -1142,11 +1199,13 @@ async function extractJid(payload: any, evoUrl: string, evoKey: string, evoInsta
     if (directPn) {
       const s = String(directPn).trim();
       if (s.endsWith("@s.whatsapp.net")) {
+        cacheLidPhone(String(rawJid), s);
         console.log("[evo-webhook] LID resuelto instantáneamente con senderPn:", s);
         return s;
       }
       const numOnly = s.replace(/[^0-9]/g, "");
       if (numOnly.length >= 8) {
+        cacheLidPhone(String(rawJid), numOnly);
         console.log("[evo-webhook] LID resuelto con senderPn numérico:", `${numOnly}@s.whatsapp.net`);
         return `${numOnly}@s.whatsapp.net`;
       }
@@ -1166,6 +1225,7 @@ async function extractJid(payload: any, evoUrl: string, evoKey: string, evoInsta
         const candidatePhone = lidCase.customer_phone || (typeof lidCase.cliente === "object" ? (lidCase.cliente as any)?.telefono_real || (lidCase.cliente as any)?.telefono : null);
         const digits = String(candidatePhone || "").replace(/[^0-9]/g, "");
         if (digits.length >= 8 && !String(candidatePhone).endsWith("@lid")) {
+          cacheLidPhone(String(rawJid), digits);
           console.log("[evo-webhook] LID resuelto instantáneamente desde sek_cases (cliente.lid):", `${digits}@s.whatsapp.net`);
           return `${digits}@s.whatsapp.net`;
         }
@@ -1474,37 +1534,122 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true, skipped: event });
   }
 
-  // 0. Presencia efímera de WhatsApp (escribiendo / grabando audio) — 0 lecturas/escrituras a BD
+  // 0. Presencia efímera de WhatsApp (escribiendo / grabando audio) — emitida vía Oracle SSE (0 egresos Realtime)
   if (event === "PRESENCE_UPDATE") {
+    const presencesObj = payload?.data?.presences;
+    const firstPresenceKey =
+      presencesObj && typeof presencesObj === "object"
+        ? Object.keys(presencesObj)[0] || ""
+        : "";
     const rawJid = String(
       payload?.data?.id ||
       payload?.data?.remoteJid ||
       payload?.data?.key?.remoteJid ||
-      payload?.sender ||
+      firstPresenceKey ||
       ""
     ).trim();
-    if (!rawJid || rawJid.endsWith("@g.us")) {
+    if (!rawJid || rawJid.endsWith("@g.us") || rawJid.endsWith("@broadcast")) {
       return NextResponse.json({ ok: true, skipped: "group_or_empty_presence" });
     }
-    const cleanPhone = rawJid.split("@")[0].replace(/[^0-9]/g, "");
-    const presencesObj = payload?.data?.presences;
+
+    // Ignorar presencia del propio bot
+    const selfNums = new Set(
+      [
+        get(payload, "sender"),
+        get(payload, "instance.wuid"),
+        get(payload, "data.wuid"),
+        get(payload, "wuid"),
+        "50660160394",
+        "50662777500",
+      ]
+        .map((v) => String(v || "").split("@")[0].split(":")[0].replace(/[^0-9]/g, ""))
+        .filter(Boolean)
+    );
+
     let presenceState = String(payload?.data?.lastKnownPresence || "").toLowerCase();
     if (!presenceState && presencesObj && typeof presencesObj === "object") {
       const firstEntry = Object.values(presencesObj)[0] as any;
       presenceState = String(firstEntry?.lastKnownPresence || "").toLowerCase();
     }
-    if (cleanPhone && ["composing", "recording", "available", "paused", "unavailable"].includes(presenceState)) {
+    if (!["composing", "recording", "available", "paused", "unavailable"].includes(presenceState)) {
+      return NextResponse.json({ ok: true, presence: presenceState || "ignored" });
+    }
+
+    let lidDigits: string | undefined;
+    let resolvedPhone = "";
+
+    if (rawJid.endsWith("@lid")) {
+      lidDigits = rawJid.split("@")[0].split(":")[0].replace(/[^0-9]/g, "") || undefined;
+      const altPn =
+        get(payload, "data.remoteJidAlt") ||
+        get(payload, "data.key.remoteJidAlt") ||
+        get(payload, "data.senderPn") ||
+        get(payload, "data.pnJid");
+      const altDigits = jidToPhone(altPn);
+      if (altDigits) {
+        resolvedPhone = altDigits;
+        cacheLidPhone(rawJid, altDigits);
+      } else {
+        const lidCache = getLidPhoneCache();
+        const cached = lidCache.get(rawJid) || (lidDigits ? lidCache.get(lidDigits) : undefined);
+        if (cached) {
+          resolvedPhone = cached;
+        } else {
+          try {
+            const supabaseLid = createServiceClient();
+            const { data: lidCase } = await supabaseLid
+              .from("sek_cases")
+              .select("customer_phone, cliente")
+              .or(`customer_phone.eq.${rawJid},cliente->>lid.eq.${rawJid}`)
+              .order("updated_at", { ascending: false })
+              .limit(1)
+              .maybeSingle();
+            const cand =
+              lidCase?.customer_phone ||
+              (typeof lidCase?.cliente === "object"
+                ? (lidCase.cliente as any)?.telefono_real || (lidCase.cliente as any)?.telefono
+                : null);
+            const digits = cand && !String(cand).endsWith("@lid")
+              ? String(cand).split("@")[0].replace(/[^0-9]/g, "")
+              : "";
+            if (digits.length >= 8) {
+              resolvedPhone = digits;
+              cacheLidPhone(rawJid, digits);
+            }
+          } catch {}
+          if (!resolvedPhone) {
+            try {
+              const evoCfg = await getEvolutionConfig();
+              const resolved = await resolveLidToPhone(rawJid, evoCfg.url, evoCfg.apiKey, evoCfg.instance);
+              if (resolved) {
+                resolvedPhone = resolved;
+                cacheLidPhone(rawJid, resolved);
+              }
+            } catch {}
+          }
+        }
+      }
+    } else {
+      resolvedPhone = rawJid.split("@")[0].split(":")[0].replace(/[^0-9]/g, "");
+    }
+
+    if ((resolvedPhone && selfNums.has(resolvedPhone)) && !lidDigits) {
+      return NextResponse.json({ ok: true, skipped: "self_presence" });
+    }
+
+    const throttleKey = resolvedPhone || lidDigits || rawJid;
+    if (throttleKey) {
       const g = globalThis as any;
       if (!g.__waPresenceThrottle) g.__waPresenceThrottle = new Map<string, { state: string; at: number }>();
       const throttleMap: Map<string, { state: string; at: number }> = g.__waPresenceThrottle;
-      const prev = throttleMap.get(cleanPhone);
+      const prev = throttleMap.get(throttleKey);
       const now = Date.now();
-      if (!prev || prev.state !== presenceState || now - prev.at >= 2500) {
-        throttleMap.set(cleanPhone, { state: presenceState, at: now });
-        await broadcastTypingPresence(cleanPhone, presenceState);
+      if (!prev || prev.state !== presenceState || now - prev.at >= 2000) {
+        throttleMap.set(throttleKey, { state: presenceState, at: now });
+        await broadcastTypingPresence(resolvedPhone || lidDigits || "", presenceState, lidDigits);
       }
     }
-    return NextResponse.json({ ok: true, presence: presenceState || "ignored" });
+    return NextResponse.json({ ok: true, presence: presenceState });
   }
 
   // messageId único asignado por WhatsApp
@@ -1533,24 +1678,32 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ ok: true });
   }
 
-  // 2. Interceptar actualizaciones (MESSAGES_UPDATE) antes de cualquier consulta:
-  //    solo interesan reacciones o lecturas reales (READ) de mensajes propios (fromMe).
+  // 2. Interceptar actualizaciones (MESSAGES_UPDATE / RECEIPT_UPDATE) antes de cualquier consulta:
+  //    interesan reacciones, lecturas reales (READ) y reproducción de notas de voz (PLAYED) de mensajes propios.
   //    Se excluye DELIVERY_ACK (causaba falsos leídos y cientos de queries extra).
-  if (event === "MESSAGES_UPDATE") {
+  if (event === "MESSAGES_UPDATE" || event === "RECEIPT_UPDATE" || event === "MESSAGE_RECEIPT_UPDATE") {
     const updates = Array.isArray(payload?.data)
       ? payload.data
       : payload?.data
         ? [payload.data]
         : [];
+    const getStatusVal = (item: any) =>
+      item?.update?.status ??
+      item?.status ??
+      item?.ack ??
+      (item?.receipt?.playedTimestamp ? "PLAYED" : item?.receipt?.readTimestamp ? "READ" : undefined);
+    const getFromMeAllowed = (item: any) => {
+      const explicit = item?.key?.fromMe !== undefined ? item.key.fromMe : item?.fromMe;
+      return explicit === undefined ? true : Boolean(explicit);
+    };
     const actionable = updates.filter((item: any) => {
       const reactions = item?.update?.reactions;
-      const status = item?.update?.status || item?.status;
+      const status = getStatusVal(item);
       const targetMessageId = item?.key?.id || item?.keyId || item?.messageId;
-      const isFromMe = Boolean(item?.key?.fromMe || item?.fromMe);
       return Boolean(
         targetMessageId &&
           ((Array.isArray(reactions) && reactions.length > 0) ||
-            (isReadStatus(status) && isFromMe))
+            (isReadStatus(status) && getFromMeAllowed(item)))
       );
     });
     if (actionable.length === 0) {
@@ -1559,7 +1712,7 @@ export async function POST(req: NextRequest) {
     const supabase = createServiceClient();
     for (const item of actionable) {
       const reactions = item.update?.reactions;
-      const status = item.update?.status || item.status;
+      const status = getStatusVal(item);
       const targetMessageId = item.key?.id || item.keyId || item.messageId;
 
       if (Array.isArray(reactions) && targetMessageId) {
@@ -1570,8 +1723,10 @@ export async function POST(req: NextRequest) {
           await processIncomingReaction(supabase, targetMessageId, emoji, author);
         }
       }
-      if (targetMessageId && isReadStatus(status) && (item.key?.fromMe || item.fromMe)) {
-        await processReadReceipt(supabase, targetMessageId);
+      if (targetMessageId && isReadStatus(status) && getFromMeAllowed(item)) {
+        await processReadReceipt(supabase, targetMessageId, {
+          isPlayed: isPlayedStatus(status),
+        });
       }
     }
     return NextResponse.json({ ok: true });

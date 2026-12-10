@@ -40,6 +40,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
+import { subscribeOracleRealtime, emitOracleTyping } from "@/lib/oracle-realtime-client";
 import type { InternalMessage, SavedSticker } from "@/lib/internal-chat-types";
 import { compressImageIfApplicable } from "@/lib/compress-media";
 
@@ -740,6 +741,15 @@ export function InternalChatView({
 
     const handleIncomingMessage = (msg: InternalMessage) => {
       if (msg && msg.channelId === channelId) {
+        if (msg.senderEmail) {
+          const senderLower = msg.senderEmail.toLowerCase();
+          setTypingPeers((prev) => {
+            if (!prev[senderLower]) return prev;
+            const next = { ...prev };
+            delete next[senderLower];
+            return next;
+          });
+        }
         setMessages((prev) => {
           if (prev.some((m) => m.id === msg.id)) return prev;
           return [...prev, msg];
@@ -792,6 +802,100 @@ export function InternalChatView({
       supabase.removeChannel(channel);
     };
   }, [channelId, supabase, launchStickerWink, triggerNudgeEffect]);
+
+  const [typingPeers, setTypingPeers] = useState<Record<string, { name: string; at: number }>>({});
+  const typingStopTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const wasTypingRef = useRef(false);
+
+  useEffect(() => {
+    setTypingPeers({});
+    const meLower = currentUserEmail.trim().toLowerCase();
+    const timers = new Map<string, ReturnType<typeof setTimeout>>();
+
+    const unsub = subscribeOracleRealtime((ev) => {
+      if (ev.kind !== "internal_typing" || ev.channelId !== channelId) return;
+      const peerEmail = String(ev.senderEmail || "").trim().toLowerCase();
+      if (!peerEmail || peerEmail === meLower) return;
+
+      const prevTimer = timers.get(peerEmail);
+      if (prevTimer) {
+        clearTimeout(prevTimer);
+        timers.delete(peerEmail);
+      }
+
+      if (!ev.typing) {
+        setTypingPeers((prev) => {
+          if (!prev[peerEmail]) return prev;
+          const next = { ...prev };
+          delete next[peerEmail];
+          return next;
+        });
+        return;
+      }
+
+      const peerName = String(ev.senderName || peerEmail.split("@")[0]).trim();
+      setTypingPeers((prev) => ({ ...prev, [peerEmail]: { name: peerName, at: Date.now() } }));
+      timers.set(
+        peerEmail,
+        setTimeout(() => {
+          timers.delete(peerEmail);
+          setTypingPeers((prev) => {
+            if (!prev[peerEmail]) return prev;
+            const next = { ...prev };
+            delete next[peerEmail];
+            return next;
+          });
+        }, 3500)
+      );
+    });
+
+    return () => {
+      unsub();
+      timers.forEach((t) => clearTimeout(t));
+      timers.clear();
+    };
+  }, [channelId, currentUserEmail]);
+
+  const handleDraftChange = useCallback(
+    (value: string) => {
+      setDraft(value);
+      const isActive = value.trim().length > 0;
+      if (typingStopTimerRef.current) {
+        clearTimeout(typingStopTimerRef.current);
+        typingStopTimerRef.current = null;
+      }
+      if (isActive) {
+        wasTypingRef.current = true;
+        emitOracleTyping({
+          kind: "internal_typing",
+          channelId,
+          senderEmail: currentUserEmail,
+          senderName: currentUserName,
+          typing: true,
+        });
+        typingStopTimerRef.current = setTimeout(() => {
+          wasTypingRef.current = false;
+          emitOracleTyping({
+            kind: "internal_typing",
+            channelId,
+            senderEmail: currentUserEmail,
+            senderName: currentUserName,
+            typing: false,
+          }, 0);
+        }, 2500);
+      } else if (wasTypingRef.current) {
+        wasTypingRef.current = false;
+        emitOracleTyping({
+          kind: "internal_typing",
+          channelId,
+          senderEmail: currentUserEmail,
+          senderName: currentUserName,
+          typing: false,
+        }, 0);
+      }
+    },
+    [channelId, currentUserEmail, currentUserName]
+  );
 
   // Función segura de emisión broadcast
   const broadcastMessage = (msg: InternalMessage) => {
@@ -1608,17 +1712,27 @@ export function InternalChatView({
             <h3 className="text-xs font-bold text-foreground truncate leading-tight tracking-tight">
               {channelName}
             </h3>
-            <p className="text-[10px] text-muted-foreground truncate leading-none mt-0.5">
-              {isGroup
-                ? "Canal de equipo"
-                : channelStatus === "online"
-                ? "En línea"
-                : channelStatus === "away"
-                ? "Ausente"
-                : channelStatus === "busy"
-                ? "Ocupado"
-                : "Mensaje directo"}
-            </p>
+            {Object.keys(typingPeers).length > 0 ? (
+              <p className="text-[10px] text-violet-400 font-medium truncate leading-none mt-0.5 animate-pulse">
+                {(() => {
+                  const names = Object.values(typingPeers).map((p) => p.name);
+                  if (names.length === 1) return `${isGroup ? `${names[0]} está ` : ""}escribiendo…`;
+                  return `${names.slice(0, 2).join(", ")} están escribiendo…`;
+                })()}
+              </p>
+            ) : (
+              <p className="text-[10px] text-muted-foreground truncate leading-none mt-0.5">
+                {isGroup
+                  ? "Canal de equipo"
+                  : channelStatus === "online"
+                  ? "En línea"
+                  : channelStatus === "away"
+                  ? "Ausente"
+                  : channelStatus === "busy"
+                  ? "Ocupado"
+                  : "Mensaje directo"}
+              </p>
+            )}
           </div>
         </div>
 
@@ -2310,7 +2424,7 @@ export function InternalChatView({
               ref={textInputRef}
               type="text"
               value={draft}
-              onChange={(e) => setDraft(e.target.value)}
+              onChange={(e) => handleDraftChange(e.target.value)}
               onPaste={handlePaste}
               placeholder={isExpanded ? "Escribe un mensaje o presiona Enter..." : "Mensaje..."}
               className="w-full bg-transparent text-xs text-foreground placeholder:text-muted-foreground/70 focus:outline-none"
