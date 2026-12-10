@@ -1739,16 +1739,19 @@ export function ChatView({
 
     /* Presence en Supabase solo para widget embebido externo (WhatsApp/Web interno usa Oracle SSE) */
     const isWidgetCase = String(sekCaseRef.current?.canal || initialCaseRef.current?.canal || "").toLowerCase() === "widget";
-    const presenceCh = isWidgetCase
-      ? supabase.channel(`wgt-t-${targetId}`, { config: { presence: { key: "agent" } } })
-          .on("presence", { event: "sync" }, () => {
-            const state = presenceCh.presenceState<{ role: string; typing: boolean }>();
-            const entries = Object.values(state).flat();
-            setClienteTyping(entries.some((e: any) => e.role === "cliente" && e.typing));
-            setAgentTyping(entries.some((e: any) => e.role === "agente" && e.typing));
-          })
-          .subscribe()
-      : null;
+    let presenceCh: ReturnType<typeof supabase.channel> | null = null;
+    if (isWidgetCase) {
+      const widgetCh = supabase.channel(`wgt-t-${targetId}`, { config: { presence: { key: "agent" } } });
+      widgetCh
+        .on("presence", { event: "sync" }, () => {
+          const state = widgetCh.presenceState<{ role: string; typing: boolean }>();
+          const entries = Object.values(state).flat();
+          setClienteTyping(entries.some((e: any) => e.role === "cliente" && e.typing));
+          setAgentTyping(entries.some((e: any) => e.role === "agente" && e.typing));
+        })
+        .subscribe();
+      presenceCh = widgetCh;
+    }
     presenceChannelRef.current = presenceCh;
 
     /* Polling adaptativo de respaldo: 120s si Realtime está activo, 15s si falla; omitido en casos cerrados */
