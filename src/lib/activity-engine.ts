@@ -772,6 +772,37 @@ export function computeUnifiedActivityMetrics(
     return { startMs, endMs };
   };
 
+  // 1.1.b Índice de marcas reales de trabajo activo (no pasivas, no checkpoints) para detectar falsa inactividad de una segunda PC
+  const activeWorkTimestamps: number[] = [];
+  for (const ev of effectiveSorted) {
+    if (isPassiveTimelineItem(ev)) continue;
+    const evCat = (ev.category || "").toLowerCase();
+    const evAct = (ev.action || "").toLowerCase();
+    const evMeta = (ev.metadata || {}) as Record<string, any>;
+    if (
+      evCat.includes("inactiv") ||
+      evCat.includes("descanso") ||
+      evCat.includes("sanitaria") ||
+      evCat.includes("justificaci") ||
+      evAct.includes("cierre de sesión") ||
+      evAct.includes("cerro sesion") ||
+      evMeta.type === "auth_logout" ||
+      evMeta.justification ||
+      evMeta.manual_justification
+    ) {
+      continue;
+    }
+    if (evMeta.checkpoint_5min || evAct.startsWith("en curso •")) continue;
+    const ts = new Date(ev.created_at).getTime();
+    if (!isNaN(ts)) activeWorkTimestamps.push(ts);
+  }
+  const hasActiveWorkInside = (winStartMs: number, winEndMs: number) => {
+    if (winEndMs - winStartMs < 40_000) return false;
+    const lo = winStartMs + 20_000;
+    const hi = winEndMs - 20_000;
+    return activeWorkTimestamps.some((ts) => ts >= lo && ts <= hi);
+  };
+
   // 1.2 Detectar ventanas de inactividad explícita para no aceptar checkpoints 'En curso •' emitidos dentro de ellas
   const explicitIdleWindows: { start: number; end: number }[] = [];
   for (const it of effectiveSorted) {
@@ -789,15 +820,21 @@ export function computeUnifiedActivityMetrics(
     if (cat === "inactividad" && meta.source === "desktop" && meta.idle_start && meta.idle_end) {
       const s = new Date(meta.idle_start).getTime();
       const e = new Date(meta.idle_end).getTime();
-      if (!isNaN(s) && !isNaN(e) && e > s) {
+      if (!isNaN(s) && !isNaN(e) && e > s && !hasActiveWorkInside(s, e)) {
         explicitIdleWindows.push({ start: s, end: e });
       }
     } else if (cat === "inactividad" && act.startsWith("sin actividad por") && !meta.idle_start && !durMs) {
       const bounds = getExplicitIdleBounds(it);
-      explicitIdleWindows.push({ start: bounds.startMs, end: new Date(it.created_at).getTime() + 60000 });
+      const endWin = new Date(it.created_at).getTime() + 60000;
+      if (!hasActiveWorkInside(bounds.startMs, endWin)) {
+        explicitIdleWindows.push({ start: bounds.startMs, end: endWin });
+      }
     } else if (isIdleTimeout && durMs >= 60000) {
       const s = getExplicitIdleBounds(it).startMs;
-      explicitIdleWindows.push({ start: s, end: s + Math.min(durMs, 30 * 60 * 1000) });
+      const endWin = s + Math.min(durMs, 30 * 60 * 1000);
+      if (!hasActiveWorkInside(s, endWin)) {
+        explicitIdleWindows.push({ start: s, end: endWin });
+      }
     }
   }
 
@@ -1426,6 +1463,10 @@ export function computeUnifiedActivityMetrics(
         }
         const ongoingIdleMs = explicitIdleMs;
         const rawEndIdleMs = Math.max(idleBounds.endMs, idleBounds.startMs + ongoingIdleMs);
+        if (hasActiveWorkInside(Math.min(idleBounds.startMs, currTime - explicitIdleMs), Math.max(currTime, rawEndIdleMs))) {
+          if (currentIdleBlock) flushIdleBlock();
+          break;
+        }
         const bounds = getScheduleBoundsForMs(
           rawEndIdleMs > idleBounds.startMs ? Math.round((idleBounds.startMs + rawEndIdleMs) / 2) : currTime
         );
@@ -1572,6 +1613,11 @@ export function computeUnifiedActivityMetrics(
           Number(nextIt?.duration_ms || (nextMeta.duration_seconds ? nextMeta.duration_seconds * 1000 : 0)) || 0;
         const nextActiveStart = nextActiveDur > 0 ? Math.max(currTime, nextTime - nextActiveDur) : nextTime;
         effectiveEnd = Math.max(nextActiveStart, currTime + Math.min(explicitIdleMs, rawGap));
+      }
+
+      if (hasActiveWorkInside(Math.min(idleStartMs, currTime - explicitIdleMs), Math.max(currTime, effectiveEnd))) {
+        if (currentIdleBlock) flushIdleBlock();
+        continue;
       }
 
       const midMs = effectiveEnd > idleStartMs ? Math.round((idleStartMs + effectiveEnd) / 2) : idleStartMs;

@@ -664,7 +664,7 @@ export async function getActivityTimeline(
     if (isImmutable && nowMs - existingEntry.fetchedAt < TIMELINE_IMMUTABLE_TTL_MS) {
       return existingEntry.rows;
     }
-    const liveTtl = forceRefresh ? 20_000 : TIMELINE_LIVE_TTL_MS;
+    const liveTtl = forceRefresh ? 2_000 : TIMELINE_LIVE_TTL_MS;
     if (!isImmutable && nowMs - existingEntry.fetchedAt < liveTtl) {
       return existingEntry.rows;
     }

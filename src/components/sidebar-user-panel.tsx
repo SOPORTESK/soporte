@@ -1298,6 +1298,13 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
         const data = await res.json();
         if (data?.timeline && Array.isArray(data.timeline)) {
           const sorted = [...data.timeline].filter((t: any) => Boolean(t.created_at));
+          // Leer tarea local vigente antes de decidir si la tarea terminó o faltó sincronizarse
+          let localTask: { type?: string; label?: string; subcategory?: string; start?: number } | null = null;
+          try {
+            const rawLocal = localStorage.getItem("sekunet_manual_task");
+            if (rawLocal) localTask = JSON.parse(rawLocal);
+          } catch {}
+
           // Buscar el último registro manual (sea Inició o Terminó)
           const lastManual = sorted.find((it: any) => {
             const act = (it.action || "").toLowerCase();
@@ -1306,12 +1313,16 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
 
           if (lastManual) {
             const act = (lastManual.action || "").toLowerCase();
+            const lastManualMs = new Date(lastManual.created_at).getTime();
             if (act.startsWith("terminó:") || act.startsWith("termino:")) {
-              // El último evento registrado fue que TERMINÓ la labor
-              setManualTask(null);
-              try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+              // Solo limpiar tarea local si el "Terminó" ocurrió después o alrededor de su inicio local (no por una tarea anterior)
+              if (!localTask?.start || lastManualMs >= localTask.start - 15000) {
+                setManualTask(null);
+                try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+                localTask = null;
+              }
             } else if (act.startsWith("inició:") || act.startsWith("inicio:")) {
-              const startMs = new Date(lastManual.created_at).getTime();
+              const startMs = lastManualMs;
               const isDifferentDay = new Date(startMs).toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" }) !== new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
               // Verificar si ya existe un evento posterior que lo haya terminado o si pertenece a otro día
               const hasEnd = sorted.some((it: any) => {
@@ -1339,6 +1350,41 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                 setManualTask(restored);
                 try { localStorage.setItem("sekunet_manual_task", JSON.stringify(restored)); } catch {}
               }
+              localTask = null;
+            }
+          }
+
+          // Auto-reparación: si el cliente tiene una labor manual EN CURSO hoy pero el servidor no tiene su "Inició:" (ej. cayó el túnel al pulsar el botón), reenviarla con su hora original
+          if (localTask?.label && localTask?.start) {
+            const localLabel = localTask.label;
+            const localStart = localTask.start;
+            const localType = localTask.type || "Labores manuales";
+            const localSubcat = localTask.subcategory;
+            const isSameDayLocal = new Date(localStart).toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" }) === today;
+            const elapsedLocal = Date.now() - localStart;
+            const alreadyMatchedOnServer = sorted.some((it: any) => {
+              const a = (it.action || "").toLowerCase();
+              const t = new Date(it.created_at).getTime();
+              return (a.startsWith("inició:") || a.startsWith("inicio:")) && t >= (localStart - 120000);
+            });
+            const stopped = stoppedTombstoneRef.current;
+            const wasStoppedLocally = stopped && stopped.label.toLowerCase() === localLabel.toLowerCase() && stopped.stoppedAt >= localStart;
+            // Verificar solo dentro de la ventana consultada (lastMinutes=180) para no duplicar tareas de hace > 3h
+            if (isSameDayLocal && elapsedLocal > 8000 && elapsedLocal < 170 * 60 * 1000 && !alreadyMatchedOnServer && !wasStoppedLocally) {
+              try {
+                const syncMarker = `sekunet_resynced_${localStart}`;
+                if (!sessionStorage.getItem(syncMarker)) {
+                  sessionStorage.setItem(syncMarker, "1");
+                  logActivity({
+                    agent_email: safeAgent.email,
+                    agent_name: fullName,
+                    action: `Inició: ${localLabel}`,
+                    category: localType,
+                    metadata: { manual: true, task: localLabel, subcategory: localSubcat, recovered: true },
+                    created_at: new Date(localStart).toISOString(),
+                  });
+                }
+              } catch {}
             }
           }
         }
@@ -1352,12 +1398,16 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
 
     // Verificación al volver a la ventana (máximo 1 vez cada 3 minutos; Realtime sincroniza al instante)
     const handleFocus = () => {
+      flushPendingManualLogs().catch(() => {});
       if (Date.now() - lastServerTimelineCheck > 180000) {
         lastServerTimelineCheck = Date.now();
         checkServerTimeline();
       }
     };
     const handleVisibility = () => {
+      if (document.visibilityState === "visible") {
+        flushPendingManualLogs().catch(() => {});
+      }
       if (document.visibilityState === "visible" && Date.now() - lastServerTimelineCheck > 180000) {
         lastServerTimelineCheck = Date.now();
         checkServerTimeline();
@@ -1522,7 +1572,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       });
     } catch {}
 
-    fetchActivity();
+    setTimeout(() => fetchActivity(true), 600);
     setTimeout(() => {
       isStoppingTaskRef.current = false;
     }, 400);

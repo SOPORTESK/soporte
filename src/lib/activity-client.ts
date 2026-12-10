@@ -39,6 +39,26 @@ function writePendingQueue(queue: LogActivityParams[]) {
   } catch {}
 }
 
+function ensurePendingFlushHooks() {
+  if (typeof window === "undefined") return;
+  if (!_flushTimer) {
+    _flushTimer = setInterval(() => {
+      flushPendingManualLogs().catch(() => {});
+    }, 15000);
+  }
+  if (!_listenersAttached) {
+    _listenersAttached = true;
+    window.addEventListener("online", () => {
+      flushPendingManualLogs().catch(() => {});
+    });
+    document.addEventListener("visibilitychange", () => {
+      if (document.visibilityState === "visible") {
+        flushPendingManualLogs().catch(() => {});
+      }
+    });
+  }
+}
+
 export async function flushPendingManualLogs(): Promise<void> {
   if (typeof window === "undefined" || _flushingPending) return;
   const queue = readPendingQueue();
@@ -57,8 +77,12 @@ export async function flushPendingManualLogs(): Promise<void> {
           keepalive: true,
         });
         if (!res.ok) {
-          remaining.push(...queue.slice(i));
-          break;
+          // Descartar solo errores permanentes 4xx (excepto 408/429) para no bloquear toda la cola detrás de un registro inválido
+          const isTransient = res.status >= 500 || res.status === 408 || res.status === 429;
+          if (isTransient) {
+            remaining.push(...queue.slice(i));
+            break;
+          }
         }
       } catch {
         remaining.push(...queue.slice(i));
@@ -66,6 +90,9 @@ export async function flushPendingManualLogs(): Promise<void> {
       }
     }
     writePendingQueue(remaining);
+    if (remaining.length > 0) {
+      ensurePendingFlushHooks();
+    }
   } finally {
     _flushingPending = false;
   }
@@ -75,23 +102,7 @@ function enqueuePendingManualLog(entry: LogActivityParams) {
   const queue = readPendingQueue();
   queue.push(entry);
   writePendingQueue(queue);
-
-  if (!_flushTimer) {
-    _flushTimer = setInterval(() => {
-      flushPendingManualLogs().catch(() => {});
-    }, 15000);
-  }
-  if (!_listenersAttached && typeof window !== "undefined") {
-    _listenersAttached = true;
-    window.addEventListener("online", () => {
-      flushPendingManualLogs().catch(() => {});
-    });
-    document.addEventListener("visibilitychange", () => {
-      if (document.visibilityState === "visible") {
-        flushPendingManualLogs().catch(() => {});
-      }
-    });
-  }
+  ensurePendingFlushHooks();
 }
 
 export function logActivity(params: LogActivityParams): void {
