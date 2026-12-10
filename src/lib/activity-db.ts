@@ -587,8 +587,14 @@ export async function insertActivityLog(entry: ActivityLog): Promise<void> {
   }
   const { error } = await supabase.from("activity_log").insert(insertPayload);
   if (error) console.error("[activity-db] insert error:", error.message);
-  else if (normAction.startsWith("inici") || normAction.startsWith("termin")) {
-    markTodayTimelineDirty(normEmail);
+  else if (
+    entry.metadata?.justification ||
+    entry.metadata?.manual_justification ||
+    normAction.startsWith("justific") ||
+    normAction.startsWith("inici") ||
+    normAction.startsWith("termin")
+  ) {
+    markAgentTimelinesDirty(normEmail, Boolean(entry.metadata?.justification || entry.metadata?.manual_justification || normAction.startsWith("justific")));
   }
 }
 
@@ -615,12 +621,17 @@ function setTimelineEntry(key: string, entry: TimelineCacheEntry) {
   }
 }
 
-function markTodayTimelineDirty(normEmail: string) {
-  for (const entry of timelineStore.values()) {
-    if (entry.isImmutable) continue;
+function markAgentTimelinesDirty(normEmail: string, includeImmutable: boolean = false) {
+  for (const [key, entry] of Array.from(timelineStore.entries())) {
+    if (entry.isImmutable && !includeImmutable) continue;
     if (!entry.agent || entry.agent === normEmail) {
-      // Mantiene las filas ya cargadas para que la próxima consulta solo pida el delta nuevo (.gt)
-      entry.fetchedAt = 0;
+      if (includeImmutable) {
+        // Las justificaciones pueden insertarse con created_at histórico (Ayer / Esta Semana); invalidar completo
+        timelineStore.delete(key);
+      } else {
+        // Mantiene las filas ya cargadas para que la próxima consulta solo pida el delta nuevo (.gt)
+        entry.fetchedAt = 0;
+      }
     }
   }
 }
@@ -660,12 +671,12 @@ export async function getActivityTimeline(
 
   const existingEntry = timelineStore.get(timelineCacheKey);
   if (existingEntry) {
-    // Fechas pasadas no cambian: reutilizar hasta 6 horas sin tocar PostgREST
-    if (isImmutable && nowMs - existingEntry.fetchedAt < TIMELINE_IMMUTABLE_TTL_MS) {
+    // Fechas pasadas no cambian salvo que se fuerce recarga o se añada una justificación
+    if (isImmutable && !forceRefresh && nowMs - existingEntry.fetchedAt < TIMELINE_IMMUTABLE_TTL_MS) {
       return existingEntry.rows;
     }
     const liveTtl = forceRefresh ? 2_000 : TIMELINE_LIVE_TTL_MS;
-    if (!isImmutable && nowMs - existingEntry.fetchedAt < liveTtl) {
+    if ((!isImmutable || forceRefresh) && nowMs - existingEntry.fetchedAt < liveTtl) {
       return existingEntry.rows;
     }
 

@@ -160,10 +160,11 @@ export async function POST(req: NextRequest) {
       }
 
       const isManualAction =
-        Boolean(metadata?.manual) ||
+        Boolean(metadata?.manual || metadata?.justification || metadata?.manual_justification) ||
         catLower === "pausa" ||
         catLower === "sanitario" ||
-        /^inici[óo]:|^termin[óo]:/i.test(String(finalAction || ""));
+        catLower.includes("justificaci") ||
+        /^inici[óo]:|^termin[óo]:|^justificaci[óo]n/i.test(String(finalAction || ""));
       if (isManualAction) {
         clearTimelineCache(agent_email);
       }
@@ -186,10 +187,11 @@ export async function POST(req: NextRequest) {
     }
 
     const isManualEvent =
-      Boolean(metadata?.manual) ||
+      Boolean(metadata?.manual || metadata?.justification || metadata?.manual_justification) ||
       String(category || "").toLowerCase() === "pausa" ||
       String(category || "").toLowerCase() === "sanitario" ||
-      /^inici[óo]:|^termin[óo]:/i.test(String(action || ""));
+      String(category || "").toLowerCase().includes("justificaci") ||
+      /^inici[óo]:|^termin[óo]:|^justificaci[óo]n/i.test(String(action || ""));
     if (isManualEvent) {
       clearTimelineCache(agent_email);
     }

@@ -1293,7 +1293,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       if (!safeAgent.email) return;
       try {
         const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
-        const res = await fetch(`/api/activity/timeline?agent=${encodeURIComponent(safeAgent.email)}&date=${today}&lastMinutes=180&_t=${Date.now()}`, { cache: "no-store" });
+        const res = await fetch(`/api/activity/timeline?agent=${encodeURIComponent(safeAgent.email)}&date=${today}&lastMinutes=540&_t=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         if (data?.timeline && Array.isArray(data.timeline)) {
@@ -1369,8 +1369,8 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
             });
             const stopped = stoppedTombstoneRef.current;
             const wasStoppedLocally = stopped && stopped.label.toLowerCase() === localLabel.toLowerCase() && stopped.stoppedAt >= localStart;
-            // Verificar solo dentro de la ventana consultada (lastMinutes=180) para no duplicar tareas de hace > 3h
-            if (isSameDayLocal && elapsedLocal > 8000 && elapsedLocal < 170 * 60 * 1000 && !alreadyMatchedOnServer && !wasStoppedLocally) {
+            // Verificar dentro de la ventana consultada (lastMinutes=540) para cubrir jornadas completas sin duplicar
+            if (isSameDayLocal && elapsedLocal > 8000 && elapsedLocal < 8 * 60 * 60 * 1000 && !alreadyMatchedOnServer && !wasStoppedLocally) {
               try {
                 const syncMarker = `sekunet_resynced_${localStart}`;
                 if (!sessionStorage.getItem(syncMarker)) {

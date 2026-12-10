@@ -551,70 +551,98 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
     setSavingJust(true);
     try {
       const minVal = parseInt(justMinutes, 10) || 15;
-      const durationMs = minVal * 60 * 1000;
       const detailText = justDetail.trim() ? ` — ${justDetail.trim()}` : "";
-      const timeRangeText = justTimeRange.trim()
-        ? ` [${justTimeRange.trim()}]`
-        : (justStartTime && justEndTime ? ` [${justStartTime} - ${justEndTime}]` : "");
-      const dateText = justDate ? ` (${justDate})` : "";
 
       const matchedPreset = manualTasks.find((p) => p.label === reasonToUse);
       const categoryToUse = "Justificación Manual";
-
-      let customCreatedAt: string | undefined = undefined;
       const todayCR = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
-      if (justDate && justDate !== todayCR) {
-        const timePart = justStartTime || "08:00";
-        customCreatedAt = new Date(`${justDate}T${timePart}:00`).toISOString();
-      } else if (justStartTime && justDate === todayCR) {
-        const candidate = new Date(`${justDate}T${justStartTime}:00`);
-        customCreatedAt = candidate.getTime() <= Date.now() ? candidate.toISOString() : new Date().toISOString();
-      } else {
-        customCreatedAt = new Date().toISOString();
-      }
-
-      const payload = {
-        agent_email: agentEmail,
-        agent_name: agentName,
-        action: `Justificación Manual: ${reasonToUse}${detailText}${timeRangeText}${dateText} (${minVal} min)`,
-        category: categoryToUse,
-        duration_ms: durationMs,
-        created_at: customCreatedAt,
-        metadata: {
-          justification: true,
-          reason: reasonToUse,
-          detail: justDetail.trim(),
-          time_range: justTimeRange.trim() || (justStartTime && justEndTime ? `${justStartTime} a ${justEndTime}` : undefined),
-          date: justDate,
-          start_time: justStartTime || undefined,
-          end_time: justEndTime || undefined,
-          minutes: minVal,
-          task: reasonToUse,
-          original_category: matchedPreset?.category || "Gestión del Taller",
-          subcategory: matchedPreset?.subcategory || undefined,
-        },
+      const buildPayload = (targetDate: string, targetMinutes: number, targetRange: string, timeSuffix?: string) => {
+        const durationMs = targetMinutes * 60 * 1000;
+        const timeRangeText = targetRange.trim()
+          ? ` [${targetRange.trim()}]`
+          : (justStartTime && justEndTime ? ` [${justStartTime} - ${justEndTime}]` : "");
+        const dateText = targetDate ? ` (${targetDate})` : "";
+        const timePart = timeSuffix || justStartTime || "08:00";
+        let customCreatedAt: string;
+        if (targetDate && targetDate !== todayCR) {
+          customCreatedAt = new Date(`${targetDate}T${timePart}:00-06:00`).toISOString();
+        } else if (justStartTime && targetDate === todayCR) {
+          const candidate = new Date(`${targetDate}T${justStartTime}:00-06:00`);
+          customCreatedAt = candidate.getTime() <= Date.now() ? candidate.toISOString() : new Date().toISOString();
+        } else {
+          customCreatedAt = new Date().toISOString();
+        }
+        return {
+          agent_email: agentEmail,
+          agent_name: agentName,
+          action: `Justificación Manual: ${reasonToUse}${detailText}${timeRangeText}${dateText} (${targetMinutes} min)`,
+          category: categoryToUse,
+          duration_ms: durationMs,
+          created_at: customCreatedAt,
+          metadata: {
+            justification: true,
+            reason: reasonToUse,
+            detail: justDetail.trim(),
+            time_range: targetRange.trim() || (justStartTime && justEndTime ? `${justStartTime} a ${justEndTime}` : undefined),
+            date: targetDate,
+            start_time: justStartTime || undefined,
+            end_time: justEndTime || undefined,
+            minutes: targetMinutes,
+            task: reasonToUse,
+            original_category: matchedPreset?.category || "Gestión del Taller",
+            subcategory: matchedPreset?.subcategory || undefined,
+          },
+        };
       };
 
-      const res = await fetch("/api/activity/log", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(payload),
-      });
+      // Si se justifica "Todo en 1 paso" en un rango multidiario (Esta Semana / Este Mes), repartir cada porción en su fecha real
+      const payloadsToSend: ReturnType<typeof buildPayload>[] = [];
+      if (selectedGapId === "all" && activeDetectedGaps.length > 0) {
+        const byDay = new Map<string, number>();
+        for (const g of activeDetectedGaps) {
+          if (g.dateStr) byDay.set(g.dateStr, (byDay.get(g.dateStr) || 0) + Math.max(1, g.minutes));
+        }
+        const dayEntries = Array.from(byDay.entries()).sort((a, b) => a[0].localeCompare(b[0]));
+        if (dayEntries.length > 1) {
+          let remainingMin = minVal;
+          dayEntries.forEach(([dStr, dMin], idx) => {
+            if (remainingMin <= 0) return;
+            const isLast = idx === dayEntries.length - 1;
+            const alloc = isLast ? remainingMin : Math.min(remainingMin, dMin);
+            if (alloc > 0) {
+              const secStr = String(idx % 60).padStart(2, "0");
+              payloadsToSend.push(buildPayload(dStr, alloc, `Total acumulado del día (${alloc} min)`, `08:00`.replace(":00", `:${secStr}`).slice(0, 5)));
+              remainingMin -= alloc;
+            }
+          });
+        }
+      }
+      if (payloadsToSend.length === 0) {
+        payloadsToSend.push(buildPayload(justDate || todayCR, minVal, justTimeRange));
+      }
 
-      if (!res.ok) {
-        const errJson = await res.json().catch(() => ({}));
-        throw new Error(errJson.error || "Error al registrar justificación");
+      const optimisticLogs: any[] = [];
+      for (const payload of payloadsToSend) {
+        const res = await fetch("/api/activity/log", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(payload),
+        });
+        if (!res.ok) {
+          const errJson = await res.json().catch(() => ({}));
+          throw new Error(errJson.error || "Error al registrar justificación");
+        }
+        optimisticLogs.push({
+          ...payload,
+          id: Date.now() + optimisticLogs.length,
+          created_at: payload.created_at || new Date().toISOString(),
+        });
       }
 
       // Actualización optimista inmediata en memoria para que no haya que recargar la página
-      const optimisticLog = {
-        ...payload,
-        id: Date.now(),
-        created_at: customCreatedAt || new Date().toISOString(),
-      };
-      setTimeline((prev) => [...prev, optimisticLog as any]);
+      setTimeline((prev) => [...prev, ...optimisticLogs]);
 
-      toast.success(`Justificación de ${minVal} min guardada para "${justReason}".`);
+      toast.success(`Justificación de ${minVal} min guardada para "${reasonToUse}".`);
       setJustDetail("");
       setJustTimeRange("");
       setJustStartTime("");
@@ -1361,7 +1389,9 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                               : "bg-card border-border hover:bg-muted/70 text-foreground"
                           }`}
                         >
-                          <span className="font-mono font-semibold text-foreground">{gap.startTime} - {gap.endTime}</span>
+                          <span className="font-mono font-semibold text-foreground">
+                            {rangeMode !== "hoy" && rangeMode !== "ayer" && gap.dateFormatted ? `${gap.dateFormatted} · ` : ""}{gap.startTime} - {gap.endTime}
+                          </span>
                           <span className="px-2 py-0.5 rounded-md bg-muted border border-border font-bold font-mono text-[10px] text-foreground">
                             {gap.minutes} min
                           </span>
@@ -1525,10 +1555,10 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                         <input
                           type="number"
                           min="1"
-                          max="600"
+                          max="10080"
                           value={justMinutes}
                           onChange={(e) => setJustMinutes(e.target.value)}
-                          className="w-16 px-2 py-1 rounded-lg border border-border bg-background text-xs font-mono font-bold text-foreground text-center focus:ring-1 focus:ring-violet-500 focus:outline-none"
+                          className="w-20 px-2 py-1 rounded-lg border border-border bg-background text-xs font-mono font-bold text-foreground text-center focus:ring-1 focus:ring-violet-500 focus:outline-none"
                         />
                         <span className="text-[11px] text-muted-foreground font-semibold">min</span>
                       </div>
