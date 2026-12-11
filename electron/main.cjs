@@ -1,5 +1,5 @@
 // ─── ELECTRON MAIN — Shell robusto para Sekunet Chat ───────────────────────────
-const { app, BrowserWindow, Notification, ipcMain, shell, Menu, session, dialog } = require('electron');
+const { app, BrowserWindow, Notification, ipcMain, shell, Menu, session, dialog, nativeImage } = require('electron');
 const path = require('path');
 const fs   = require('fs');
 const { autoUpdater } = require('electron-updater');
@@ -303,7 +303,10 @@ async function createWindow() {
   win.on('focus', () => {
     try {
       win.flashFrame(false);
-      win.setProgressBar(-1);
+      if (!_taskbarPulseTimer) {
+        if (typeof win.setProgressBar === 'function') win.setProgressBar(-1);
+        if (typeof win.setOverlayIcon === 'function') win.setOverlayIcon(null, '');
+      }
     } catch {}
   });
 
@@ -366,6 +369,15 @@ async function createWindow() {
       try {
         childWin.setMenuBarVisibility(false);
         childWin.setAutoHideMenuBar(true);
+        childWin.on('focus', () => {
+          try {
+            childWin.flashFrame(false);
+            if (!_taskbarPulseTimer) {
+              if (typeof childWin.setProgressBar === 'function') childWin.setProgressBar(-1);
+              if (typeof childWin.setOverlayIcon === 'function') childWin.setOverlayIcon(null, '');
+            }
+          } catch {}
+        });
       } catch {}
       configureChildWindow(childWin.webContents);
     });
@@ -435,6 +447,11 @@ function setupAutoUpdater() {
 
   try {
     autoUpdater.checkForUpdatesAndNotify();
+    setInterval(() => {
+      try {
+        Promise.resolve(autoUpdater.checkForUpdatesAndNotify()).catch(() => {});
+      } catch {}
+    }, 30 * 60 * 1000);
 
     autoUpdater.on('update-available', () => {
       if (Notification.isSupported()) {
@@ -541,36 +558,130 @@ ipcMain.on('notificar-mensaje-interno', (_, data) => {
 });
 
 let _nudgeTimer = null;
-ipcMain.on('zumbido-alerta', () => {
-  if (!win || win.isDestroyed()) return;
-  try {
-    // Parpadea y resalta el ícono en la barra de tareas de Windows
-    win.flashFrame(true);
-    win.setProgressBar(1, { mode: 'indeterminate' });
-    setTimeout(() => {
-      try { if (win && !win.isDestroyed()) win.setProgressBar(-1); } catch {}
-    }, 1800);
+let _taskbarPulseTimer = null;
+let _cachedNudgeOverlay = null;
 
-    // Si la ventana es visible (no minimizada/maximizada), sacude también la ventana nativa
-    if (!win.isMinimized() && !win.isMaximized() && win.isVisible()) {
-      if (_nudgeTimer) { clearInterval(_nudgeTimer); _nudgeTimer = null; }
-      const origin = win.getBounds();
+function getNudgeOverlayIcon() {
+  if (_cachedNudgeOverlay) return _cachedNudgeOverlay;
+  try {
+    const size = 16;
+    const buf = Buffer.alloc(size * size * 4);
+    for (let y = 0; y < size; y++) {
+      for (let x = 0; x < size; x++) {
+        const dx = x - 7.5;
+        const dy = y - 7.5;
+        const r = Math.sqrt(dx * dx + dy * dy);
+        const idx = (y * size + x) * 4;
+        if (r <= 7.4) {
+          // Marca blanca vertical en el centro (!) sobre círculo naranja/rojo vivo (BGRA en Windows)
+          const isMark =
+            Math.abs(x - 7.5) <= 1.1 &&
+            ((y >= 3 && y <= 9) || (y >= 11 && y <= 12));
+          if (isMark) {
+            buf[idx] = 255;
+            buf[idx + 1] = 255;
+            buf[idx + 2] = 255;
+            buf[idx + 3] = 255;
+          } else {
+            buf[idx] = 0;       // B
+            buf[idx + 1] = 115; // G
+            buf[idx + 2] = 255; // R
+            buf[idx + 3] = 255; // A
+          }
+        }
+      }
+    }
+    _cachedNudgeOverlay = nativeImage.createFromBitmap(buf, { width: size, height: size });
+    return _cachedNudgeOverlay;
+  } catch {
+    return null;
+  }
+}
+
+ipcMain.on('zumbido-alerta', () => {
+  try {
+    const targets = BrowserWindow.getAllWindows().filter((w) => w && !w.isDestroyed() && w !== splashWin);
+    if (targets.length === 0) return;
+
+    if (_taskbarPulseTimer) {
+      clearInterval(_taskbarPulseTimer);
+      _taskbarPulseTimer = null;
+    }
+    if (_nudgeTimer) {
+      clearInterval(_nudgeTimer);
+      _nudgeTimer = null;
+    }
+
+    const overlay = getNudgeOverlayIcon();
+    for (const w of targets) {
+      try { w.flashFrame(true); } catch {}
+    }
+
+    // Pulso visible en el botón de la barra de tareas de Windows (incluso con ventana enfocada o maximizada)
+    let pulseStep = 0;
+    const applyPulse = (step) => {
+      const active = step % 2 === 0;
+      const mode = step % 4 === 0 ? 'error' : 'paused';
+      for (const w of targets) {
+        if (!w || w.isDestroyed()) continue;
+        try {
+          if (typeof w.setProgressBar === 'function') {
+            w.setProgressBar(active ? 1 : -1, active ? { mode } : undefined);
+          }
+          if (typeof w.setOverlayIcon === 'function') {
+            w.setOverlayIcon(active && overlay ? overlay : null, active ? '¡Zumbido!' : '');
+          }
+        } catch {}
+      }
+    };
+
+    applyPulse(0);
+    _taskbarPulseTimer = setInterval(() => {
+      pulseStep++;
+      if (pulseStep >= 16) {
+        clearInterval(_taskbarPulseTimer);
+        _taskbarPulseTimer = null;
+        for (const w of targets) {
+          if (!w || w.isDestroyed()) continue;
+          try {
+            if (typeof w.setProgressBar === 'function') w.setProgressBar(-1);
+            if (typeof w.setOverlayIcon === 'function') w.setOverlayIcon(null, '');
+            if (!w.isFocused()) w.flashFrame(true);
+          } catch {}
+        }
+        return;
+      }
+      applyPulse(pulseStep);
+    }, 140);
+
+    // Sacudida física para ventanas visibles que no estén minimizadas ni maximizadas
+    const shakeEntries = targets
+      .filter((w) => !w.isMinimized() && !w.isMaximized() && w.isVisible())
+      .map((w) => ({ w, origin: w.getBounds() }));
+
+    if (shakeEntries.length > 0) {
       const offsets = [
         [-10, -6], [10, 6], [-12, 5], [12, -5],
         [-9, 7], [9, -7], [-6, 4], [6, -4], [0, 0],
       ];
       let step = 0;
       _nudgeTimer = setInterval(() => {
-        if (!win || win.isDestroyed() || step >= offsets.length) {
+        if (step >= offsets.length) {
           clearInterval(_nudgeTimer);
           _nudgeTimer = null;
-          try { if (win && !win.isDestroyed()) win.setBounds(origin); } catch {}
+          for (const { w, origin } of shakeEntries) {
+            try { if (w && !w.isDestroyed()) w.setBounds(origin); } catch {}
+          }
           return;
         }
         const [dx, dy] = offsets[step++];
-        try {
-          win.setBounds({ x: origin.x + dx, y: origin.y + dy, width: origin.width, height: origin.height });
-        } catch {}
+        for (const { w, origin } of shakeEntries) {
+          try {
+            if (w && !w.isDestroyed()) {
+              w.setBounds({ x: origin.x + dx, y: origin.y + dy, width: origin.width, height: origin.height });
+            }
+          } catch {}
+        }
       }, 45);
     }
   } catch (e) {

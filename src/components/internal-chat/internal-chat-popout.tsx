@@ -4,9 +4,11 @@ import { useState, useEffect, useMemo, useCallback, useRef } from "react";
 import { Users, MessageSquare, ExternalLink, ArrowLeft } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeAgentsRealtime } from "@/lib/cases-realtime-bus";
+import { subscribeOracleRealtime } from "@/lib/oracle-realtime-client";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import { buildDirectChannelId } from "@/lib/internal-chat-types";
-import { InternalChatView } from "@/components/internal-chat/internal-chat-view";
+import { InternalChatView, triggerFullscreenMsnNudge } from "@/components/internal-chat/internal-chat-view";
+import { isMainGeneralChatWindowAlive } from "@/components/internal-chat/global-internal-alerts";
 import { openSekunetPopout } from "@/lib/popout";
 
 interface TeamAgent {
@@ -22,7 +24,7 @@ interface TeamAgent {
 const STATUS_LABELS: Record<string, { label: string; color: string }> = {
   online: { label: "En línea", color: "bg-emerald-500" },
   away: { label: "Ausente", color: "bg-amber-400" },
-  busy: { label: "Ocupado (Atendiendo)", color: "bg-rose-500" },
+  busy: { label: "Atendiendo", color: "bg-rose-500" },
   offline: { label: "Desconectado", color: "bg-gray-400" },
 };
 
@@ -76,6 +78,7 @@ export function InternalChatPopout({
 }) {
   const supabase = useMemo(() => createClient(), []);
   const [teamAgents, setTeamAgents] = useState<TeamAgent[]>(initialAgents || []);
+  const [teammateTasks, setTeammateTasks] = useState<Record<string, string>>({});
   const [unreadCounts, setUnreadCounts] = useState<Record<string, number>>({});
   const [totalUnread, setTotalUnread] = useState<number>(0);
   const [isShaking, setIsShaking] = useState(false);
@@ -138,11 +141,13 @@ export function InternalChatPopout({
       );
       if (matched) {
         const name = [matched.nombre, matched.apellido].filter(Boolean).join(" ") || matched.email;
+        const effSt = getEffectiveStatus(matched);
+        const taskLbl = effSt === "busy" ? teammateTasks[matched.email.toLowerCase()] : undefined;
         return {
           channelId: chanId,
           channelName: name,
           channelAvatar: matched.avatar_url ? toCachedMediaUrl(matched.avatar_url) : null,
-          channelStatus: getEffectiveStatus(matched),
+          channelStatus: taskLbl ? `Ocupado · ${taskLbl}` : effSt,
           isGroup: false,
         };
       }
@@ -190,8 +195,56 @@ export function InternalChatPopout({
 
   useEffect(() => {
     loadConversations();
+
+    const fetchTeam = async () => {
+      try {
+        const { data, error } = await supabase
+          .from("sek_agent_config")
+          .select("email, nombre, apellido, avatar_url, status, last_seen_at, rol")
+          .not("rol", "in", "(bot,sistema)")
+          .not("email", "in", "(technician_assistant@sekunet.com,whatsapp_agent@sekunet.com,system_prompt@sekunet.com)");
+        if (!error && Array.isArray(data)) {
+          setTeamAgents(data as TeamAgent[]);
+        }
+      } catch {}
+    };
+
+    const loadTasks = () => {
+      fetch("/api/profile/status")
+        .then((r) => (r.ok ? r.json() : null))
+        .then((d) => {
+          if (d?.tasks && typeof d.tasks === "object") {
+            setTeammateTasks(d.tasks);
+          }
+        })
+        .catch(() => {});
+    };
+
+    fetchTeam();
+    loadTasks();
+
+    let lastTeamSync = Date.now();
+    const handleFocus = () => {
+      if (Date.now() - lastTeamSync > 120000) {
+        lastTeamSync = Date.now();
+        fetchTeam();
+        loadTasks();
+        loadConversations();
+      }
+    };
+    window.addEventListener("focus", handleFocus);
+
+    const teamInterval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      lastTeamSync = Date.now();
+      fetchTeam();
+    }, 180000);
+
     const unsubAgents = subscribeAgentsRealtime(supabase, (updated) => {
-      if (updated?.fullReload) return;
+      if (updated?.fullReload) {
+        fetchTeam();
+        return;
+      }
       if (!updated?.email) return;
       const emailLower = updated.email.toLowerCase();
       setTeamAgents((prev) => {
@@ -205,27 +258,64 @@ export function InternalChatPopout({
       });
     });
 
-    const ch = supabase.channel("sek_internal_chat_popout");
-    ch.on("broadcast", { event: "new_internal_message" }, () => {
-      loadConversations();
-    })
-      .on("broadcast", { event: "nudge_received" }, ({ payload }) => {
-        const p = payload as any;
-        if (p && p.senderEmail?.toLowerCase() !== currentUserEmail.toLowerCase()) {
+    const myLower = currentUserEmail.toLowerCase();
+    const isChannelForMe = (chId?: string, senderEmail?: string) => {
+      if (!chId) return false;
+      if (chId === "group_general") return true;
+      const sLower = String(senderEmail || "").trim().toLowerCase();
+      if (sLower && sLower !== myLower && myLower) {
+        return chId === buildDirectChannelId(myLower, sLower);
+      }
+      return chId.toLowerCase().includes(myLower);
+    };
+
+    const unsubOracle = subscribeOracleRealtime((ev) => {
+      if (ev.kind === "agent_status" && ev.email) {
+        const em = String(ev.email).trim().toLowerCase();
+        setTeammateTasks((prev) => {
+          const next = { ...prev };
+          if (ev.manualTaskLabel && ev.status === "busy") {
+            next[em] = ev.manualTaskLabel;
+          } else {
+            delete next[em];
+          }
+          return next;
+        });
+        setTeamAgents((prev) =>
+          prev.map((a) =>
+            a?.email?.toLowerCase() === em
+              ? { ...a, status: ev.status, last_seen_at: new Date(ev.ts || Date.now()).toISOString() }
+              : a
+          )
+        );
+        return;
+      }
+
+      if (ev.kind === "internal_message") {
+        const msg = ev.message as any;
+        if (msg && isChannelForMe(msg.channelId, msg.senderEmail)) {
+          loadConversations();
+        }
+        return;
+      }
+
+      if (ev.kind === "internal_nudge") {
+        const senderLower = String(ev.senderEmail || "").trim().toLowerCase();
+        if (senderLower && senderLower !== myLower && isChannelForMe(ev.channelId, senderLower)) {
           setIsShaking(true);
-          try {
-            const a = new Audio("/msn_nudge.wav");
-            a.volume = 1.0;
-            a.play().catch(() => {});
-          } catch {}
+          if (!isMainGeneralChatWindowAlive()) {
+            triggerFullscreenMsnNudge();
+          }
           setTimeout(() => setIsShaking(false), 900);
         }
-      })
-      .subscribe();
+      }
+    });
 
     return () => {
+      window.removeEventListener("focus", handleFocus);
+      clearInterval(teamInterval);
       unsubAgents();
-      supabase.removeChannel(ch);
+      unsubOracle();
     };
   }, [supabase, currentUserEmail, loadConversations]);
 
@@ -382,6 +472,8 @@ export function InternalChatPopout({
                 const n = [a.nombre, a.apellido].filter(Boolean).join(" ") || a.email;
                 const effectiveStatus = getEffectiveStatus(a);
                 const s = STATUS_LABELS[effectiveStatus] || STATUS_LABELS.offline;
+                const peerTask = effectiveStatus === "busy" ? teammateTasks[a.email.toLowerCase()] : undefined;
+                const statusLabel = peerTask ? `Ocupado · ${peerTask}` : s.label;
                 const channelId = buildDirectChannelId(currentUserEmail, a.email);
                 const unread = unreadCounts[channelId] || 0;
                 const isSelected = selectedChat?.channelId === channelId;
@@ -389,7 +481,7 @@ export function InternalChatPopout({
                 return (
                   <div
                     key={a.email}
-                    onClick={() => openChat(channelId, n, toCachedMediaUrl(a.avatar_url), effectiveStatus, false)}
+                    onClick={() => openChat(channelId, n, toCachedMediaUrl(a.avatar_url), peerTask ? statusLabel : effectiveStatus, false)}
                     className={`flex items-center justify-between gap-2 px-3 py-2.5 rounded-2xl border transition-all cursor-pointer group ${
                       isSelected
                         ? "bg-violet-600/20 border-violet-500/60 shadow-xs"
@@ -405,8 +497,8 @@ export function InternalChatPopout({
                         <p className="text-xs font-bold text-foreground group-hover:text-violet-400 transition-colors truncate leading-tight">
                           {n}
                         </p>
-                        <p className="text-[10px] text-muted-foreground truncate leading-tight mt-0.5">
-                          {s.label}
+                        <p className="text-[10px] text-muted-foreground truncate leading-tight mt-0.5" title={statusLabel}>
+                          {statusLabel}
                         </p>
                       </div>
                     </div>

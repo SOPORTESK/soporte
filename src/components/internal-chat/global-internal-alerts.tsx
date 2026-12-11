@@ -41,6 +41,42 @@ export function getGlobalViewedWinksSet(): Set<string> {
   return w.__sekViewedWinkIds as Set<string>;
 }
 
+let _isThisMainWindow = false;
+let _lastMainAliveAt = 0;
+let _presenceProbeChannel: BroadcastChannel | null = null;
+let _presenceProbeInterval: ReturnType<typeof setInterval> | null = null;
+
+function ensurePresenceProbe() {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+  if (_presenceProbeChannel) return;
+  try {
+    _presenceProbeChannel = new BroadcastChannel("sek_main_window_presence");
+    _presenceProbeChannel.onmessage = (e) => {
+      if (e?.data?.type === "main_alive") {
+        _lastMainAliveAt = Date.now();
+      } else if (e?.data?.type === "main_closing") {
+        _lastMainAliveAt = 0;
+      }
+    };
+    _presenceProbeChannel.postMessage({ type: "who_is_main" });
+    if (window.location.pathname.startsWith("/popout/") && !_presenceProbeInterval) {
+      _presenceProbeInterval = setInterval(() => {
+        try {
+          _presenceProbeChannel?.postMessage({ type: "who_is_main" });
+        } catch {}
+      }, 3000);
+    }
+  } catch {}
+}
+
+/** Indica si la ventana principal del chat general (con GlobalInternalAlerts) está abierta y viva. */
+export function isMainGeneralChatWindowAlive(): boolean {
+  if (typeof window === "undefined") return false;
+  if (_isThisMainWindow) return true;
+  ensurePresenceProbe();
+  return Date.now() - _lastMainAliveAt < 7500;
+}
+
 export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
   const myEmailLower = String(agentEmail || "").trim().toLowerCase();
   const [winkQueue, setWinkQueue] = useState<WinkItem[]>([]);
@@ -80,11 +116,36 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
   useEffect(() => {
     if (!myEmailLower) return;
 
+    _isThisMainWindow = true;
+    _lastMainAliveAt = Date.now();
+    let mainPresenceCh: BroadcastChannel | null = null;
+    let mainHeartbeat: ReturnType<typeof setInterval> | null = null;
+    if (typeof BroadcastChannel !== "undefined") {
+      try {
+        mainPresenceCh = new BroadcastChannel("sek_main_window_presence");
+        mainPresenceCh.onmessage = (e) => {
+          if (e?.data?.type === "who_is_main") {
+            try {
+              mainPresenceCh?.postMessage({ type: "main_alive", ts: Date.now() });
+            } catch {}
+          }
+        };
+        mainPresenceCh.postMessage({ type: "main_alive", ts: Date.now() });
+        mainHeartbeat = setInterval(() => {
+          _lastMainAliveAt = Date.now();
+          try {
+            mainPresenceCh?.postMessage({ type: "main_alive", ts: Date.now() });
+          } catch {}
+        }, 3000);
+      } catch {}
+    }
+
     const isChannelForMe = (chId?: string, senderEmail?: string) => {
       if (!chId) return false;
       if (chId === "group_general") return true;
-      if (senderEmail && myEmailLower) {
-        return chId === buildDirectChannelId(myEmailLower, senderEmail.toLowerCase());
+      const sLower = String(senderEmail || "").trim().toLowerCase();
+      if (sLower && sLower !== myEmailLower && myEmailLower) {
+        return chId === buildDirectChannelId(myEmailLower, sLower);
       }
       return chId.toLowerCase().includes(myEmailLower);
     };
@@ -103,34 +164,38 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
     const unsub = subscribeOracleRealtime((ev) => {
       if (ev.kind === "internal_nudge") {
         const senderEmail = String(ev.senderEmail || "").trim().toLowerCase();
-        if (!senderEmail || senderEmail === myEmailLower) return;
-        if (!isChannelForMe(ev.channelId, senderEmail)) return;
+        if (!senderEmail || !isChannelForMe(ev.channelId, senderEmail)) return;
+        const isFromMe = senderEmail === myEmailLower;
 
         const senderName = String(ev.senderName || senderEmail.split("@")[0] || "Compañero").trim();
         triggerFullscreenMsnNudge();
 
         try {
           (window as any).electronAPI?.zumbidoAlerta?.();
-          (window as any).electronAPI?.notificarMensajeInterno?.({
-            channelId: ev.channelId,
-            senderName,
-            content: "⚡ ¡Te envió un zumbido!",
-            isGroup: ev.channelId === "group_general",
-          });
+          if (!isFromMe) {
+            (window as any).electronAPI?.notificarMensajeInterno?.({
+              channelId: ev.channelId,
+              senderName,
+              content: "⚡ ¡Te envió un zumbido!",
+              isGroup: ev.channelId === "group_general",
+            });
+          }
         } catch {}
 
-        toast(`⚡ ¡${senderName} te acaba de enviar un zumbido!`, {
-          duration: 4500,
-          action: {
-            label: "Abrir chat",
-            onClick: () =>
-              dispatchOpenChat({
-                channelId: ev.channelId,
-                channelName: ev.channelId === "group_general" ? "Chat General del Equipo" : senderName,
-                isGroup: ev.channelId === "group_general",
-              }),
-          },
-        });
+        if (!isFromMe) {
+          toast(`⚡ ¡${senderName} te acaba de enviar un zumbido!`, {
+            duration: 4500,
+            action: {
+              label: "Abrir chat",
+              onClick: () =>
+                dispatchOpenChat({
+                  channelId: ev.channelId,
+                  channelName: ev.channelId === "group_general" ? "Chat General del Equipo" : senderName,
+                  isGroup: ev.channelId === "group_general",
+                }),
+            },
+          });
+        }
         return;
       }
 
@@ -145,8 +210,8 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
         }
 
         const senderEmail = String(msg.senderEmail || "").trim().toLowerCase();
-        if (!senderEmail || senderEmail === myEmailLower) return;
-        if (!isChannelForMe(msg.channelId, senderEmail)) return;
+        if (!senderEmail || !isChannelForMe(msg.channelId, senderEmail)) return;
+        const isFromMe = senderEmail === myEmailLower;
 
         const senderName = String(msg.senderName || senderEmail.split("@")[0] || "Compañero").trim();
         const isGroup = msg.channelId === "group_general";
@@ -159,7 +224,7 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
         const rawMediaType = String(msg.mediaType || "").toLowerCase();
         const isStickerMsg = Boolean(msg.mediaUrl && rawMediaType.includes("+sticker"));
 
-        // Expandir sticker/guiño a media pantalla global (sin duplicar si InternalChatView abierto ya lo lanzó)
+        // Expandir sticker/guiño a media pantalla global (incluyendo enviados desde ventana externa / otro panel)
         if (isStickerMsg) {
           const viewed = getGlobalViewedWinksSet();
           if (!viewed.has(msg.id)) {
@@ -182,9 +247,9 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
           }
         }
 
-        // Notificar mensaje nuevo con remitente siempre que no esté viendo ese chat activo en pantalla
+        // Notificar mensaje nuevo con remitente siempre que sea de otro agente y no esté viendo ese chat activo en pantalla
         const isNudgeHistory = String(msg.content || "").trim() === "⚡ ¡Te envió un zumbido!";
-        if (!isViewingSameChannel && !isNudgeHistory) {
+        if (!isFromMe && !isViewingSameChannel && !isNudgeHistory) {
           const previewText = msg.content
             ? String(msg.content).slice(0, 120)
             : isStickerMsg
@@ -231,6 +296,15 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
     });
 
     return () => {
+      _isThisMainWindow = false;
+      _lastMainAliveAt = 0;
+      if (mainHeartbeat) clearInterval(mainHeartbeat);
+      if (mainPresenceCh) {
+        try {
+          mainPresenceCh.postMessage({ type: "main_closing" });
+          mainPresenceCh.close();
+        } catch {}
+      }
       unsub();
     };
   }, [myEmailLower]);

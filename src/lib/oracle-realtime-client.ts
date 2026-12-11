@@ -7,10 +7,111 @@ type ClientListener = (event: OracleRealtimeEvent) => void;
 const listeners = new Set<ClientListener>();
 let eventSource: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
+let pollTimer: ReturnType<typeof setInterval> | null = null;
+let localBus: BroadcastChannel | null = null;
 let reconnectAttempt = 0;
+let lastSeq = 0;
+let lastTs = Date.now();
+let sseHealthy = false;
+let pollTickCount = 0;
 const typingEmitTimestamps = new Map<string, number>();
+const deliveredKeys = new Set<string>();
+
+function addDeliveredKey(key: string) {
+  deliveredKeys.add(key);
+  if (deliveredKeys.size > 600) {
+    const first = deliveredKeys.values().next().value;
+    if (first) deliveredKeys.delete(first);
+  }
+}
+
+function markDeliveredAndShouldSkip(ev: OracleRealtimeEvent): boolean {
+  const keys: string[] = [];
+  if (typeof ev.seq === "number" && ev.seq > 0) {
+    keys.push(`seq:${ev.seq}`);
+  }
+  if (ev.kind === "internal_message" && (ev.message as any)?.id) {
+    keys.push(`im:${(ev.message as any).id}`);
+  } else if (ev.kind === "internal_nudge") {
+    const bucket = Math.floor((ev.ts || Date.now()) / 2500);
+    keys.push(`nudge:${ev.channelId}:${String(ev.senderEmail || "").toLowerCase()}:${bucket}`);
+  }
+  if (keys.some((k) => deliveredKeys.has(k))) {
+    return true;
+  }
+  for (const k of keys) addDeliveredKey(k);
+  return false;
+}
+
+function dispatchIncomingEvent(ev: OracleRealtimeEvent, fromLocalBus = false) {
+  if (!ev || typeof ev !== "object" || !ev.kind) return;
+  if (typeof ev.seq === "number" && ev.seq > lastSeq) lastSeq = ev.seq;
+  if (typeof ev.ts === "number" && ev.ts > lastTs) lastTs = ev.ts;
+  if (markDeliveredAndShouldSkip(ev)) return;
+
+  if (!fromLocalBus && localBus) {
+    try {
+      localBus.postMessage(ev);
+    } catch {}
+  }
+
+  for (const fn of Array.from(listeners)) {
+    try {
+      fn(ev);
+    } catch {}
+  }
+}
+
+function ensureLocalBus() {
+  if (typeof window === "undefined" || typeof BroadcastChannel === "undefined") return;
+  if (localBus) return;
+  try {
+    localBus = new BroadcastChannel("sek_oracle_realtime_bus");
+    localBus.onmessage = (e) => {
+      if (e?.data) dispatchIncomingEvent(e.data as OracleRealtimeEvent, true);
+    };
+  } catch {}
+}
+
+/** Propaga un evento en tiempo real inmediatamente a la ventana actual y ventanas hermanas en el mismo navegador/app. */
+export function broadcastLocalOracleEvent(ev: OracleRealtimeEvent): void {
+  if (typeof window === "undefined") return;
+  ensureLocalBus();
+  if (localBus) {
+    try {
+      localBus.postMessage(ev);
+    } catch {}
+  }
+  dispatchIncomingEvent(ev, true);
+}
+
+function clearWatchdog() {
+  if (watchdogTimer) {
+    clearTimeout(watchdogTimer);
+    watchdogTimer = null;
+  }
+}
+
+function resetWatchdog() {
+  clearWatchdog();
+  if (listeners.size === 0) return;
+  watchdogTimer = setTimeout(() => {
+    watchdogTimer = null;
+    sseHealthy = false;
+    if (eventSource) {
+      try {
+        eventSource.close();
+      } catch {}
+      eventSource = null;
+    }
+    scheduleReconnect();
+  }, 32000);
+}
 
 function cleanupSource() {
+  clearWatchdog();
+  sseHealthy = false;
   if (reconnectTimer) {
     clearTimeout(reconnectTimer);
     reconnectTimer = null;
@@ -21,6 +122,37 @@ function cleanupSource() {
     } catch {}
     eventSource = null;
   }
+}
+
+function stopPollTimer() {
+  if (pollTimer) {
+    clearInterval(pollTimer);
+    pollTimer = null;
+  }
+}
+
+function ensurePollTimer() {
+  if (typeof window === "undefined" || pollTimer) return;
+  pollTimer = setInterval(async () => {
+    if (listeners.size === 0) return;
+    pollTickCount++;
+    if (sseHealthy && pollTickCount % 2 !== 0) return;
+    try {
+      const res = await fetch(`/api/realtime/poll?since=${lastSeq}&sinceTs=${lastTs}`, {
+        cache: "no-store",
+      });
+      if (!res.ok) return;
+      const data = await res.json();
+      if (typeof data?.latestSeq === "number" && data.latestSeq > lastSeq && (!Array.isArray(data?.events) || data.events.length === 0)) {
+        lastSeq = data.latestSeq;
+      }
+      if (Array.isArray(data?.events)) {
+        for (const ev of data.events) {
+          dispatchIncomingEvent(ev as OracleRealtimeEvent, false);
+        }
+      }
+    } catch {}
+  }, 4000);
 }
 
 function scheduleReconnect() {
@@ -36,31 +168,51 @@ function scheduleReconnect() {
 function ensureConnected() {
   if (typeof window === "undefined") return;
   if (listeners.size === 0) return;
+  ensureLocalBus();
+  ensurePollTimer();
   if (eventSource && eventSource.readyState !== EventSource.CLOSED) return;
 
   cleanupSource();
   try {
-    const es = new EventSource("/api/realtime/stream");
+    const es = new EventSource(`/api/realtime/stream?since=${lastSeq}&sinceTs=${lastTs}`);
     eventSource = es;
 
     es.onopen = () => {
       reconnectAttempt = 0;
+      sseHealthy = true;
+      resetWatchdog();
     };
 
+    es.addEventListener("ready", (evt: MessageEvent) => {
+      reconnectAttempt = 0;
+      sseHealthy = true;
+      resetWatchdog();
+      try {
+        const meta = JSON.parse(evt.data);
+        if (typeof meta?.seq === "number" && lastSeq === 0 && meta.seq > 0) {
+          lastSeq = meta.seq;
+        }
+      } catch {}
+    });
+
+    es.addEventListener("ping", () => {
+      sseHealthy = true;
+      resetWatchdog();
+    });
+
     es.onmessage = (msg) => {
+      sseHealthy = true;
+      resetWatchdog();
       if (!msg.data) return;
       try {
         const parsed = JSON.parse(msg.data) as OracleRealtimeEvent;
-        if (!parsed || typeof parsed !== "object" || !parsed.kind) return;
-        for (const fn of Array.from(listeners)) {
-          try {
-            fn(parsed);
-          } catch {}
-        }
+        dispatchIncomingEvent(parsed, false);
       } catch {}
     };
 
     es.onerror = () => {
+      sseHealthy = false;
+      clearWatchdog();
       try {
         es.close();
       } catch {}
@@ -80,6 +232,7 @@ export function subscribeOracleRealtime(listener: ClientListener): () => void {
     listeners.delete(listener);
     if (listeners.size === 0) {
       cleanupSource();
+      stopPollTimer();
     }
   };
 }
@@ -129,6 +282,16 @@ export function emitOracleTyping(payload: EmitOracleTypingPayload, throttleMs = 
   const prevAt = typingEmitTimestamps.get(key) || 0;
   if (!isStop && now - prevAt < throttleMs) return;
   typingEmitTimestamps.set(key, now);
+
+  if (payload.kind === "internal_nudge") {
+    broadcastLocalOracleEvent({
+      kind: "internal_nudge",
+      channelId: payload.channelId,
+      senderEmail: payload.senderEmail,
+      senderName: payload.senderName,
+      ts: now,
+    });
+  }
 
   fetch("/api/realtime/typing", {
     method: "POST",

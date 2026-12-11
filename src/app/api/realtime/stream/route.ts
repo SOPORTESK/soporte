@@ -1,9 +1,13 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
-import { subscribeOracleRealtime } from "@/lib/oracle-realtime";
+import { subscribeOracleRealtime, getOracleEventsSince } from "@/lib/oracle-realtime";
 
 export const dynamic = "force-dynamic";
 export const runtime = "nodejs";
+
+const OPEN_PAD = ": " + " ".repeat(2048) + "\n\n";
+const EVENT_PAD = ": " + " ".repeat(1024) + "\n\n";
+const PING_PAD = ": " + " ".repeat(512) + "\n\n";
 
 export async function GET(req: NextRequest) {
   try {
@@ -17,6 +21,9 @@ export async function GET(req: NextRequest) {
   } catch {
     return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
   }
+
+  const sinceSeq = Number(req.nextUrl.searchParams.get("since") || "0") || 0;
+  const sinceTs = Number(req.nextUrl.searchParams.get("sinceTs") || "0") || 0;
 
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
@@ -41,8 +48,19 @@ export async function GET(req: NextRequest) {
         } catch {}
       };
 
+      const { events: missed, latestSeq } = getOracleEventsSince(sinceSeq, sinceTs);
+
       try {
-        controller.enqueue(encoder.encode(`event: ready\ndata: ${JSON.stringify({ ok: true, ts: Date.now() })}\n\n`));
+        controller.enqueue(
+          encoder.encode(
+            `${OPEN_PAD}event: ready\ndata: ${JSON.stringify({ ok: true, seq: latestSeq, ts: Date.now() })}\n\n`
+          )
+        );
+        for (const ev of missed) {
+          controller.enqueue(
+            encoder.encode(`id: ${ev.seq || 0}\ndata: ${JSON.stringify(ev)}\n\n${EVENT_PAD}`)
+          );
+        }
       } catch {
         cleanup();
         return;
@@ -51,7 +69,9 @@ export async function GET(req: NextRequest) {
       unsubscribe = subscribeOracleRealtime((ev) => {
         if (closed) return;
         try {
-          controller.enqueue(encoder.encode(`data: ${JSON.stringify(ev)}\n\n`));
+          controller.enqueue(
+            encoder.encode(`id: ${ev.seq || 0}\ndata: ${JSON.stringify(ev)}\n\n${EVENT_PAD}`)
+          );
         } catch {
           cleanup();
         }
@@ -60,11 +80,14 @@ export async function GET(req: NextRequest) {
       pingTimer = setInterval(() => {
         if (closed) return;
         try {
-          controller.enqueue(encoder.encode(`: ping ${Date.now()}\n\n`));
+          const { latestSeq: curSeq } = getOracleEventsSince();
+          controller.enqueue(
+            encoder.encode(`event: ping\ndata: ${JSON.stringify({ ts: Date.now(), seq: curSeq })}\n\n${PING_PAD}`)
+          );
         } catch {
           cleanup();
         }
-      }, 20000);
+      }, 15000);
 
       req.signal.addEventListener("abort", cleanup, { once: true });
     },
@@ -84,9 +107,11 @@ export async function GET(req: NextRequest) {
   return new Response(stream, {
     headers: {
       "Content-Type": "text/event-stream; charset=utf-8",
-      "Cache-Control": "no-cache, no-transform",
+      "Cache-Control": "no-cache, no-store, no-transform, must-revalidate",
+      "Content-Encoding": "identity",
       Connection: "keep-alive",
       "X-Accel-Buffering": "no",
+      "X-Content-Type-Options": "nosniff",
     },
   });
 }

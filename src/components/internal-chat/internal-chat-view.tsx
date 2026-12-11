@@ -41,9 +41,9 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
-import { subscribeOracleRealtime, emitOracleTyping } from "@/lib/oracle-realtime-client";
+import { subscribeOracleRealtime, emitOracleTyping, broadcastLocalOracleEvent } from "@/lib/oracle-realtime-client";
 import type { InternalMessage, SavedSticker } from "@/lib/internal-chat-types";
-import { getGlobalViewedWinksSet } from "./global-internal-alerts";
+import { getGlobalViewedWinksSet, isMainGeneralChatWindowAlive } from "./global-internal-alerts";
 import { compressImageIfApplicable } from "@/lib/compress-media";
 
 interface InternalChatViewProps {
@@ -473,6 +473,12 @@ export function InternalChatView({
     if (!msg?.mediaUrl || !rawType.includes("+sticker")) return;
     if (!forceReplay && seenWinkIdsRef.current.has(msg.id)) return;
     seenWinkIdsRef.current.add(msg.id);
+
+    const isPopoutWin = typeof window !== "undefined" && window.location.pathname.startsWith("/popout/");
+    if (!forceReplay && isPopoutWin && isMainGeneralChatWindowAlive()) {
+      return;
+    }
+
     if (!forceReplay && msg.id) {
       getGlobalViewedWinksSet().add(msg.id);
     }
@@ -626,7 +632,7 @@ export function InternalChatView({
   const triggerNudgeEffect = useCallback((senderName: string, isFromMe: boolean) => {
     setIsShaking(true);
     const fired = triggerFullscreenMsnNudge();
-    if (!isFromMe && typeof window !== "undefined") {
+    if (typeof window !== "undefined") {
       try {
         (window as any).electronAPI?.zumbidoAlerta?.();
       } catch {}
@@ -913,8 +919,13 @@ export function InternalChatView({
     [channelId, currentUserEmail, currentUserName]
   );
 
-  // Función segura de emisión broadcast
+  // Función segura de emisión broadcast local + legado
   const broadcastMessage = (msg: InternalMessage) => {
+    broadcastLocalOracleEvent({
+      kind: "internal_message",
+      message: msg as unknown as Record<string, any>,
+      ts: Date.now(),
+    });
     if (realtimeChannelRef.current) {
       realtimeChannelRef.current.send({
         type: "broadcast",
@@ -1191,6 +1202,8 @@ export function InternalChatView({
   const handleSendSavedSticker = async (stk: SavedSticker) => {
     setShowStickers(false);
     try {
+      const rawMt = (stk.mediaType || "image/webp").trim();
+      const stickerMime = rawMt.toLowerCase().includes("+sticker") ? rawMt : `${rawMt}+sticker`;
       const res = await fetch("/api/internal-chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -1198,7 +1211,7 @@ export function InternalChatView({
           channelId,
           content: "",
           mediaUrl: stk.url,
-          mediaType: stk.mediaType || "image/webp+sticker",
+          mediaType: stickerMime,
           audioUrl: stk.audioUrl || null,
           fileName: stk.label || "Sticker",
           replyTo: replyTo
@@ -1240,12 +1253,15 @@ export function InternalChatView({
         (m.fileName && m.fileName.replace(/\.[^.]+$/, "").slice(0, 32)) ||
         (isVid ? "Sticker con audio" : "Sticker");
 
+      const rawMt = (m.mediaType || "image/webp").trim();
+      const stickerMime = rawMt.toLowerCase().includes("+sticker") ? rawMt : `${rawMt}+sticker`;
+
       const res = await fetch("/api/internal-chat/stickers", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           url: m.mediaUrl,
-          mediaType: m.mediaType || undefined,
+          mediaType: stickerMime,
           label,
           hasAudio: isVid || Boolean(m.audioUrl),
           audioUrl: m.audioUrl || null,

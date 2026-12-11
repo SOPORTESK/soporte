@@ -6,6 +6,7 @@ export type OracleTypingEvent = {
   state: "composing" | "recording" | "available" | "paused" | "unavailable" | string;
   role?: "cliente" | "agente";
   ts: number;
+  seq?: number;
 };
 
 export type OracleInternalTypingEvent = {
@@ -15,12 +16,14 @@ export type OracleInternalTypingEvent = {
   senderName: string;
   typing: boolean;
   ts: number;
+  seq?: number;
 };
 
 export type OracleInternalMessageEvent = {
   kind: "internal_message";
   message: Record<string, any>;
   ts: number;
+  seq?: number;
 };
 
 export type OracleInternalNudgeEvent = {
@@ -29,6 +32,7 @@ export type OracleInternalNudgeEvent = {
   senderEmail: string;
   senderName: string;
   ts: number;
+  seq?: number;
 };
 
 export type OracleCaseReceiptEvent = {
@@ -40,6 +44,7 @@ export type OracleCaseReceiptEvent = {
   playedMessageId?: string;
   playedAt?: string;
   ts: number;
+  seq?: number;
 };
 
 export type OracleAgentStatusEvent = {
@@ -48,6 +53,7 @@ export type OracleAgentStatusEvent = {
   status: string;
   manualTaskLabel?: string | null;
   ts: number;
+  seq?: number;
 };
 
 export type OracleRealtimeEvent =
@@ -61,19 +67,39 @@ export type OracleRealtimeEvent =
 type OracleRealtimeListener = (event: OracleRealtimeEvent) => void;
 
 type OracleRealtimeState = {
+  nextSeq: number;
+  history: OracleRealtimeEvent[];
   listeners: Set<OracleRealtimeListener>;
 };
 
 const GLOBAL_KEY = "__sekOracleRealtimeState";
+const HISTORY_TTL_MS = 120_000;
+const HISTORY_MAX_LEN = 80;
 
 function getState(): OracleRealtimeState {
   const g = globalThis as Record<string, any>;
   if (!g[GLOBAL_KEY]) {
     g[GLOBAL_KEY] = {
+      nextSeq: 1,
+      history: [],
       listeners: new Set<OracleRealtimeListener>(),
     } satisfies OracleRealtimeState;
+  } else {
+    const st = g[GLOBAL_KEY] as OracleRealtimeState;
+    if (typeof st.nextSeq !== "number") st.nextSeq = 1;
+    if (!Array.isArray(st.history)) st.history = [];
   }
   return g[GLOBAL_KEY] as OracleRealtimeState;
+}
+
+function pruneHistory(state: OracleRealtimeState, now = Date.now()) {
+  const cutoff = now - HISTORY_TTL_MS;
+  while (state.history.length > 0 && state.history[0].ts < cutoff) {
+    state.history.shift();
+  }
+  if (state.history.length > HISTORY_MAX_LEN) {
+    state.history.splice(0, state.history.length - HISTORY_MAX_LEN);
+  }
 }
 
 /** Suscribe un flujo SSE del servidor Oracle al bus en memoria. */
@@ -88,15 +114,56 @@ export function subscribeOracleRealtime(listener: OracleRealtimeListener): () =>
 /** Emite un evento efímero en tiempo real directo a los clientes conectados vía Oracle SSE. */
 export function publishOracleEvent(event: OracleRealtimeEvent): number {
   const state = getState();
+  const seq = state.nextSeq++;
+  const stamped: OracleRealtimeEvent = { ...event, seq };
+  pruneHistory(state);
+  state.history.push(stamped);
+  if (state.history.length > HISTORY_MAX_LEN) {
+    state.history.splice(0, state.history.length - HISTORY_MAX_LEN);
+  }
+
   if (state.listeners.size === 0) return 0;
   let delivered = 0;
   for (const listener of Array.from(state.listeners)) {
     try {
-      listener(event);
+      listener(stamped);
       delivered++;
     } catch {
       state.listeners.delete(listener);
     }
   }
   return delivered;
+}
+
+/** Devuelve eventos recientes en RAM posteriores a sinceSeq/sinceTs para reconexión SSE o polling sin egresos Supabase. */
+export function getOracleEventsSince(
+  sinceSeq = 0,
+  sinceTs = 0
+): { events: OracleRealtimeEvent[]; latestSeq: number } {
+  const state = getState();
+  pruneHistory(state);
+  const latestSeq = state.nextSeq - 1;
+
+  if (sinceSeq > 0) {
+    if (sinceSeq > latestSeq) {
+      const cutoffTs = sinceTs > 0 ? sinceTs : Date.now() - 15_000;
+      return {
+        events: state.history.filter((e) => e.ts > cutoffTs),
+        latestSeq,
+      };
+    }
+    return {
+      events: state.history.filter((e) => (e.seq || 0) > sinceSeq),
+      latestSeq,
+    };
+  }
+
+  if (sinceTs > 0) {
+    return {
+      events: state.history.filter((e) => e.ts > sinceTs),
+      latestSeq,
+    };
+  }
+
+  return { events: [], latestSeq };
 }
