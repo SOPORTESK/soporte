@@ -4,7 +4,7 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cacheGet, cacheGetFresh, cacheSet, cacheDelete } from "@/lib/supabase/cache";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { broadcastAgentEvent } from "@/lib/realtime-broadcast";
-import { getDateStrCR, HolidayItem, normalizeHolidays, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
+import { getDateStrCR, HolidayItem, normalizeHolidays, hasExpiredCustomHolidays, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
 
 export interface ActivityLog {
   id?: number;
@@ -82,7 +82,7 @@ const OVERTIME_SETTING_KEY = "activity_overtime_requests";
 
 export async function getWorkSchedule(): Promise<WorkScheduleConfig> {
   const cached = cacheGetFresh("app_work_schedule", 300000);
-  if (cached) return cached;
+  if (cached && !hasExpiredCustomHolidays(cached.holidays)) return cached;
 
   const supabase = getClient();
   try {
@@ -94,6 +94,7 @@ export async function getWorkSchedule(): Promise<WorkScheduleConfig> {
 
     if (!error && data?.value) {
       const parsed = JSON.parse(data.value);
+      const hadExpiredCustom = hasExpiredCustomHolidays(parsed.holidays);
       const res: WorkScheduleConfig = {
         scheduleStart: parsed.scheduleStart || "06:00",
         scheduleEnd: parsed.scheduleEnd || "18:00",
@@ -109,6 +110,18 @@ export async function getWorkSchedule(): Promise<WorkScheduleConfig> {
           : DEFAULT_HOLIDAY_MESSAGE,
         agentSchedules: parsed.agentSchedules && typeof parsed.agentSchedules === "object" ? parsed.agentSchedules : {},
       };
+      if (hadExpiredCustom) {
+        await supabase.from("sek_app_settings").upsert(
+          {
+            key: SCHEDULE_SETTING_KEY,
+            value: JSON.stringify({ ...parsed, holidays: res.holidays }),
+            iv: "none",
+            tag: "none",
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "key" }
+        );
+      }
       cacheSet("app_work_schedule", res);
       return res;
     }

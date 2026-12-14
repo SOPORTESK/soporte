@@ -89,12 +89,28 @@ export function getCostaRicaHolidays(year: number): HolidayItem[] {
   return items.sort((a, b) => a.date.localeCompare(b.date));
 }
 
+export function hasExpiredCustomHolidays(saved: unknown, todayCR: string = getDateStrCR()): boolean {
+  if (!Array.isArray(saved)) return false;
+  return saved.some(
+    (raw: any) =>
+      Boolean(raw?.isCustom) &&
+      typeof raw?.date === "string" &&
+      DATE_RE.test(raw.date.trim()) &&
+      raw.date.trim() < todayCR
+  );
+}
+
 /**
  * Normaliza la lista guardada: garantiza todos los feriados oficiales de CR
  * actualizados al año vigente, conserva toggles `enabled` y fechas trasladadas
- * del año actual, y preserva fechas especiales personalizadas.
+ * del año actual, y preserva fechas especiales vigentes (eliminando automáticamente
+ * las fechas ESPECIAL ya completadas, date < todayCR).
  */
-export function normalizeHolidays(saved: unknown, year: number = getCurrentYearCR()): HolidayItem[] {
+export function normalizeHolidays(
+  saved: unknown,
+  year: number = getCurrentYearCR(),
+  todayCR: string = getDateStrCR()
+): HolidayItem[] {
   const defaults = getCostaRicaHolidays(year);
   if (!Array.isArray(saved) || saved.length === 0) {
     return defaults;
@@ -110,7 +126,7 @@ export function normalizeHolidays(saved: unknown, year: number = getCurrentYearC
     if ((raw as any).isCustom) {
       const date = String((raw as any).date || "").trim();
       const name = String((raw as any).name || "").trim();
-      if (DATE_RE.test(date) && name) {
+      if (DATE_RE.test(date) && name && date >= todayCR) {
         customItems.push({
           id,
           name,

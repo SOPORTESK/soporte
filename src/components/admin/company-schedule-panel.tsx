@@ -117,6 +117,10 @@ export function CompanySchedulePanel() {
       toast.error("Indicá la fecha y el nombre del día festivo");
       return;
     }
+    if (newHolidayDate < getDateStrCR()) {
+      toast.error("La fecha especial no puede ser anterior a hoy");
+      return;
+    }
     const item: HolidayItem = {
       id: `custom-${newHolidayDate}-${Date.now().toString(36)}`,
       name: cleanName,
@@ -309,7 +313,7 @@ export function CompanySchedulePanel() {
                     <div className="border-t border-border/50 bg-background/40">
                       <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border/40 bg-muted/15 flex-wrap">
                         <span className="text-[11px] text-muted-foreground">
-                          Desactivá si se trabaja normal. Los mensajes de Feriados y ESPECIAL se editan en el panel derecho.
+                          Desactivá si se trabaja normal. Los ESPECIAL se eliminan solos al completarse y usan Temporada festiva.
                         </span>
                         <div className="flex items-center gap-1 text-[10px]">
                           <span className="text-muted-foreground mr-1">Rápido:</span>
@@ -435,6 +439,7 @@ export function CompanySchedulePanel() {
                           <div className="flex items-center gap-2 flex-wrap">
                             <input
                               type="date"
+                              min={todayCR}
                               value={newHolidayDate}
                               onChange={(e) => setNewHolidayDate(e.target.value)}
                               className="bg-card px-2 py-1 rounded-lg border border-border text-foreground font-mono font-bold text-[11px] focus:outline-none focus:border-violet-500"
