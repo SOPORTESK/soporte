@@ -12,6 +12,7 @@ import {
 } from "@/lib/activity-db";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { findActiveHoliday, getCostaRicaHolidays } from "@/lib/cr-holidays";
+import { summarizeAttendanceRecords } from "@/lib/attendance-summary";
 import type { HrLeaveAction, HrLeaveKind } from "@/lib/hr-personal-db";
 
 let lastScheduleMutationTs = 0;
@@ -1299,102 +1300,7 @@ export function evaluateAgentAttendancePeriod(params: {
   }
 
   // Resumen ejecutivo del período
-  const approvedLeaveDaysCount = records.filter(
-    (r) => r.status === "vacaciones" || r.status === "permiso" || r.leaveInfo?.status === "approved"
-  ).length;
-  const workDayRecords = records.filter((r) => r.isWorkDay);
-  const attendedDays = workDayRecords.filter((r) => r.activeMinutes > 0 || r.justifiedMinutes > 0).length;
-  const punctualDays = workDayRecords.filter(
-    (r) => (r.activeMinutes > 0 || r.justifiedMinutes > 0) && (r.netLateMinutes || 0) === 0
-  ).length;
-  const compensatedDaysCount = workDayRecords.filter(
-    (r) => (r.compensatedLateMinutes || 0) > 0 && (r.netLateMinutes || 0) === 0
-  ).length;
-  const totalCompensatedMinutes = workDayRecords.reduce(
-    (acc, r) => acc + (r.compensatedLateMinutes || 0),
-    0
-  );
-  const lateDaysCount = workDayRecords.filter((r) => (r.netLateMinutes || 0) > 0).length;
-  const rawLateDaysCount = workDayRecords.filter((r) => (r.rawLateMinutes || 0) > 0).length;
-  const totalLateMinutes = workDayRecords.reduce((acc, r) => acc + (r.rawLateMinutes || 0), 0);
-  const totalNetLateMinutes = workDayRecords.reduce((acc, r) => acc + (r.netLateMinutes || 0), 0);
-  const earlyLeaveCount = workDayRecords.filter((r) => r.earlyLeaveMinutes > 0).length;
-  const totalEarlyLeaveMinutes = workDayRecords.reduce((acc, r) => acc + r.earlyLeaveMinutes, 0);
-  const absentDaysCount = workDayRecords.filter((r) => r.status === "ausente").length;
-  const scheduleChangeDaysCount = records.filter((r) => r.scheduleChangeDetected).length;
-  const punctualityRate = attendedDays > 0 ? Math.round((punctualDays / attendedDays) * 100) : 100;
-
-  const totalRequiredMinutes = workDayRecords
-    .filter((r) => r.activeMinutes > 0 || r.justifiedMinutes > 0 || !r.isToday)
-    .reduce((acc, r) => acc + (r.requiredDailyMinutes || 0), 0);
-  const totalFulfilledMinutes = workDayRecords.reduce(
-    (acc, r) => acc + r.activeMinutes,
-    0
-  );
-  const netHoursBalanceMinutes = records.reduce((acc, r) => {
-    if (r.isToday && r.isShiftActive) return acc; // no contar déficit de hoy mientras sigue trabajando
-    return acc + (r.dailyBalanceMinutes || 0);
-  }, 0);
-  const dailyGoalComplianceRate =
-    totalRequiredMinutes > 0
-      ? Math.min(100, Math.round((totalFulfilledMinutes / totalRequiredMinutes) * 100))
-      : 100;
-
-  const totalOvertimeApprovedMin = records
-    .filter((r) => r.overtimeStatus === "approved")
-    .reduce((acc, r) => acc + r.overtimeMinutes, 0);
-  const totalOvertimePendingMin = records
-    .filter((r) => r.overtimeStatus === "pending")
-    .reduce((acc, r) => acc + r.overtimeMinutes, 0);
-  const totalRedHoursMinutes = records.reduce((acc, r) => acc + (r.offSchedule?.redMinutes || 0), 0);
-  const totalOffScheduleDayExtraMinutes = records.reduce(
-    (acc, r) => acc + (r.offSchedule?.dayExtraMinutes || 0),
-    0
-  );
-  const totalEquivalentCompensationMinutes = records.reduce(
-    (acc, r) => acc + (r.offSchedule?.equivalentCompensationMinutes || 0),
-    0
-  );
-  const redHoursDaysCount = records.filter((r) => (r.offSchedule?.redMinutes || 0) >= 5).length;
-
-  const totalActiveMinutes = records.reduce((acc, r) => acc + r.activeMinutes, 0);
-  const totalIdleMinutes = records.reduce((acc, r) => acc + r.idleMinutes, 0);
-  const totalRestBreakMinutes = records.reduce((acc, r) => acc + r.restBreakMinutes, 0);
-  const totalSanitaryMinutes = records.reduce((acc, r) => acc + r.sanitaryMinutes, 0);
-  const totalJustifiedMinutes = records.reduce((acc, r) => acc + r.justifiedMinutes, 0);
-
-  const summary: AttendanceSummary = {
-    totalWorkDays: workDayRecords.length,
-    attendedDays,
-    punctualDays,
-    compensatedDaysCount,
-    totalCompensatedMinutes,
-    punctualityRate,
-    lateDaysCount,
-    rawLateDaysCount,
-    totalLateMinutes,
-    totalNetLateMinutes,
-    earlyLeaveCount,
-    totalEarlyLeaveMinutes,
-    absentDaysCount,
-    scheduleChangeDaysCount,
-    totalRequiredMinutes,
-    totalFulfilledMinutes,
-    netHoursBalanceMinutes,
-    dailyGoalComplianceRate,
-    totalOvertimeApprovedMin,
-    totalOvertimePendingMin,
-    totalRedHoursMinutes,
-    totalOffScheduleDayExtraMinutes,
-    totalEquivalentCompensationMinutes,
-    redHoursDaysCount,
-    totalActiveMinutes,
-    totalIdleMinutes,
-    totalRestBreakMinutes,
-    totalSanitaryMinutes,
-    totalJustifiedMinutes,
-    approvedLeaveDaysCount,
-  };
+  const summary = summarizeAttendanceRecords(records);
 
   // Inteligencia de patrones, sugerencia de turno y alertas accionables
   const insights = buildAgentSmartInsights(records, todayCR);

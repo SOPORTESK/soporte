@@ -28,6 +28,7 @@ import { toast } from "sonner";
 import { AgentScheduleCard } from "@/components/admin/agent-schedule-card";
 import { AgentOvertimeCard } from "@/components/admin/agent-overtime-card";
 import type { AttendanceDayRecord } from "@/app/api/activity/attendance/route";
+import { getTwoQuincenasRangeCR, summarizeAttendanceRecords } from "@/lib/attendance-summary";
 
 interface AgentWorkManagementProps {
   agentEmail: string;
@@ -155,6 +156,10 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
         if (periodPreset === "custom" && customStart && customEnd) {
           params.set("startDate", customStart);
           params.set("endDate", customEnd);
+        } else if (periodPreset === "15") {
+          const qRange = getTwoQuincenasRangeCR();
+          params.set("startDate", qRange.startDate);
+          params.set("endDate", qRange.endDate);
         } else {
           params.set("days", periodPreset === "custom" ? "15" : periodPreset);
         }
@@ -368,25 +373,10 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
     toast.success("Reporte de asistencia y horas extras exportado a CSV");
   };
 
-  const filteredRecords = React.useMemo(() => {
-    return records.filter((r) => {
-      if (rowFilter === "worked") return r.activeMinutes > 0 || r.justifiedMinutes > 0;
-      if (rowFilter === "late") return r.lateMinutes > 0;
-      if (rowFilter === "overtime") return r.overtimeMinutes >= 5;
-      if (rowFilter === "red_hours") return (r.offSchedule?.redMinutes || 0) >= 5;
-      if (rowFilter === "absent") return r.status === "ausente" || r.earlyLeaveMinutes > 0;
-      return true;
-    });
-  }, [records, rowFilter]);
-
-  useEffect(() => {
-    setCurrentPage(1);
-  }, [rowFilter, periodPreset, selectedEmail, records.length]);
-
   const quincenaPages = React.useMemo(() => {
     const monthNames = ["Ene", "Feb", "Mar", "Abr", "May", "Jun", "Jul", "Ago", "Sep", "Oct", "Nov", "Dic"];
     const groups = new Map<string, { key: string; shortLabel: string; fullLabel: string; rows: AttendanceDayRecord[] }>();
-    for (const r of filteredRecords) {
+    for (const r of records) {
       const [yStr, mStr, dStr] = (r.date || "").split("-");
       const y = parseInt(yStr, 10);
       const m = parseInt(mStr, 10);
@@ -406,12 +396,36 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
       g.rows.push(r);
     }
     return Array.from(groups.values());
-  }, [filteredRecords]);
+  }, [records]);
+
+  useEffect(() => {
+    setCurrentPage(1);
+  }, [periodPreset, selectedEmail, records.length]);
 
   const totalPages = Math.max(1, quincenaPages.length);
   const safePage = Math.min(currentPage, totalPages);
   const activeQuincena = quincenaPages[safePage - 1] || null;
-  const paginatedRecords = activeQuincena ? activeQuincena.rows : filteredRecords;
+  const activeBaseRows = activeQuincena ? activeQuincena.rows : records;
+
+  const paginatedRecords = React.useMemo(() => {
+    return activeBaseRows.filter((r) => {
+      if (rowFilter === "worked") return r.activeMinutes > 0 || r.justifiedMinutes > 0;
+      if (rowFilter === "late") return r.lateMinutes > 0;
+      if (rowFilter === "overtime") return r.overtimeMinutes >= 5;
+      if (rowFilter === "red_hours") return (r.offSchedule?.redMinutes || 0) >= 5;
+      if (rowFilter === "absent") return r.status === "ausente" || r.earlyLeaveMinutes > 0;
+      return true;
+    });
+  }, [activeBaseRows, rowFilter]);
+
+  const displaySummary = React.useMemo(() => {
+    if (activeQuincena && quincenaPages.length > 1) {
+      return summarizeAttendanceRecords(activeQuincena.rows);
+    }
+    return summary;
+  }, [activeQuincena, quincenaPages.length, summary]);
+
+  const quincenaWindow = React.useMemo(() => getTwoQuincenasRangeCR(), []);
 
   return (
     <div className="space-y-6">
@@ -494,7 +508,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
               {(
                 [
                   { id: "7", label: "7 Días" },
-                  { id: "15", label: "Quincena (15d)" },
+                  { id: "15", label: "Quincena" },
                   { id: "30", label: "Mes (30d)" },
                   { id: "custom", label: "Rango" },
                 ] as { id: PeriodPreset; label: string }[]
@@ -609,14 +623,14 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                 </span>
                 <div className="flex items-baseline gap-1.5 mt-1">
                   <span className="text-2xl font-black tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400">
-                    {summary.punctualityRate}%
+                    {displaySummary.punctualityRate}%
                   </span>
                   <span className="text-[11px] font-semibold text-muted-foreground">
-                    ({summary.attendedDays}/{summary.totalWorkDays}d)
+                    ({displaySummary.attendedDays}/{displaySummary.totalWorkDays}d)
                   </span>
                 </div>
                 <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
-                  <span>{summary.punctualDays} días cumplidos</span>
+                  <span>{displaySummary.punctualDays} días cumplidos</span>
                   <span className="text-emerald-600 dark:text-emerald-400 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
                     · Ver →
                   </span>
@@ -647,17 +661,17 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                 <div className="flex items-baseline gap-1.5 mt-1">
                   <span
                     className={`text-2xl font-black tracking-tight tabular-nums ${
-                      summary.lateDaysCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"
+                      displaySummary.lateDaysCount > 0 ? "text-amber-600 dark:text-amber-400" : "text-foreground"
                     }`}
                   >
-                    {summary.lateDaysCount}
+                    {displaySummary.lateDaysCount}
                   </span>
                   <span className="text-[11px] font-semibold text-muted-foreground">por reponer</span>
                 </div>
                 <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
                   <span>
-                    {summary.totalLateMinutes > 0
-                      ? `${formatMin(summary.totalLateMinutes)} acumulado`
+                    {displaySummary.totalLateMinutes > 0
+                      ? `${formatMin(displaySummary.totalLateMinutes)} acumulado`
                       : "Sin tardías pendientes"}
                   </span>
                   <span className="text-amber-600 dark:text-amber-400 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
@@ -690,18 +704,18 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                 <div className="flex items-baseline gap-1.5 mt-1">
                   <span
                     className={`text-2xl font-black tracking-tight tabular-nums ${
-                      summary.earlyLeaveCount + summary.absentDaysCount > 0
+                      displaySummary.earlyLeaveCount + displaySummary.absentDaysCount > 0
                         ? "text-rose-600 dark:text-rose-400"
                         : "text-foreground"
                     }`}
                   >
-                    {summary.earlyLeaveCount + summary.absentDaysCount}
+                    {displaySummary.earlyLeaveCount + displaySummary.absentDaysCount}
                   </span>
                   <span className="text-[11px] font-semibold text-muted-foreground">eventos</span>
                 </div>
                 <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
                   <span>
-                    {summary.absentDaysCount} ausencias · {summary.earlyLeaveCount} salidas antes
+                    {displaySummary.absentDaysCount} ausencias · {displaySummary.earlyLeaveCount} salidas antes
                   </span>
                   <span className="text-rose-600 dark:text-rose-400 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
                     · Ver →
@@ -725,7 +739,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                 </span>
                 <div className="flex items-baseline gap-1.5 mt-1">
                   <span className="text-2xl font-black tracking-tight tabular-nums text-violet-600 dark:text-violet-400">
-                    +{formatMin(summary.totalOvertimeApprovedMin)}
+                    +{formatMin(displaySummary.totalOvertimeApprovedMin)}
                   </span>
                   <span className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400">
                     aprob.
@@ -733,20 +747,20 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                 </div>
                 <p className="text-[10px] text-muted-foreground mt-0.5 flex items-center gap-1">
                   <span>
-                    {summary.totalOvertimePendingMin > 0
-                      ? `+${formatMin(summary.totalOvertimePendingMin)} por autorizar`
+                    {displaySummary.totalOvertimePendingMin > 0
+                      ? `+${formatMin(displaySummary.totalOvertimePendingMin)} por autorizar`
                       : "Sin horas pendientes"}
                   </span>
                   <span className="text-violet-600 dark:text-violet-400 font-semibold opacity-0 group-hover:opacity-100 transition-opacity">
                     · Abrir →
                   </span>
                 </p>
-                {(summary.totalRedHoursMinutes || 0) >= 5 && (
+                {(displaySummary.totalRedHoursMinutes || 0) >= 5 && (
                   <p className="text-[10px] font-semibold text-rose-600 dark:text-rose-400 mt-0.5 flex items-center gap-1">
                     <Moon className="h-2.5 w-2.5 shrink-0" />
                     <span>
-                      Rojas 2×: {formatMin(summary.totalRedHoursMinutes || 0)}
-                      {" · "}Eq. {formatMin(summary.totalEquivalentCompensationMinutes || 0)}
+                      Rojas 2×: {formatMin(displaySummary.totalRedHoursMinutes || 0)}
+                      {" · "}Eq. {formatMin(displaySummary.totalEquivalentCompensationMinutes || 0)}
                     </span>
                   </p>
                 )}
@@ -778,10 +792,10 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                   [
                     { id: "all", label: "Todos" },
                     { id: "worked", label: "Laborados" },
-                    { id: "late", label: `Tardías (${summary.lateDaysCount})` },
+                    { id: "late", label: `Tardías (${displaySummary.lateDaysCount})` },
                     { id: "overtime", label: "Extras" },
-                    ...((summary.totalRedHoursMinutes || 0) >= 5
-                      ? [{ id: "red_hours" as RowFilter, label: `Horas Rojas (${summary.redHoursDaysCount || 0})` }]
+                    ...((displaySummary.totalRedHoursMinutes || 0) >= 5
+                      ? [{ id: "red_hours" as RowFilter, label: `Horas Rojas (${displaySummary.redHoursDaysCount || 0})` }]
                       : []),
                     { id: "absent", label: "Incidencias" },
                   ] as { id: RowFilter; label: string }[]
@@ -806,7 +820,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
               <div className="p-10 text-center text-xs text-muted-foreground animate-pulse">
                 Calculando bitácora de entradas, salidas y horas extras...
               </div>
-            ) : filteredRecords.length === 0 ? (
+            ) : paginatedRecords.length === 0 ? (
               <div className="p-10 text-center space-y-1.5">
                 <Calendar className="h-7 w-7 text-muted-foreground/50 mx-auto" />
                 <p className="text-xs font-bold text-foreground">
@@ -1322,11 +1336,11 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
               </>
             )}
 
-            {filteredRecords.length > 0 && activeQuincena && (
+            {activeBaseRows.length > 0 && activeQuincena && (
               <div className="px-4 sm:px-5 py-2.5 border-t border-border/70 bg-muted/20 flex flex-wrap items-center justify-between gap-2 text-xs">
                 <span className="text-[11px] text-muted-foreground">
                   <span className="font-bold text-foreground">{activeQuincena.fullLabel}</span> ·{" "}
-                  {paginatedRecords.length} de {filteredRecords.length} días
+                  {paginatedRecords.length} de {activeBaseRows.length} días
                 </span>
 
                 {totalPages > 1 && (
@@ -1372,7 +1386,14 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
       )}
       {/* ── CONTENIDO DE PESTAÑA 2: APROBACIÓN E HISTORIAL DE HORAS EXTRAS ── */}
       {activeSubTab === "horas_extras" && (
-        <AgentOvertimeCard agentEmail={selectedEmail} agentName={selectedName} days={periodPreset === "custom" ? undefined : periodPreset} startDate={periodPreset === "custom" ? customStart : undefined} endDate={periodPreset === "custom" ? customEnd : undefined} onOvertimeUpdated={() => fetchAttendance(true)} />
+        <AgentOvertimeCard
+          agentEmail={selectedEmail}
+          agentName={selectedName}
+          days={periodPreset === "custom" || periodPreset === "15" ? undefined : periodPreset}
+          startDate={periodPreset === "custom" ? customStart : periodPreset === "15" ? quincenaWindow.startDate : undefined}
+          endDate={periodPreset === "custom" ? customEnd : periodPreset === "15" ? quincenaWindow.endDate : undefined}
+          onOvertimeUpdated={() => fetchAttendance(true)}
+        />
       )}
 
       {/* ── CONTENIDO DE PESTAÑA 3: CONFIGURACIÓN DE HORARIO DE TRABAJO ── */}
