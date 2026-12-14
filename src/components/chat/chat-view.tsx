@@ -2838,6 +2838,70 @@ export function ChatView({
     });
   }, [cacheKey]);
 
+  const fetchWithRetry = React.useCallback(async (url: string, init: RequestInit, retries = 2): Promise<Response> => {
+    let lastErr: unknown = null;
+    for (let attempt = 0; attempt <= retries; attempt++) {
+      try {
+        const res = await fetch(url, init);
+        if (![502, 503, 504].includes(res.status) || attempt === retries) {
+          return res;
+        }
+        lastErr = new Error(`HTTP ${res.status}`);
+      } catch (err) {
+        lastErr = err;
+        if (attempt === retries) throw err;
+      }
+      await new Promise((r) => setTimeout(r, 450 * (attempt + 1)));
+    }
+    throw lastErr instanceof Error ? lastErr : new Error(String(lastErr || "Failed to fetch"));
+  }, []);
+
+  const persistCasePatch = React.useCallback(async (
+    caseIdToUpdate: string | number,
+    updates: Record<string, unknown>,
+    broadcastExtra?: { action?: "meta" | "deltaEntry"; delta?: any; newOverrides?: Record<string, unknown> }
+  ): Promise<void> => {
+    let serverErrMsg = "";
+    try {
+      const res = await fetchWithRetry(
+        `/api/cases/${encodeURIComponent(String(caseIdToUpdate))}`,
+        {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify(updates),
+        },
+        1
+      );
+      if (res.ok) return;
+      const errBody = await res.json().catch(() => null);
+      serverErrMsg = errBody?.error || `HTTP ${res.status}`;
+    } catch (err: any) {
+      serverErrMsg = err?.message || "Failed to fetch";
+    }
+
+    // Respaldo directo a Supabase si el túnel/API local falló momentáneamente
+    let lastError: any = null;
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const { error } = await supabase.from("sek_cases").update(updates).eq("id", caseIdToUpdate);
+      if (!error) {
+        await Promise.race([
+          emitCaseBroadcastClient({
+            eventType: "UPDATE",
+            action: broadcastExtra?.action || "meta",
+            caseId: String(caseIdToUpdate),
+            new: { id: caseIdToUpdate, ...(updates as Record<string, any>), ...(broadcastExtra?.newOverrides || {}) },
+            ...(broadcastExtra?.delta ? { delta: broadcastExtra.delta } : {}),
+          }),
+          new Promise<void>((r) => setTimeout(r, 350)),
+        ]);
+        return;
+      }
+      lastError = error;
+      if (attempt === 0) await new Promise((r) => setTimeout(r, 450));
+    }
+    throw new Error(lastError?.message || serverErrMsg || "No se pudo actualizar el caso");
+  }, [fetchWithRetry, supabase]);
+
   async function toggleCaso() {
     const newEstado = cerrado ? "abierto" : "cerrado";
     const alreadyRated =
@@ -2877,17 +2941,12 @@ export function ChatView({
       accepted_at: sekCase.accepted_at || new Date().toISOString(),
       closed_at: null,
     };
-    const { error } = await supabase.from("sek_cases").update(reopenUpdates).eq("id", targetId);
-    if (error) { toast.error("Error al cambiar estado"); return; }
-    await Promise.race([
-      emitCaseBroadcastClient({
-        eventType: "UPDATE",
-        action: "meta",
-        caseId: String(targetId),
-        new: { id: targetId, ...(reopenUpdates as Record<string, any>) },
-      }),
-      new Promise<void>(r => setTimeout(r, 350)),
-    ]);
+    try {
+      await persistCasePatch(targetId, reopenUpdates);
+    } catch (e: any) {
+      toast.error("Error al cambiar estado", { description: e?.message });
+      return;
+    }
     syncCaseStateAndCache(prev => ({ ...prev, estado: newEstado, tags: reopenTags as any, assigned_to: reopenUpdates.assigned_to as string }));
     toast.success(`Caso reabierto`, { description: "El caso se movió a Mi Gestión. Auto-close pausado." });
     setShowActions(false);
@@ -2944,27 +3003,16 @@ export function ChatView({
       });
 
       // 3. Cerrar el caso directamente en la base de datos (encuesta clausurada)
-      const { error: closeErr } = await supabase.from("sek_cases").update({
-        estado: "cerrado",
-        closed_at: nowIso,
-        last_message_at: nowIso,
-        last_message_preview: msg.slice(0, 200),
-      }).eq("id", targetId);
-
-      if (closeErr) throw closeErr;
-      emitCaseBroadcastClient({
-        eventType: "UPDATE",
-        action: "deltaEntry",
-        caseId: String(targetId),
-        new: {
-          id: targetId,
+      await persistCasePatch(
+        targetId,
+        {
           estado: "cerrado",
           closed_at: nowIso,
           last_message_at: nowIso,
           last_message_preview: msg.slice(0, 200),
         },
-        delta: { col: "histtecnico", entry },
-      });
+        { action: "deltaEntry", delta: { col: "histtecnico", entry } }
+      );
 
       // 4. Disparar extracción de IA en segundo plano
       fetch(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) })
@@ -3040,27 +3088,16 @@ export function ChatView({
         estadoCurr === "resuelto";
 
       if (isWhatsApp && !alreadyClosedOrSurveying) {
-        // WhatsApp manual close: guardar calificación del agente, luego iniciar encuesta
-        const { error } = await supabase
-          .from("sek_cases")
-          .update({
-            cliente: updatedCliente,
-            ...(autoProblema ? { problema: autoProblema } : {}),
-            ...(autoResolucion ? { resolucion: autoResolucion } : {}),
-          })
-          .eq("id", targetId);
-
-        if (error) throw error;
-        emitCaseBroadcastClient({
-          eventType: "UPDATE",
-          action: "meta",
-          caseId: String(targetId),
-          new: { id: targetId, cliente: updatedCliente },
+        // WhatsApp manual close: guardar calificación del agente vía servidor/respaldo, luego iniciar encuesta
+        await persistCasePatch(targetId, {
+          cliente: updatedCliente,
+          ...(autoProblema ? { problema: autoProblema } : {}),
+          ...(autoResolucion ? { resolucion: autoResolucion } : {}),
         });
 
         // Auto-extract: extraer datos del cliente de la conversación y actualizar estado local
         try {
-          const extractRes = await fetch(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) });
+          const extractRes = await fetchWithRetry(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) }, 1);
           const extractData = await extractRes.json().catch(() => ({}));
           if (extractData?.ok && extractData?.extracted) {
             const ex = extractData.extracted;
@@ -3073,14 +3110,25 @@ export function ChatView({
           }
         } catch (e) { console.warn("[confirmClose] auto-extract failed:", e); }
 
-        // Cierre ordinario: es silencioso (no envía mensajes de despedida no solicitados al cliente por WhatsApp)
-        // Si el técnico desea enviar una despedida expresa, utiliza el botón "Despedida y Cierre"
-
-        // Iniciar encuesta: envía mensaje al cliente y cambia estado a calificacion_pendiente
+        // Iniciar encuesta con reintentos automáticos; si la red falla hacia el servidor, cerrar directo para no trabar al agente
         console.log("[confirmClose] Iniciando encuesta para caso", targetId, "canal:", sekCase.canal);
-        const surveyRes = await fetch(`/api/cases/${targetId}/start-survey`, { method: "POST" });
-        const surveyData = await surveyRes.json().catch(() => ({}));
-        console.log("[confirmClose] start-survey response:", surveyRes.status, surveyData);
+        let surveyRes: Response | null = null;
+        let surveyData: any = {};
+        try {
+          surveyRes = await fetchWithRetry(`/api/cases/${targetId}/start-survey`, { method: "POST" }, 2);
+          surveyData = await surveyRes.json().catch(() => ({}));
+          console.log("[confirmClose] start-survey response:", surveyRes.status, surveyData);
+        } catch (surveyErr: any) {
+          console.warn("[confirmClose] start-survey fetch falló tras reintentos, aplicando cierre directo:", surveyErr?.message);
+          await persistCasePatch(targetId, { estado: "cerrado", closed_at: new Date().toISOString(), cliente: updatedCliente });
+          modalShownRef.current = true;
+          prevEstadoRef.current = "cerrado";
+          syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
+          toast.success("Caso cerrado");
+          setShowRatingModal(false);
+          fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) }).catch(() => {});
+          return;
+        }
 
         // Modo No Atendido o encuesta desactivada: el endpoint cerró el caso sin encuesta
         if (surveyData?.skipped === "unattended_mode" || surveyData?.skipped === "survey_disabled") {
@@ -3089,7 +3137,7 @@ export function ChatView({
           syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
           toast.success("Caso cerrado");
           setShowRatingModal(false);
-          fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) });
+          fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) }).catch(() => {});
           return;
         }
 
@@ -3102,7 +3150,7 @@ export function ChatView({
         syncCaseStateAndCache(prev => ({ ...prev, estado: "calificacion_pendiente", cliente: updatedCliente }));
         toast.success("Encuesta enviada al cliente por WhatsApp");
         setShowRatingModal(false);
-        fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) });
+        fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) }).catch(() => {});
 
         // Auto-extract IA: analizar chat en segundo plano y extraer cliente/marca/modelo/problema
         fetch(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) })
@@ -3122,21 +3170,10 @@ export function ChatView({
         }
       } else if (isWhatsApp && alreadyClosedOrSurveying) {
         // Caso ya cerrado o en calificacion_pendiente (despedida/inactividad/auto-close/ia-agent): solo guardar calificación del agente
-        const { error } = await supabase
-          .from("sek_cases")
-          .update({
-            cliente: updatedCliente,
-            ...(autoProblema ? { problema: autoProblema } : {}),
-            ...(autoResolucion ? { resolucion: autoResolucion } : {}),
-          })
-          .eq("id", targetId);
-
-        if (error) throw error;
-        emitCaseBroadcastClient({
-          eventType: "UPDATE",
-          action: "meta",
-          caseId: String(targetId),
-          new: { id: targetId, cliente: updatedCliente },
+        await persistCasePatch(targetId, {
+          cliente: updatedCliente,
+          ...(autoProblema ? { problema: autoProblema } : {}),
+          ...(autoResolucion ? { resolucion: autoResolucion } : {}),
         });
 
         modalShownRef.current = true;
@@ -3146,33 +3183,21 @@ export function ChatView({
         fetch(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) })
           .catch(e => console.warn("[confirmClose] auto-extract:", e));
         setShowRatingModal(false);
-        fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) });
+        fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) }).catch(() => {});
       } else {
         // No-WhatsApp: cierre directo como antes
         const closedAtIso = new Date().toISOString();
-        const { error } = await supabase
-          .from("sek_cases")
-          .update({
-            estado: "cerrado",
-            cliente: updatedCliente,
-            closed_at: closedAtIso,
-            ...(autoProblema ? { problema: autoProblema } : {}),
-            ...(autoResolucion ? { resolucion: autoResolucion } : {}),
-          })
-          .eq("id", targetId);
-
-        if (error) throw error;
-
-        emitCaseBroadcastClient({
-          eventType: "UPDATE",
-          action: "meta",
-          caseId: String(targetId),
-          new: { id: targetId, estado: "cerrado", closed_at: closedAtIso, cliente: updatedCliente },
+        await persistCasePatch(targetId, {
+          estado: "cerrado",
+          cliente: updatedCliente,
+          closed_at: closedAtIso,
+          ...(autoProblema ? { problema: autoProblema } : {}),
+          ...(autoResolucion ? { resolucion: autoResolucion } : {}),
         });
 
         // Auto-extract: extraer datos del cliente de la conversación y actualizar estado local
         try {
-          const extractRes = await fetch(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) });
+          const extractRes = await fetchWithRetry(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) }, 1);
           const extractData = await extractRes.json().catch(() => ({}));
           if (extractData?.ok && extractData?.extracted) {
             const ex = extractData.extracted;
@@ -3190,7 +3215,7 @@ export function ChatView({
         syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
         toast.success("Caso cerrado y cliente calificado");
         setShowRatingModal(false);
-        fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) });
+        fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) }).catch(() => {});
 
         if (!skipRating && clientRating < 2) {
           const cedula = (sekCase.cliente as any)?.cedula;
