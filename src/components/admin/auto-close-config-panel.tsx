@@ -58,6 +58,7 @@ export function AutoCloseConfigPanel() {
   const [holidayMsg, setHolidayMsg] = useState<string>(DEFAULT_HOLIDAY_MESSAGE);
   const [holidayMsgDirty, setHolidayMsgDirty] = useState<boolean>(false);
   const [seasonalMsg, setSeasonalMsg] = useState<string>(DEFAULT_SEASONAL_CLOSURE_MSG);
+  const [seasonalMsgDirty, setSeasonalMsgDirty] = useState<boolean>(false);
   const [seasonalStart, setSeasonalStart] = useState<string>("");
   const [seasonalEnd, setSeasonalEnd] = useState<string>("");
   const [showAfterHoursEditor, setShowAfterHoursEditor] = useState<boolean>(false);
@@ -131,6 +132,21 @@ export function AutoCloseConfigPanel() {
       .finally(() => setLoading(false));
   }, []);
 
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<{ source?: string; holidayMessage?: string; seasonalMessage?: string }>).detail;
+      if (!detail || detail.source === "right") return;
+      if (typeof detail.holidayMessage === "string" && !holidayMsgDirty) {
+        setHolidayMsg(detail.holidayMessage);
+      }
+      if (typeof detail.seasonalMessage === "string" && !seasonalMsgDirty) {
+        setSeasonalMsg(detail.seasonalMessage);
+      }
+    };
+    window.addEventListener("sekunet-schedule-sync", onSync);
+    return () => window.removeEventListener("sekunet-schedule-sync", onSync);
+  }, [holidayMsgDirty, seasonalMsgDirty]);
+
   const handleToggle = () => {
     setEnabled((prev) => !prev);
     setHasChanges(true);
@@ -168,7 +184,7 @@ export function AutoCloseConfigPanel() {
             mode: afterHoursMode,
             message: afterHoursMsg,
             ...(holidayMsgDirty ? { holiday_message: holidayMsg } : {}),
-            seasonal_message: seasonalMsg,
+            ...(seasonalMsgDirty ? { seasonal_message: seasonalMsg } : {}),
             seasonal_start: seasonalStart || null,
             seasonal_end: seasonalEnd || null,
           },
@@ -195,7 +211,17 @@ export function AutoCloseConfigPanel() {
       }
 
       setHasChanges(false);
+      window.dispatchEvent(
+        new CustomEvent("sekunet-schedule-sync", {
+          detail: {
+            source: "right",
+            ...(holidayMsgDirty ? { holidayMessage: holidayMsg } : {}),
+            ...(seasonalMsgDirty ? { seasonalMessage: seasonalMsg } : {}),
+          },
+        })
+      );
       setHolidayMsgDirty(false);
+      setSeasonalMsgDirty(false);
       toast.success("Configuración guardada exitosamente.");
     } catch (err: any) {
       toast.error(err.message || "Error al guardar configuración");
@@ -610,7 +636,7 @@ export function AutoCloseConfigPanel() {
                 <p className="text-[10px] text-muted-foreground leading-snug">
                   {seasonalStart || seasonalEnd
                     ? "Mientras la fecha actual (hora Costa Rica) esté dentro del rango, responderá con esta plantilla todo el día; fuera del rango vuelve al horario normal."
-                    : "Con fechas vacías: respeta el horario normal L-V 7:30-17:00 hoy, y usa esta plantilla festiva únicamente en los Feriados y Fechas especiales activos de la izquierda."}
+                    : "Con fechas vacías: las fechas marcadas como ESPECIAL en el panel izquierdo usan esta plantilla automáticamente, y los feriados OBLIGATORIO/NO OBLIG. usan la plantilla de Feriados."}
                 </p>
               </div>
             )}
@@ -669,6 +695,7 @@ export function AutoCloseConfigPanel() {
                     onClick={() => {
                       if (afterHoursMode === "holiday_season") {
                         setSeasonalMsg(DEFAULT_SEASONAL_CLOSURE_MSG);
+                        setSeasonalMsgDirty(true);
                       } else if (afterHoursMode === "holidays") {
                         setHolidayMsg(DEFAULT_HOLIDAY_MESSAGE);
                         setHolidayMsgDirty(true);
@@ -695,6 +722,7 @@ export function AutoCloseConfigPanel() {
                   onChange={(e) => {
                     if (afterHoursMode === "holiday_season") {
                       setSeasonalMsg(e.target.value);
+                      setSeasonalMsgDirty(true);
                     } else if (afterHoursMode === "holidays") {
                       setHolidayMsg(e.target.value);
                       setHolidayMsgDirty(true);

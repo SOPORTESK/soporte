@@ -97,7 +97,23 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const supabase = getSupabaseAdmin();
 
-    const afterHours = normalizeAfterHoursConfig(body?.after_hours);
+    let existingParsed: any = {};
+    if (typeof body?.after_hours?.seasonal_message !== "string") {
+      const { data: existingRow } = await supabase
+        .from("sek_app_settings")
+        .select("value")
+        .eq("key", "after_hours_config")
+        .maybeSingle();
+      if (existingRow?.value) {
+        try {
+          existingParsed = typeof existingRow.value === "string" ? JSON.parse(existingRow.value) : existingRow.value;
+        } catch {}
+      }
+    }
+    const afterHours = normalizeAfterHoursConfig({
+      ...existingParsed,
+      ...(body?.after_hours || {}),
+    });
     const holidayMsgToSave =
       typeof body?.after_hours?.holiday_message === "string"
         ? (body.after_hours.holiday_message.trim() || DEFAULT_HOLIDAY_MESSAGE)

@@ -84,18 +84,15 @@ export function isSeasonalClosureActiveToday(
 
 /**
  * Selecciona la plantilla correcta cuando el día actual coincide con un feriado o fecha especial activo.
- * - "holiday_season": usa siempre seasonal_message en todas las fechas activas.
  * - "holidays": usa siempre la plantilla de feriados con {feriado}.
- * - "normal": usa seasonal_message para fechas personalizadas (ESPECIAL) y la plantilla de feriados para días de ley.
+ * - "normal" o "holiday_season" (sin rango activo): fechas ESPECIAL (isCustom) usan seasonal_message
+ *   y los feriados de ley (OBLIGATORIO / NO OBLIG.) usan la plantilla de feriados con {feriado}.
  */
 export function resolveHolidayReplyMessage(
   cfg: AfterHoursConfig,
   holiday: Pick<HolidayItem, "name" | "isCustom">,
   holidayTemplate?: string | null
 ): string {
-  if (cfg.mode === "holiday_season") {
-    return cfg.seasonal_message;
-  }
   if (cfg.mode === "holidays") {
     return formatHolidayMessage(holidayTemplate, holiday.name);
   }

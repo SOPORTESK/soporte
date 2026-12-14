@@ -11,6 +11,7 @@ import {
   getCurrentYearCR,
   getDateStrCR,
 } from "@/lib/cr-holidays";
+import { DEFAULT_SEASONAL_CLOSURE_MSG } from "@/lib/after-hours";
 
 const DAYS_LIST = [
   { id: 1, label: "Lun", full: "Lunes" },
@@ -31,8 +32,12 @@ export function CompanySchedulePanel() {
   const [toleranceMinutes, setToleranceMinutes] = useState<number>(3);
   const [holidays, setHolidays] = useState<HolidayItem[]>(() => getCostaRicaHolidays(getCurrentYearCR()));
   const [holidayMessage, setHolidayMessage] = useState<string>(DEFAULT_HOLIDAY_MESSAGE);
+  const [holidayMsgDirty, setHolidayMsgDirty] = useState<boolean>(false);
+  const [seasonalMessage, setSeasonalMessage] = useState<string>(DEFAULT_SEASONAL_CLOSURE_MSG);
+  const [seasonalMsgDirty, setSeasonalMsgDirty] = useState<boolean>(false);
   const [holidaysOpen, setHolidaysOpen] = useState<boolean>(false);
   const [showHolidayMsgEditor, setShowHolidayMsgEditor] = useState<boolean>(false);
+  const [showSeasonalMsgEditor, setShowSeasonalMsgEditor] = useState<boolean>(false);
   const [addingHoliday, setAddingHoliday] = useState<boolean>(false);
   const [newHolidayDate, setNewHolidayDate] = useState<string>("");
   const [newHolidayName, setNewHolidayName] = useState<string>("");
@@ -53,11 +58,27 @@ export function CompanySchedulePanel() {
           if (data.toleranceMinutes) setToleranceMinutes(Number(data.toleranceMinutes));
           if (Array.isArray(data.holidays)) setHolidays(normalizeHolidays(data.holidays));
           if (typeof data.holidayMessage === "string" && data.holidayMessage.trim()) setHolidayMessage(data.holidayMessage);
+          if (typeof data.seasonalMessage === "string" && data.seasonalMessage.trim()) setSeasonalMessage(data.seasonalMessage);
         }
       })
       .catch((err) => console.error("Error loading schedule:", err))
       .finally(() => setLoading(false));
   }, []);
+
+  useEffect(() => {
+    const onSync = (e: Event) => {
+      const detail = (e as CustomEvent<{ source?: string; holidayMessage?: string; seasonalMessage?: string }>).detail;
+      if (!detail || detail.source === "left") return;
+      if (typeof detail.holidayMessage === "string" && !holidayMsgDirty) {
+        setHolidayMessage(detail.holidayMessage);
+      }
+      if (typeof detail.seasonalMessage === "string" && !seasonalMsgDirty) {
+        setSeasonalMessage(detail.seasonalMessage);
+      }
+    };
+    window.addEventListener("sekunet-schedule-sync", onSync);
+    return () => window.removeEventListener("sekunet-schedule-sync", onSync);
+  }, [holidayMsgDirty, seasonalMsgDirty]);
 
   const handleToggleDay = (id: number) => {
     setWorkDays((prev) => {
@@ -154,11 +175,23 @@ export function CompanySchedulePanel() {
           toleranceMinutes,
           holidays,
           holidayMessage,
+          ...(seasonalMsgDirty ? { seasonalMessage } : {}),
         }),
       });
 
       if (res.ok) {
         setSavedSuccess(true);
+        setHolidayMsgDirty(false);
+        setSeasonalMsgDirty(false);
+        window.dispatchEvent(
+          new CustomEvent("sekunet-schedule-sync", {
+            detail: {
+              source: "left",
+              holidayMessage,
+              ...(seasonalMsgDirty ? { seasonalMessage } : {}),
+            },
+          })
+        );
         toast.success("Rango de horario operativo guardado con éxito en el servidor");
         try {
           localStorage.setItem("sekunet_activity_schedule_start", scheduleStart);
@@ -314,7 +347,7 @@ export function CompanySchedulePanel() {
                     <div className="border-t border-border/50 bg-background/40">
                       <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border/40 bg-muted/15 flex-wrap">
                         <span className="text-[11px] text-muted-foreground">
-                          Desactivá el interruptor si ese feriado se trabaja con normalidad.
+                          Desactivá el interruptor si se trabaja normal. Los días ESPECIAL envían la plantilla de Temporada festiva.
                         </span>
                         <div className="flex items-center gap-1 text-[10px]">
                           <span className="text-muted-foreground mr-1">Rápido:</span>
@@ -363,7 +396,10 @@ export function CompanySchedulePanel() {
                                     {h.name}
                                   </span>
                                   {h.isCustom ? (
-                                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/25 shrink-0">
+                                    <span
+                                      title="Sincronizado automáticamente con la plantilla de Temporada festiva"
+                                      className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/25 shrink-0"
+                                    >
                                       Especial
                                     </span>
                                   ) : (
@@ -500,6 +536,7 @@ export function CompanySchedulePanel() {
                                 type="button"
                                 onClick={() => {
                                   setHolidayMessage(DEFAULT_HOLIDAY_MESSAGE);
+                                  setHolidayMsgDirty(true);
                                   toast.info("Mensaje de feriados restablecido");
                                 }}
                                 className="inline-flex items-center gap-1 text-[10px] font-bold text-muted-foreground hover:text-foreground px-2 py-0.5 rounded-md hover:bg-muted transition-colors cursor-pointer"
@@ -510,10 +547,66 @@ export function CompanySchedulePanel() {
                             </div>
                             <textarea
                               value={holidayMessage}
-                              onChange={(e) => setHolidayMessage(e.target.value)}
+                              onChange={(e) => {
+                                setHolidayMessage(e.target.value);
+                                setHolidayMsgDirty(true);
+                              }}
                               rows={4}
                               className="w-full text-xs rounded-lg border border-border bg-card p-2.5 focus:outline-none focus:border-violet-500 resize-none leading-relaxed"
                               placeholder="Escriba el mensaje para días feriados..."
+                            />
+                          </div>
+                        )}
+                      </div>
+
+                      {/* MENSAJE AUTOMÁTICO PARA FECHAS ESPECIALES (SINCRONIZADO CON TEMPORADA FESTIVA) */}
+                      <div className="border-t border-border/40 bg-amber-500/5">
+                        <button
+                          type="button"
+                          onClick={() => setShowSeasonalMsgEditor((v) => !v)}
+                          className="w-full flex items-center justify-between px-3.5 py-2 text-left text-xs font-semibold text-foreground hover:bg-muted/30 transition-colors cursor-pointer"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            <Sparkles className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+                            <span className="truncate">Mensaje fechas ESPECIAL (Temporada festiva)</span>
+                            <span className="text-[10px] text-muted-foreground font-normal shrink-0">
+                              ({seasonalMessage.length} caracteres)
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground shrink-0">
+                            <span>{showSeasonalMsgEditor ? "Ocultar" : "Personalizar"}</span>
+                            <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${showSeasonalMsgEditor ? "rotate-180" : ""}`} />
+                          </div>
+                        </button>
+
+                        {showSeasonalMsgEditor && (
+                          <div className="px-3.5 pb-3 pt-1.5 border-t border-border/30 space-y-2">
+                            <div className="flex items-center justify-between gap-2 flex-wrap">
+                              <span className="text-[10px] text-muted-foreground font-semibold">
+                                Sincronizado con &quot;Temporada festiva&quot;: se envía en todos los días marcados como <span className="text-sky-400 font-bold">ESPECIAL</span>.
+                              </span>
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setSeasonalMessage(DEFAULT_SEASONAL_CLOSURE_MSG);
+                                  setSeasonalMsgDirty(true);
+                                  toast.info("Mensaje de temporada festiva restablecido");
+                                }}
+                                className="inline-flex items-center gap-1 text-[10px] font-bold text-muted-foreground hover:text-foreground px-2 py-0.5 rounded-md hover:bg-muted transition-colors cursor-pointer"
+                              >
+                                <RotateCcw className="h-2.5 w-2.5" />
+                                Restablecer
+                              </button>
+                            </div>
+                            <textarea
+                              value={seasonalMessage}
+                              onChange={(e) => {
+                                setSeasonalMessage(e.target.value);
+                                setSeasonalMsgDirty(true);
+                              }}
+                              rows={4}
+                              className="w-full text-xs rounded-lg border border-border bg-card p-2.5 focus:outline-none focus:border-amber-500 resize-none leading-relaxed"
+                              placeholder="Escriba el mensaje para fechas ESPECIAL / temporada festiva..."
                             />
                           </div>
                         )}

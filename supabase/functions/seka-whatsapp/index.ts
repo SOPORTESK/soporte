@@ -1225,11 +1225,9 @@ Deno.serve(async (req: Request) => {
     const chosenMsgHorario = seasonalActive
       ? seasonalMsg
       : activeHoliday
-        ? (afterHoursMode === "holiday_season"
-            ? seasonalMsg
-            : afterHoursMode === "holidays" || !activeHoliday.isCustom
-              ? holidayTemplate.replace(/\{feriado\}/gi, activeHoliday.name || "día feriado")
-              : seasonalMsg)
+        ? (afterHoursMode === "holidays" || !activeHoliday.isCustom
+            ? holidayTemplate.replace(/\{feriado\}/gi, activeHoliday.name || "día feriado")
+            : seasonalMsg)
         : msgHorario;
 
     if (afterHoursEnabled && (seasonalActive || Boolean(activeHoliday) || !isOpenNowCR())) {

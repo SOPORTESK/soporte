@@ -1549,11 +1549,9 @@ Deno.serve(async (req) => {
     const chosenOffMsg = seasonalActive
       ? seasonalMsg
       : activeHoliday
-        ? (afterHoursMode === "holiday_season"
-            ? seasonalMsg
-            : afterHoursMode === "holidays" || !activeHoliday.isCustom
-              ? holidayTemplate.replace(/\{feriado\}/gi, activeHoliday.name || "día feriado")
-              : seasonalMsg)
+        ? (afterHoursMode === "holidays" || !activeHoliday.isCustom
+            ? holidayTemplate.replace(/\{feriado\}/gi, activeHoliday.name || "día feriado")
+            : seasonalMsg)
         : offMsg;
 
     if (afterHoursActive && (seasonalActive || Boolean(activeHoliday) || !isWithinBusinessHours()) && !isTestAccount && !isSimulator) {

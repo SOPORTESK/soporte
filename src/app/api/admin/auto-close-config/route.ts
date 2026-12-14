@@ -165,7 +165,23 @@ export async function POST(req: NextRequest) {
         ? (body.after_hours.holiday_message.trim() || DEFAULT_HOLIDAY_MESSAGE)
         : null;
     if (body.after_hours) {
-      const afterHoursToSave = normalizeAfterHoursConfig(body.after_hours);
+      let existingParsed: any = {};
+      if (typeof body.after_hours.seasonal_message !== "string") {
+        const { data: existingRow } = await supabase
+          .from("sek_app_settings")
+          .select("value")
+          .eq("key", "after_hours_config")
+          .maybeSingle();
+        if (existingRow?.value) {
+          try {
+            existingParsed = typeof existingRow.value === "string" ? JSON.parse(existingRow.value) : existingRow.value;
+          } catch {}
+        }
+      }
+      const afterHoursToSave = normalizeAfterHoursConfig({
+        ...existingParsed,
+        ...body.after_hours,
+      });
       savedAfterHours = {
         ...afterHoursToSave,
         ...(holidayMsgToSave !== null ? { holiday_message: holidayMsgToSave } : {}),
