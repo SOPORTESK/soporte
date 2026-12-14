@@ -1,0 +1,92 @@
+import { getDateStrCR } from "@/lib/cr-holidays";
+
+export type AfterHoursMode = "normal" | "holiday_season";
+
+export interface AfterHoursConfig {
+  enabled: boolean;
+  mode: AfterHoursMode;
+  message: string;
+  seasonal_message: string;
+  seasonal_start: string | null;
+  seasonal_end: string | null;
+}
+
+export const DEFAULT_AFTER_HOURS_MSG =
+  "Gracias por contactarnos.\n\nEn este momento nos encontramos fuera de nuestro horario de atención.\n\nLe invitamos a comunicarse con nosotros en nuestro horario de servicio, de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+
+export const DEFAULT_SEASONAL_CLOSURE_MSG =
+  "Gracias por contactarnos.\n\nEn este momento nos encontramos cerrados por motivo de cierre de temporada festiva.\n\nCon gusto le atenderemos nuevamente a nuestro regreso, en nuestro horario habitual de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+
+export const DEFAULT_AFTER_HOURS_CONFIG: AfterHoursConfig = {
+  enabled: false,
+  mode: "normal",
+  message: DEFAULT_AFTER_HOURS_MSG,
+  seasonal_message: DEFAULT_SEASONAL_CLOSURE_MSG,
+  seasonal_start: null,
+  seasonal_end: null,
+};
+
+const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+
+export function sanitizeDateOpt(raw: unknown): string | null {
+  const s = typeof raw === "string" ? raw.trim() : "";
+  return DATE_RE.test(s) ? s : null;
+}
+
+export function normalizeAfterHoursConfig(raw: any): AfterHoursConfig {
+  const mode: AfterHoursMode = raw?.mode === "holiday_season" ? "holiday_season" : "normal";
+  const message =
+    typeof raw?.message === "string" && raw.message.trim()
+      ? raw.message.trim()
+      : DEFAULT_AFTER_HOURS_MSG;
+  const seasonalMessage =
+    typeof raw?.seasonal_message === "string" && raw.seasonal_message.trim()
+      ? raw.seasonal_message.trim()
+      : DEFAULT_SEASONAL_CLOSURE_MSG;
+  let seasonalStart = sanitizeDateOpt(raw?.seasonal_start);
+  let seasonalEnd = sanitizeDateOpt(raw?.seasonal_end);
+
+  if (seasonalStart && seasonalEnd && seasonalEnd < seasonalStart) {
+    [seasonalStart, seasonalEnd] = [seasonalEnd, seasonalStart];
+  }
+
+  return {
+    enabled: Boolean(raw?.enabled),
+    mode,
+    message,
+    seasonal_message: seasonalMessage,
+    seasonal_start: seasonalStart,
+    seasonal_end: seasonalEnd,
+  };
+}
+
+/**
+ * Determina si el cierre por temporada festiva aplica en la fecha CR dada.
+ * Si no hay fechas configuradas y el modo es "holiday_season", aplica 24/7 hasta cambiarlo.
+ * Si hay fechas Desde/Hasta, aplica de forma inclusiva dentro del rango.
+ */
+export function isSeasonalClosureActiveToday(
+  cfg: AfterHoursConfig,
+  todayCR: string = getDateStrCR()
+): boolean {
+  if (cfg.mode !== "holiday_season") return false;
+  if (cfg.seasonal_start && todayCR < cfg.seasonal_start) return false;
+  if (cfg.seasonal_end && todayCR > cfg.seasonal_end) return false;
+  return true;
+}
+
+const g = globalThis as typeof globalThis & {
+  __sekAfterHoursCache?: { config: AfterHoursConfig; ts: number };
+};
+
+export function getCachedAfterHoursConfig(): { config: AfterHoursConfig; ts: number } | undefined {
+  return g.__sekAfterHoursCache;
+}
+
+export function setCachedAfterHoursConfig(config: AfterHoursConfig): void {
+  g.__sekAfterHoursCache = { config, ts: Date.now() };
+}
+
+export function clearCachedAfterHoursConfig(): void {
+  g.__sekAfterHoursCache = undefined;
+}

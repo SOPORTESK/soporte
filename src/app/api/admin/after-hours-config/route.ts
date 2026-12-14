@@ -1,13 +1,14 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import {
+  DEFAULT_AFTER_HOURS_CONFIG,
+  normalizeAfterHoursConfig,
+  clearCachedAfterHoursConfig,
+} from "@/lib/after-hours";
 
 export const runtime = "nodejs";
 
-const DEFAULT_AFTER_HOURS = {
-  enabled: false,
-  message:
-    "Estimado cliente, en este momento nos encontramos fuera de nuestro horario de atención. Con gusto le daremos respuesta en cuanto iniciemos nuestra próxima jornada laboral. ¡Gracias por contactar a Sekunet!",
-};
+const DEFAULT_AFTER_HOURS = DEFAULT_AFTER_HOURS_CONFIG;
 
 const DEFAULT_DAILY_CLOSE = {
   enabled: false,
@@ -39,6 +40,7 @@ export async function GET() {
       .in("key", ["after_hours_config", "daily_close_config"]);
 
     if (error) throw error;
+    clearCachedAfterHoursConfig();
 
     let afterHours = { ...DEFAULT_AFTER_HOURS };
     let dailyClose = { ...DEFAULT_DAILY_CLOSE };
@@ -49,10 +51,7 @@ export async function GET() {
         try {
           const parsed = typeof row.value === "string" ? JSON.parse(row.value) : row.value;
           if (row.key === "after_hours_config" && parsed) {
-            afterHours = {
-              enabled: Boolean(parsed.enabled),
-              message: parsed.message || DEFAULT_AFTER_HOURS.message,
-            };
+            afterHours = normalizeAfterHoursConfig(parsed);
           } else if (row.key === "daily_close_config" && parsed) {
             const isDailyEnabled = parsed.local_enabled !== undefined ? Boolean(parsed.local_enabled) : Boolean(parsed.enabled);
             dailyClose = {
@@ -91,10 +90,7 @@ export async function POST(req: NextRequest) {
     const body = await req.json();
     const supabase = getSupabaseAdmin();
 
-    const afterHours = {
-      enabled: Boolean(body?.after_hours?.enabled),
-      message: String(body?.after_hours?.message || DEFAULT_AFTER_HOURS.message).trim(),
-    };
+    const afterHours = normalizeAfterHoursConfig(body?.after_hours);
 
     const dailyUserEnabled = Boolean(body?.daily_close?.enabled);
     const dailyClose = {
@@ -133,6 +129,7 @@ export async function POST(req: NextRequest) {
       .upsert(upserts, { onConflict: "key" });
 
     if (error) throw error;
+    clearCachedAfterHoursConfig();
 
     return NextResponse.json({
       success: true,

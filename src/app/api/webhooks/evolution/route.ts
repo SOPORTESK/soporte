@@ -10,6 +10,14 @@ import { publishOracleEvent } from "@/lib/oracle-realtime";
 import { isInvalidVendorStr } from "@/lib/utils";
 import { isContactBlocked } from "@/lib/blocked-contacts";
 import { getDateStrCR, findActiveHoliday, normalizeHolidays, HolidayItem, DEFAULT_HOLIDAY_MESSAGE, formatHolidayMessage } from "@/lib/cr-holidays";
+import {
+  AfterHoursConfig,
+  DEFAULT_AFTER_HOURS_CONFIG,
+  normalizeAfterHoursConfig,
+  isSeasonalClosureActiveToday,
+  getCachedAfterHoursConfig,
+  setCachedAfterHoursConfig,
+} from "@/lib/after-hours";
 
 async function preAnalyzeCaseAttachment(
   supabase: any,
@@ -97,7 +105,6 @@ function isOpenNowCR(): boolean {
 const CONFIG_CACHE_TTL_MS = 60_000;
 let flowConfigCache: { settings?: { typingDelayMs?: number; betweenMessagesDelayMs?: number }; nodes: any[]; ts: number } | null = null;
 let modoNoAtendidoCache: { value: boolean; ts: number } | null = null;
-let afterHoursConfigCache: { enabled: boolean; message: string; ts: number } | null = null;
 let scheduleHolidaysCache: { holidays: HolidayItem[]; holidayMessage: string; ts: number } | null = null;
 
 async function getScheduleHolidaysCached(supabase: any): Promise<{ holidays: HolidayItem[]; holidayMessage: string }> {
@@ -128,14 +135,20 @@ async function getScheduleHolidaysCached(supabase: any): Promise<{ holidays: Hol
   }
 }
 
-async function getOpenStatusCR(supabase: any): Promise<{ isOpen: boolean; holiday: HolidayItem | null; holidayMessage: string }> {
+async function getOpenStatusCR(
+  supabase: any,
+  afterHoursCfg?: AfterHoursConfig
+): Promise<{ isOpen: boolean; seasonalActive: boolean; holiday: HolidayItem | null; holidayMessage: string }> {
   const todayCR = getDateStrCR();
+  if (afterHoursCfg && isSeasonalClosureActiveToday(afterHoursCfg, todayCR)) {
+    return { isOpen: false, seasonalActive: true, holiday: null, holidayMessage: DEFAULT_HOLIDAY_MESSAGE };
+  }
   const { holidays, holidayMessage } = await getScheduleHolidaysCached(supabase);
   const holiday = findActiveHoliday(todayCR, holidays);
   if (holiday) {
-    return { isOpen: false, holiday, holidayMessage };
+    return { isOpen: false, seasonalActive: false, holiday, holidayMessage };
   }
-  return { isOpen: isOpenNowCR(), holiday: null, holidayMessage };
+  return { isOpen: isOpenNowCR(), seasonalActive: false, holiday: null, holidayMessage };
 }
 
 async function getFlowConfigCached(supabase: any): Promise<{ settings?: { typingDelayMs?: number; betweenMessagesDelayMs?: number }; nodes: any[] }> {
@@ -180,10 +193,11 @@ async function getModoNoAtendidoCached(supabase: any): Promise<boolean> {
   }
 }
 
-// El mensaje y activación de fuera de horario se gestionan desde sek_app_settings (after_hours_config)
-async function getFueraHorarioConfig(supabase: any): Promise<{ enabled: boolean; message: string }> {
-  if (afterHoursConfigCache && Date.now() - afterHoursConfigCache.ts < CONFIG_CACHE_TTL_MS) {
-    return { enabled: afterHoursConfigCache.enabled, message: afterHoursConfigCache.message };
+// El mensaje, tipo de cierre y activación de fuera de horario se gestionan desde sek_app_settings (after_hours_config)
+async function getFueraHorarioConfig(supabase: any): Promise<AfterHoursConfig> {
+  const cached = getCachedAfterHoursConfig();
+  if (cached && Date.now() - cached.ts < CONFIG_CACHE_TTL_MS) {
+    return cached.config;
   }
   try {
     const { data: settingRow } = await supabase
@@ -195,31 +209,23 @@ async function getFueraHorarioConfig(supabase: any): Promise<{ enabled: boolean;
     if (settingRow?.value) {
       const parsed = typeof settingRow.value === "string" ? JSON.parse(settingRow.value) : settingRow.value;
       if (parsed) {
-        const res = {
-          enabled: Boolean(parsed.enabled),
-          message: parsed.message || MSG_HORARIO,
-          ts: Date.now(),
-        };
-        afterHoursConfigCache = res;
-        return { enabled: res.enabled, message: res.message };
+        const res = normalizeAfterHoursConfig(parsed);
+        setCachedAfterHoursConfig(res);
+        return res;
       }
     }
 
     const flowCfg = await getFlowConfigCached(supabase);
     const node = flowCfg.nodes?.find((n: any) => n.id === "fuera_horario");
-    const res = { enabled: false, message: node?.data?.message || MSG_HORARIO, ts: Date.now() };
-    afterHoursConfigCache = res;
-    return { enabled: res.enabled, message: res.message };
+    const res = normalizeAfterHoursConfig({
+      enabled: false,
+      message: node?.data?.message || MSG_HORARIO,
+    });
+    setCachedAfterHoursConfig(res);
+    return res;
   } catch {
-    return afterHoursConfigCache
-      ? { enabled: afterHoursConfigCache.enabled, message: afterHoursConfigCache.message }
-      : { enabled: false, message: MSG_HORARIO };
+    return cached?.config || { ...DEFAULT_AFTER_HOURS_CONFIG, message: MSG_HORARIO };
   }
-}
-
-async function getFueraHorarioMsg(supabase: any): Promise<string> {
-  const cfg = await getFueraHorarioConfig(supabase);
-  return cfg.message;
 }
 
 // Map global para trackear mensajes procesados recientemente (evita duplicados)
@@ -2981,11 +2987,13 @@ export async function POST(req: NextRequest) {
 
       const hasKnownData = !!(knownClient.nombre || knownClient.correo || knownClient.cuenta);
 
-      // ── Fuera de horario o día feriado activo: configurable desde panel admin ──
+      // ── Fuera de horario, temporada festiva o día feriado activo: configurable desde panel admin ──
       const afterHoursCfg = await getFueraHorarioConfig(supabase);
-      const openStatus = await getOpenStatusCR(supabase);
+      const openStatus = await getOpenStatusCR(supabase, afterHoursCfg);
       if ((afterHoursCfg.enabled || modoNoAtendido) && (!openStatus.isOpen || isHistoricalSync)) {
-        if (openStatus.holiday) {
+        if (openStatus.seasonalActive) {
+          console.log("[evo-webhook] Cierre por temporada festiva activo — aplicando plantilla festiva");
+        } else if (openStatus.holiday) {
           console.log(`[evo-webhook] Día feriado activo (${openStatus.holiday.name} - ${openStatus.holiday.date}) — aplicando respuesta fuera de horario`);
         }
         if (recentAfterHoursCaseId) {
@@ -3088,9 +3096,11 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ ok: true, unattended: true, fueraHorario: true, reused: true });
           }
           if (!isHistoricalSync) {
-            const msgHorario = openStatus.holiday
-              ? formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name)
-              : await getFueraHorarioMsg(supabase);
+            const msgHorario = openStatus.seasonalActive
+              ? afterHoursCfg.seasonal_message
+              : openStatus.holiday
+                ? formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name)
+                : afterHoursCfg.message;
             const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
             const clientTimeMs = new Date(msgTime).getTime();
             await supabase.rpc("sek_append_hist", {
@@ -3129,9 +3139,11 @@ export async function POST(req: NextRequest) {
         }
 
         // Respaldo: función SQL no instalada.
-        const msgHorario = openStatus.holiday
-          ? formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name)
-          : await getFueraHorarioMsg(supabase);
+        const msgHorario = openStatus.seasonalActive
+          ? afterHoursCfg.seasonal_message
+          : openStatus.holiday
+            ? formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name)
+            : afterHoursCfg.message;
         const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
         const clientTimeMs = new Date(msgTime).getTime();
         const horarioEntry = {

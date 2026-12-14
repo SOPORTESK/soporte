@@ -1,5 +1,10 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import {
+  DEFAULT_AFTER_HOURS_CONFIG,
+  normalizeAfterHoursConfig,
+  clearCachedAfterHoursConfig,
+} from "@/lib/after-hours";
 
 export const runtime = "nodejs";
 
@@ -10,11 +15,7 @@ const DEFAULT_CONFIG = {
     "Debido a que no hemos recibido respuesta, vamos a cerrar esta conversación. Si necesita ayuda, con gusto le atendemos. ¡Que tenga un buen día!",
 };
 
-const DEFAULT_AFTER_HOURS = {
-  enabled: false,
-  message:
-    "Gracias por contactarnos.\n\nEn este momento nos encontramos fuera de nuestro horario de atención.\n\nLe invitamos a comunicarse con nosotros en nuestro horario de servicio, de lunes a viernes, de 7:30 a. m. a 5:00 p. m.",
-};
+const DEFAULT_AFTER_HOURS = DEFAULT_AFTER_HOURS_CONFIG;
 
 const DEFAULT_DAILY_CLOSE = {
   enabled: false,
@@ -77,10 +78,7 @@ export async function GET() {
               close_message: parsed.close_message || DEFAULT_CONFIG.close_message,
             };
           } else if (row.key === "after_hours_config" && parsed) {
-            afterHours = {
-              enabled: Boolean(parsed.enabled),
-              message: parsed.message || DEFAULT_AFTER_HOURS.message,
-            };
+            afterHours = normalizeAfterHoursConfig(parsed);
           } else if (row.key === "daily_close_config" && parsed) {
             const isDailyEnabled = parsed.local_enabled !== undefined ? Boolean(parsed.local_enabled) : Boolean(parsed.enabled);
             dailyClose = {
@@ -154,11 +152,10 @@ export async function POST(req: NextRequest) {
     });
 
     // Respuestas fuera de horario
+    let savedAfterHours = body.after_hours;
     if (body.after_hours) {
-      const afterHoursToSave = {
-        enabled: Boolean(body.after_hours.enabled),
-        message: String(body.after_hours.message || DEFAULT_AFTER_HOURS.message).trim(),
-      };
+      const afterHoursToSave = normalizeAfterHoursConfig(body.after_hours);
+      savedAfterHours = afterHoursToSave;
       upserts.push({
         key: "after_hours_config",
         value: JSON.stringify(afterHoursToSave),
@@ -221,11 +218,12 @@ export async function POST(req: NextRequest) {
       .upsert(upserts, { onConflict: "key" });
 
     if (error) throw error;
+    if (body.after_hours) clearCachedAfterHoursConfig();
 
     return NextResponse.json({
       success: true,
       config: { ...configToSave, enabled: userEnabled },
-      after_hours: body.after_hours,
+      after_hours: savedAfterHours,
       daily_close: body.daily_close,
       survey: body.survey,
       agent_rating: body.agent_rating,

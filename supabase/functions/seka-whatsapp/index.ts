@@ -1181,23 +1181,44 @@ Deno.serve(async (req: Request) => {
       .maybeSingle();
 
     let afterHoursEnabled = false;
+    let afterHoursMode = "normal";
     let msgHorario = getFlowMessageById(flowConfig, "fuera_horario") || MSG_HORARIO;
+    let seasonalMsg = "Gracias por contactarnos.\n\nEn este momento nos encontramos cerrados por motivo de cierre de temporada festiva.\n\nCon gusto le atenderemos nuevamente a nuestro regreso, en nuestro horario habitual de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+    let seasonalStart: string | null = null;
+    let seasonalEnd: string | null = null;
 
     if (afterHoursRow?.value) {
       try {
         const parsed = typeof afterHoursRow.value === "string" ? JSON.parse(afterHoursRow.value) : afterHoursRow.value;
         if (parsed) {
           if (parsed.enabled !== undefined) afterHoursEnabled = Boolean(parsed.enabled);
+          if (parsed.mode === "holiday_season") afterHoursMode = "holiday_season";
           if (parsed.message) msgHorario = parsed.message;
+          if (typeof parsed.seasonal_message === "string" && parsed.seasonal_message.trim()) {
+            seasonalMsg = parsed.seasonal_message.trim();
+          }
+          if (typeof parsed.seasonal_start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_start.trim())) {
+            seasonalStart = parsed.seasonal_start.trim();
+          }
+          if (typeof parsed.seasonal_end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_end.trim())) {
+            seasonalEnd = parsed.seasonal_end.trim();
+          }
         }
       } catch (_e) {}
     }
 
-    if (afterHoursEnabled && !isOpenNowCR()) {
-      console.log("[seka-whatsapp] Fuera de horario activo — enviando mensaje configurado y cerrando caso");
-      const newMsg: HistMsg = { role: "ia", author: "Asistente Sekunet", time: new Date().toISOString(), content: msgHorario };
+    const todayCR = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+    const seasonalActive =
+      afterHoursMode === "holiday_season" &&
+      (!seasonalStart || todayCR >= seasonalStart) &&
+      (!seasonalEnd || todayCR <= seasonalEnd);
+    const chosenMsgHorario = seasonalActive ? seasonalMsg : msgHorario;
+
+    if (afterHoursEnabled && (seasonalActive || !isOpenNowCR())) {
+      console.log("[seka-whatsapp] Fuera de horario / temporada festiva activo — enviando mensaje configurado y cerrando caso");
+      const newMsg: HistMsg = { role: "ia", author: "Asistente Sekunet", time: new Date().toISOString(), content: chosenMsgHorario };
       await appendTecnico(case_id, newMsg, { estado: "cerrado", closed_at: new Date().toISOString() });
-      return new Response(JSON.stringify({ ok: true, reply: [msgHorario] }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ ok: true, reply: [chosenMsgHorario] }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     // Verificar si la IA está activa (switch Bot ON/OFF en flujos-bot)

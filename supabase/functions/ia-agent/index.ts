@@ -1505,29 +1505,50 @@ Deno.serve(async (req) => {
       .maybeSingle();
 
     let afterHoursActive = false;
+    let afterHoursMode = "normal";
     let offMsg = "Gracias por contactarnos.\n\nEn este momento nos encontramos fuera de nuestro horario de atención.\n\nLe invitamos a comunicarse con nosotros en nuestro horario de servicio, de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+    let seasonalMsg = "Gracias por contactarnos.\n\nEn este momento nos encontramos cerrados por motivo de cierre de temporada festiva.\n\nCon gusto le atenderemos nuevamente a nuestro regreso, en nuestro horario habitual de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+    let seasonalStart: string | null = null;
+    let seasonalEnd: string | null = null;
 
     if (afterHoursSetting?.value) {
       try {
         const parsed = typeof afterHoursSetting.value === "string" ? JSON.parse(afterHoursSetting.value) : afterHoursSetting.value;
         if (parsed) {
           if (parsed.enabled !== undefined) afterHoursActive = Boolean(parsed.enabled);
+          if (parsed.mode === "holiday_season") afterHoursMode = "holiday_season";
           if (parsed.message) offMsg = parsed.message;
+          if (typeof parsed.seasonal_message === "string" && parsed.seasonal_message.trim()) {
+            seasonalMsg = parsed.seasonal_message.trim();
+          }
+          if (typeof parsed.seasonal_start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_start.trim())) {
+            seasonalStart = parsed.seasonal_start.trim();
+          }
+          if (typeof parsed.seasonal_end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_end.trim())) {
+            seasonalEnd = parsed.seasonal_end.trim();
+          }
         }
       } catch (_e) {}
     }
 
-    if (afterHoursActive && !isWithinBusinessHours() && !isTestAccount && !isSimulator) {
-      const offEntry = { role: "assistant", author: "Asistente Virtual", time: new Date().toISOString(), content: offMsg };
+    const todayCR = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+    const seasonalActive =
+      afterHoursMode === "holiday_season" &&
+      (!seasonalStart || todayCR >= seasonalStart) &&
+      (!seasonalEnd || todayCR <= seasonalEnd);
+    const chosenOffMsg = seasonalActive ? seasonalMsg : offMsg;
+
+    if (afterHoursActive && (seasonalActive || !isWithinBusinessHours()) && !isTestAccount && !isSimulator) {
+      const offEntry = { role: "assistant", author: "Asistente Virtual", time: new Date().toISOString(), content: chosenOffMsg };
       await db.from("sek_cases").update({ histcliente: [...histcliente, offEntry] }).eq("id", case_id);
       await broadcastCaseEvent({
         eventType: "UPDATE",
         action: "deltaEntry",
         caseId: String(case_id),
-        new: { id: case_id, last_message_at: offEntry.time, last_message_preview: offMsg.slice(0, 200) },
+        new: { id: case_id, last_message_at: offEntry.time, last_message_preview: chosenOffMsg.slice(0, 200) },
         delta: { col: "histcliente", entry: offEntry },
       });
-      return new Response(JSON.stringify({ ok: true, response: offMsg, escalated: false, closed: false }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+      return new Response(JSON.stringify({ ok: true, response: chosenOffMsg, escalated: false, closed: false }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
     }
 
     // Cargar prompt y flag ia_activa desde BD (canal whatsapp usa config propia)
