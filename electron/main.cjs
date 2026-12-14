@@ -442,36 +442,49 @@ async function createWindow() {
 }
 
 // ─── AUTO-ACTUALIZACIÓN ───────────────────────────────────────────────────────
+let _updateInstalling = false;
+
 function setupAutoUpdater() {
   if (isDev) return;
 
   try {
-    autoUpdater.checkForUpdatesAndNotify();
-    setInterval(() => {
+    autoUpdater.autoDownload = true;
+    autoUpdater.autoInstallOnAppQuit = true;
+
+    const checkSilently = () => {
+      if (_updateInstalling) return;
       try {
-        Promise.resolve(autoUpdater.checkForUpdatesAndNotify()).catch(() => {});
+        Promise.resolve(autoUpdater.checkForUpdates()).catch(() => {});
       } catch {}
-    }, 30 * 60 * 1000);
+    };
 
-    autoUpdater.on('update-available', () => {
-      if (Notification.isSupported()) {
-        new Notification({
-          title: '🔄 Actualización disponible',
-          body : 'Descargando la nueva versión de Soporte Sekunet...',
-          icon : APP_ICON,
-        }).show();
-      }
-    });
+    checkSilently();
+    setInterval(checkSilently, 30 * 60 * 1000);
 
-    autoUpdater.on('update-downloaded', () => {
-      dialog.showMessageBox(win, {
-        type   : 'info',
-        title  : 'Actualización lista',
-        message: 'Se descargó una nueva versión. ¿Instalar y reiniciar ahora?',
-        buttons: ['Instalar ahora', 'Más tarde'],
-      }).then(({ response }) => {
-        if (response === 0) autoUpdater.quitAndInstall();
-      });
+    autoUpdater.on('update-downloaded', (info) => {
+      if (_updateInstalling) return;
+      _updateInstalling = true;
+
+      try {
+        if (Notification.isSupported()) {
+          new Notification({
+            title : 'Actualizando Soporte Sekunet',
+            body  : `Instalando versión ${info?.version || 'nueva'} y reiniciando automáticamente...`,
+            icon  : APP_ICON,
+            silent: true,
+          }).show();
+        }
+      } catch {}
+
+      setTimeout(() => {
+        try { stopDesktopTracking(); } catch {}
+        try {
+          for (const w of BrowserWindow.getAllWindows()) {
+            if (!w.isDestroyed()) w.removeAllListeners('close');
+          }
+        } catch {}
+        autoUpdater.quitAndInstall(true, true);
+      }, 2000);
     });
 
     autoUpdater.on('error', (err) => {
