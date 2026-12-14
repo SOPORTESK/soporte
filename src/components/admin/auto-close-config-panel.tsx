@@ -440,7 +440,9 @@ export function AutoCloseConfigPanel() {
                 <p className="text-[11px] text-muted-foreground mt-0.5">
                   {afterHoursEnabled
                     ? afterHoursMode === "holiday_season"
-                      ? "Envía el aviso de cierre por temporada festiva todo el día (WhatsApp y Widget Web)."
+                      ? (seasonalStart || seasonalEnd
+                          ? "Envía el aviso festivo todo el día dentro del rango Desde/Hasta configurado."
+                          : "Usa la plantilla festiva en tus Feriados / Fechas especiales (mantiene normal el resto de días).")
                       : "Envía un mensaje automático al cliente cuando escriba fuera de horario o en días feriados."
                     : "Desactivado. No se enviará respuesta automática si un cliente escribe fuera de horario."}
                 </p>
@@ -564,8 +566,8 @@ export function AutoCloseConfigPanel() {
                 </div>
                 <p className="text-[10px] text-muted-foreground leading-snug">
                   {seasonalStart || seasonalEnd
-                    ? "Mientras la fecha actual (hora Costa Rica) esté dentro del rango, responderá con la plantilla festiva todo el día; fuera del rango vuelve al horario normal."
-                    : "Sin fechas definidas: aplica las 24 horas todos los días hasta que vuelvas a elegir Fuera de horario / Feriados."}
+                    ? "Mientras la fecha actual (hora Costa Rica) esté dentro del rango, responderá con esta plantilla todo el día; fuera del rango vuelve al horario normal."
+                    : "Con fechas vacías: respeta el horario normal L-V 7:30-17:00 hoy, y usa esta plantilla festiva únicamente en los Feriados y Fechas especiales activos de la izquierda."}
                 </p>
               </div>
             )}

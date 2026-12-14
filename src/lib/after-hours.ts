@@ -61,15 +61,17 @@ export function normalizeAfterHoursConfig(raw: any): AfterHoursConfig {
 }
 
 /**
- * Determina si el cierre por temporada festiva aplica en la fecha CR dada.
- * Si no hay fechas configuradas y el modo es "holiday_season", aplica 24/7 hasta cambiarlo.
- * Si hay fechas Desde/Hasta, aplica de forma inclusiva dentro del rango.
+ * Determina si el cierre por rango de fechas de temporada festiva aplica en la fecha CR dada.
+ * Requiere al menos una fecha (Desde o Hasta) para no cerrar días hábiles normales por accidente.
+ * Si Desde/Hasta están vacíos, el modo "holiday_season" aplica únicamente en los feriados /
+ * fechas especiales configurados en Horario Operativo.
  */
 export function isSeasonalClosureActiveToday(
   cfg: AfterHoursConfig,
   todayCR: string = getDateStrCR()
 ): boolean {
   if (cfg.mode !== "holiday_season") return false;
+  if (!cfg.seasonal_start && !cfg.seasonal_end) return false;
   if (cfg.seasonal_start && todayCR < cfg.seasonal_start) return false;
   if (cfg.seasonal_end && todayCR > cfg.seasonal_end) return false;
   return true;

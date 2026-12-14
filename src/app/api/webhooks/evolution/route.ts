@@ -3099,7 +3099,9 @@ export async function POST(req: NextRequest) {
             const msgHorario = openStatus.seasonalActive
               ? afterHoursCfg.seasonal_message
               : openStatus.holiday
-                ? formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name)
+                ? (afterHoursCfg.mode === "holiday_season"
+                    ? afterHoursCfg.seasonal_message
+                    : formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name))
                 : afterHoursCfg.message;
             const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
             const clientTimeMs = new Date(msgTime).getTime();
@@ -3142,7 +3144,9 @@ export async function POST(req: NextRequest) {
         const msgHorario = openStatus.seasonalActive
           ? afterHoursCfg.seasonal_message
           : openStatus.holiday
-            ? formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name)
+            ? (afterHoursCfg.mode === "holiday_season"
+                ? afterHoursCfg.seasonal_message
+                : formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name))
             : afterHoursCfg.message;
         const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
         const clientTimeMs = new Date(msgTime).getTime();

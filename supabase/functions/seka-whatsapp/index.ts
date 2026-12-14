@@ -1210,6 +1210,7 @@ Deno.serve(async (req: Request) => {
     const todayCR = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
     const seasonalActive =
       afterHoursMode === "holiday_season" &&
+      Boolean(seasonalStart || seasonalEnd) &&
       (!seasonalStart || todayCR >= seasonalStart) &&
       (!seasonalEnd || todayCR <= seasonalEnd);
     const chosenMsgHorario = seasonalActive ? seasonalMsg : msgHorario;
