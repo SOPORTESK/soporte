@@ -203,6 +203,27 @@ const toEpochMs = (v: unknown): number => {
 const openIdsSignature = (list?: Array<string | number>): string =>
   Array.isArray(list) ? list.map(String).sort().join(",") : "";
 
+function appendHistEntryUnique(arr: unknown, entry: any, sourceCaseId: string | number): any[] {
+  const prevArr = Array.isArray(arr) ? arr : [];
+  if (!entry || typeof entry !== "object") return prevArr;
+  const taggedEntry = entry._sourceCaseId !== undefined ? entry : { ...entry, _sourceCaseId: sourceCaseId };
+  const exists = prevArr.some((m: any) => {
+    if (!m) return false;
+    if (entry.messageId && m.messageId === entry.messageId) return true;
+    if (
+      String(m.content || "") === String(entry.content || "") &&
+      String(m.role || "") === String(entry.role || "") &&
+      String(m.mediaUrl || "") === String(entry.mediaUrl || "")
+    ) {
+      const ta = new Date(m.time || 0).getTime();
+      const tb = new Date(entry.time || 0).getTime();
+      if (!isNaN(ta) && !isNaN(tb) && Math.abs(ta - tb) < 20000) return true;
+    }
+    return false;
+  });
+  return exists ? prevArr : [...prevArr, taggedEntry];
+}
+
 function hasExistingAgentRating(cliente: unknown): boolean {
   if (!cliente) return false;
   let obj: any = cliente;
@@ -1652,23 +1673,6 @@ export function ChatView({
 
         if (payload.action === "deltaEntry" && payload.delta?.entry) {
           const { col, entry } = payload.delta;
-          const taggedEntry = { ...entry, _sourceCaseId: rowId };
-          const hasMatchingEntry = (arr: any[]) =>
-            arr.some((m: any) => {
-              if (!m) return false;
-              if (entry.messageId && m.messageId === entry.messageId) return true;
-              if (
-                String(m.content || "") === String(entry.content || "") &&
-                String(m.role || "") === String(entry.role || "") &&
-                String(m.mediaUrl || "") === String(entry.mediaUrl || "")
-              ) {
-                const ta = new Date(m.time || 0).getTime();
-                const tb = new Date(entry.time || 0).getTime();
-                if (!isNaN(ta) && !isNaN(tb) && Math.abs(ta - tb) < 20000) return true;
-              }
-              return false;
-            });
-
           setSekCase(prev => {
             const scalarUpdate: any = { ...newData, id: prev.id, _group: prev._group };
             delete scalarUpdate.histcliente;
@@ -1678,11 +1682,9 @@ export function ChatView({
               delete scalarUpdate.estado;
             }
             if (col === "histcliente") {
-              const prevArr = Array.isArray(prev.histcliente) ? prev.histcliente : [];
-              scalarUpdate.histcliente = hasMatchingEntry(prevArr) ? prevArr : [...prevArr, taggedEntry];
+              scalarUpdate.histcliente = appendHistEntryUnique(prev.histcliente, entry, rowId);
             } else if (col === "histtecnico") {
-              const prevArr = Array.isArray(prev.histtecnico) ? prev.histtecnico : [];
-              scalarUpdate.histtecnico = hasMatchingEntry(prevArr) ? prevArr : [...prevArr, taggedEntry];
+              scalarUpdate.histtecnico = appendHistEntryUnique(prev.histtecnico, entry, rowId);
             }
             const next = { ...prev, ...scalarUpdate };
             caseHistoryCache.set(cacheKey, { sekCase: next, timestamp: Date.now() });
@@ -2830,13 +2832,27 @@ export function ChatView({
     }
   }
 
-  const syncCaseStateAndCache = React.useCallback((updater: (prev: SekCase) => SekCase) => {
-    setSekCase((prev) => {
-      const next = updater(prev);
-      caseHistoryCache.set(cacheKey, { sekCase: next, timestamp: Date.now() });
-      return next;
-    });
-  }, [cacheKey]);
+  const syncCaseStateAndCache = React.useCallback(
+    (updater: (prev: SekCase) => SekCase, inboxPatch?: Record<string, any>) => {
+      setSekCase((prev) => {
+        const next = updater(prev);
+        caseHistoryCache.set(cacheKey, { sekCase: next, timestamp: Date.now() });
+        return next;
+      });
+      if (inboxPatch && typeof window !== "undefined") {
+        const dispatch = () => {
+          window.dispatchEvent(
+            new CustomEvent("sek-case-updated", {
+              detail: { id: targetId, ...inboxPatch },
+            })
+          );
+        };
+        if (typeof queueMicrotask === "function") queueMicrotask(dispatch);
+        else setTimeout(dispatch, 0);
+      }
+    },
+    [cacheKey, targetId]
+  );
 
   const fetchWithRetry = React.useCallback(async (url: string, init: RequestInit, retries = 2): Promise<Response> => {
     let lastErr: unknown = null;
@@ -2868,7 +2884,10 @@ export function ChatView({
         {
           method: "PATCH",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify(updates),
+          body: JSON.stringify({
+            ...updates,
+            ...(broadcastExtra?.action === "deltaEntry" && broadcastExtra?.delta ? { _delta: broadcastExtra.delta } : {}),
+          }),
         },
         1
       );
@@ -2901,6 +2920,17 @@ export function ChatView({
     }
     throw new Error(lastError?.message || serverErrMsg || "No se pudo actualizar el caso");
   }, [fetchWithRetry, supabase]);
+
+  const closeExtraOpenGroupCases = React.useCallback(
+    (primaryId: string | number, closedAtIso: string, estado: "cerrado" | "calificacion_pendiente") => {
+      const openIds = sekCaseRef.current._group?.openCaseIds || initialCaseRef.current._group?.openCaseIds || [];
+      const extras = openIds.map(String).filter((id) => id && id !== String(primaryId) && !id.startsWith("tel:"));
+      for (const extraId of extras) {
+        persistCasePatch(extraId, { estado, closed_at: closedAtIso }).catch(() => {});
+      }
+    },
+    [persistCasePatch]
+  );
 
   async function toggleCaso() {
     const newEstado = cerrado ? "abierto" : "cerrado";
@@ -2947,7 +2977,25 @@ export function ChatView({
       toast.error("Error al cambiar estado", { description: e?.message });
       return;
     }
-    syncCaseStateAndCache(prev => ({ ...prev, estado: newEstado, tags: reopenTags as any, assigned_to: reopenUpdates.assigned_to as string }));
+      const reopenNowIso = new Date().toISOString();
+      syncCaseStateAndCache(
+        prev => ({
+          ...prev,
+          estado: newEstado,
+          closed_at: null as any,
+          updated_at: reopenNowIso,
+          tags: reopenTags as any,
+          assigned_to: reopenUpdates.assigned_to as string,
+        }),
+        {
+          estado: newEstado,
+          closed_at: null,
+          updated_at: reopenNowIso,
+          tags: reopenTags,
+          assigned_to: reopenUpdates.assigned_to,
+          applyToGroup: true,
+        }
+      );
     toast.success(`Caso reabierto`, { description: "El caso se movió a Mi Gestión. Auto-close pausado." });
     setShowActions(false);
     router.push(`/mi-gestion?c=${targetId}`);
@@ -3014,18 +3062,40 @@ export function ChatView({
         { action: "deltaEntry", delta: { col: "histtecnico", entry } }
       );
 
+      closeExtraOpenGroupCases(targetId, nowIso, "cerrado");
+
       // 4. Disparar extracción de IA en segundo plano
       fetch(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) })
         .then(r => r.json())
         .catch(e => console.warn("[cerrarCasoConMensaje] auto-extract:", e));
 
-      // 5. Actualizar estado local + caché y mostrar modal de evaluación solo si aún no está calificado
+      // 5. Actualizar estado local + caché + barra lateral de inmediato (mensaje y estado cerrado sin refrescar)
       const alreadyRated =
         hasExistingAgentRating(sekCase.cliente) ||
         hasExistingAgentRating(initialCaseRef.current?.cliente);
       prevEstadoRef.current = "cerrado";
       modalShownRef.current = true;
-      syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado" }));
+      const preview = msg.slice(0, 200);
+      syncCaseStateAndCache(
+        prev => ({
+          ...prev,
+          estado: "cerrado",
+          closed_at: nowIso,
+          updated_at: nowIso,
+          last_message_at: nowIso,
+          last_message_preview: preview,
+          histtecnico: appendHistEntryUnique(prev.histtecnico, entry, targetId),
+          ...(prev._group ? { _group: { ...prev._group, targetEstado: "cerrado", openCaseIds: [targetId] } } : {}),
+        }),
+        {
+          estado: "cerrado",
+          closed_at: nowIso,
+          updated_at: nowIso,
+          last_message_at: nowIso,
+          last_message_preview: preview,
+          applyToGroup: true,
+        }
+      );
       toast.success(tipo === "despedida" ? "Caso cerrado con despedida" : "Caso cerrado por inactividad");
       if (agentRatingConfigRef.current.enabled && !alreadyRated) {
         setShowRatingModal(true);
@@ -3120,10 +3190,22 @@ export function ChatView({
           console.log("[confirmClose] start-survey response:", surveyRes.status, surveyData);
         } catch (surveyErr: any) {
           console.warn("[confirmClose] start-survey fetch falló tras reintentos, aplicando cierre directo:", surveyErr?.message);
-          await persistCasePatch(targetId, { estado: "cerrado", closed_at: new Date().toISOString(), cliente: updatedCliente });
+          const closedAtIso = new Date().toISOString();
+          await persistCasePatch(targetId, { estado: "cerrado", closed_at: closedAtIso, cliente: updatedCliente });
+          closeExtraOpenGroupCases(targetId, closedAtIso, "cerrado");
           modalShownRef.current = true;
           prevEstadoRef.current = "cerrado";
-          syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
+          syncCaseStateAndCache(
+            prev => ({
+              ...prev,
+              estado: "cerrado",
+              closed_at: closedAtIso,
+              updated_at: closedAtIso,
+              cliente: updatedCliente,
+              ...(prev._group ? { _group: { ...prev._group, targetEstado: "cerrado", openCaseIds: [targetId] } } : {}),
+            }),
+            { estado: "cerrado", closed_at: closedAtIso, updated_at: closedAtIso, cliente: updatedCliente, applyToGroup: true }
+          );
           toast.success("Caso cerrado");
           setShowRatingModal(false);
           fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) }).catch(() => {});
@@ -3132,9 +3214,21 @@ export function ChatView({
 
         // Modo No Atendido o encuesta desactivada: el endpoint cerró el caso sin encuesta
         if (surveyData?.skipped === "unattended_mode" || surveyData?.skipped === "survey_disabled") {
+          const closedAtIso = new Date().toISOString();
+          closeExtraOpenGroupCases(targetId, closedAtIso, "cerrado");
           modalShownRef.current = true;
           prevEstadoRef.current = "cerrado";
-          syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
+          syncCaseStateAndCache(
+            prev => ({
+              ...prev,
+              estado: "cerrado",
+              closed_at: closedAtIso,
+              updated_at: closedAtIso,
+              cliente: updatedCliente,
+              ...(prev._group ? { _group: { ...prev._group, targetEstado: "cerrado", openCaseIds: [targetId] } } : {}),
+            }),
+            { estado: "cerrado", closed_at: closedAtIso, updated_at: closedAtIso, cliente: updatedCliente, applyToGroup: true }
+          );
           toast.success("Caso cerrado");
           setShowRatingModal(false);
           fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) }).catch(() => {});
@@ -3145,9 +3239,32 @@ export function ChatView({
           toast.error("Error al enviar encuesta", { description: surveyData?.error || `HTTP ${surveyRes.status}` });
         }
 
+        const surveyEntry = surveyData?.survey_entry;
+        const surveyTimeIso = String(surveyEntry?.time || new Date().toISOString());
+        const surveyPreview = surveyEntry?.content ? String(surveyEntry.content).slice(0, 200) : undefined;
+        closeExtraOpenGroupCases(targetId, surveyTimeIso, "calificacion_pendiente");
         modalShownRef.current = true;
         prevEstadoRef.current = "calificacion_pendiente";
-        syncCaseStateAndCache(prev => ({ ...prev, estado: "calificacion_pendiente", cliente: updatedCliente }));
+        syncCaseStateAndCache(
+          prev => ({
+            ...prev,
+            estado: "calificacion_pendiente",
+            closed_at: surveyTimeIso,
+            updated_at: surveyTimeIso,
+            cliente: updatedCliente,
+            ...(surveyEntry ? { histtecnico: appendHistEntryUnique(prev.histtecnico, surveyEntry, targetId) } : {}),
+            ...(surveyPreview ? { last_message_at: surveyTimeIso, last_message_preview: surveyPreview } : {}),
+            ...(prev._group ? { _group: { ...prev._group, targetEstado: "calificacion_pendiente", openCaseIds: [targetId] } } : {}),
+          }),
+          {
+            estado: "calificacion_pendiente",
+            closed_at: surveyTimeIso,
+            updated_at: surveyTimeIso,
+            cliente: updatedCliente,
+            ...(surveyPreview ? { last_message_at: surveyTimeIso, last_message_preview: surveyPreview } : {}),
+            applyToGroup: true,
+          }
+        );
         toast.success("Encuesta enviada al cliente por WhatsApp");
         setShowRatingModal(false);
         fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) }).catch(() => {});
@@ -3178,7 +3295,10 @@ export function ChatView({
 
         modalShownRef.current = true;
         prevEstadoRef.current = estadoCurr || "cerrado";
-        syncCaseStateAndCache(prev => ({ ...prev, cliente: updatedCliente }));
+        syncCaseStateAndCache(
+          prev => ({ ...prev, cliente: updatedCliente }),
+          { cliente: updatedCliente }
+        );
         toast.success("Calificación del agente guardada");
         fetch(`/api/cases/${targetId}/auto-extract`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ force: true }) })
           .catch(e => console.warn("[confirmClose] auto-extract:", e));
@@ -3210,9 +3330,19 @@ export function ChatView({
           }
         } catch (e) { console.warn("[confirmClose] auto-extract failed:", e); }
 
+        closeExtraOpenGroupCases(targetId, closedAtIso, "cerrado");
         modalShownRef.current = true;
         prevEstadoRef.current = "cerrado";
-        syncCaseStateAndCache(prev => ({ ...prev, estado: "cerrado", cliente: updatedCliente }));
+        syncCaseStateAndCache(
+          prev => ({
+            ...prev,
+            estado: "cerrado",
+            closed_at: closedAtIso,
+            cliente: updatedCliente,
+            ...(prev._group ? { _group: { ...prev._group, targetEstado: "cerrado", openCaseIds: [targetId] } } : {}),
+          }),
+          { estado: "cerrado", closed_at: closedAtIso, cliente: updatedCliente, applyToGroup: true }
+        );
         toast.success("Caso cerrado y cliente calificado");
         setShowRatingModal(false);
         fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "online" }) }).catch(() => {});

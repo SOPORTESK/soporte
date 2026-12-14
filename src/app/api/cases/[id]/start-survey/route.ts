@@ -231,5 +231,10 @@ export async function POST(
   // Auto-extracción de IA 100% en backend (automática y sin depender del navegador)
   performAutoExtract(caseId).catch(e => console.warn("[start-survey] Auto-extract error:", e));
 
-  return NextResponse.json({ ok: true, estado: "calificacion_pendiente", survey_sent: true });
+  return NextResponse.json({
+    ok: true,
+    estado: "calificacion_pendiente",
+    survey_sent: true,
+    survey_entry: surveyEntry,
+  });
 }

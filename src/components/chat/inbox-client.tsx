@@ -1419,13 +1419,33 @@ export function InboxClient({
       const detail = e.detail;
       if (!detail?.id) return;
       const targetIdStr = String(detail.id);
+      const nowIso = new Date().toISOString();
+      const targetGroup =
+        detail.applyToGroup
+          ? (allCasesRef.current.find(
+              c => String(c.id) === targetIdStr || c._group?.caseIds?.some((cid: any) => String(cid) === targetIdStr)
+            )?._group?.caseIds?.map(String) || [])
+          : [];
+      const groupIdSet = new Set<string>([targetIdStr, ...targetGroup]);
       const updateFn = (c: any) => {
-        const matches = String(c.id) === targetIdStr || c._group?.caseIds?.some((cid: any) => String(cid) === targetIdStr);
+        const matches =
+          groupIdSet.has(String(c.id)) ||
+          Boolean(c._group?.caseIds?.some((cid: any) => groupIdSet.has(String(cid))));
         if (!matches) return c;
         const currentCliente = (c.cliente && typeof c.cliente === "object") ? c.cliente : {};
+        const nextGroup =
+          detail.applyToGroup && c._group
+            ? {
+                ...c._group,
+                targetEstado: detail.estado !== undefined ? detail.estado : c._group.targetEstado,
+                ...(detail.estado && ["cerrado", "resuelto", "calificacion_pendiente"].includes(String(detail.estado).toLowerCase())
+                  ? { openCaseIds: [c._group.targetCaseId || c.id] }
+                  : {}),
+              }
+            : c._group;
         return {
           ...c,
-          cliente: { ...currentCliente, ...detail.cliente },
+          ...(detail.cliente !== undefined ? { cliente: { ...currentCliente, ...detail.cliente } } : {}),
           marca: detail.marca !== undefined ? detail.marca : c.marca,
           modelo: detail.modelo !== undefined ? detail.modelo : c.modelo,
           problema: detail.problema !== undefined ? detail.problema : c.problema,
@@ -1433,6 +1453,14 @@ export function InboxClient({
           customer_phone: detail.customer_phone !== undefined ? detail.customer_phone : c.customer_phone,
           cat: detail.cat !== undefined ? detail.cat : c.cat,
           prioridad: detail.prioridad !== undefined ? detail.prioridad : c.prioridad,
+          estado: detail.estado !== undefined ? detail.estado : c.estado,
+          closed_at: detail.closed_at !== undefined ? detail.closed_at : c.closed_at,
+          last_message_at: detail.last_message_at !== undefined ? detail.last_message_at : c.last_message_at,
+          last_message_preview: detail.last_message_preview !== undefined ? detail.last_message_preview : c.last_message_preview,
+          assigned_to: detail.assigned_to !== undefined ? detail.assigned_to : c.assigned_to,
+          tags: detail.tags !== undefined ? detail.tags : c.tags,
+          updated_at: detail.updated_at !== undefined ? detail.updated_at : nowIso,
+          _group: nextGroup,
         };
       };
       const nextCases = casesRef.current.map(updateFn);

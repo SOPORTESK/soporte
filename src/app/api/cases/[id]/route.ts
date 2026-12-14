@@ -256,6 +256,7 @@ export async function PATCH(
     const supabase = createServiceClient();
     const id = params.id;
     const body = await req.json();
+    const { _delta, ...dbUpdates } = body || {};
 
     let targetCaseId = id;
     const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(id);
@@ -279,7 +280,7 @@ export async function PATCH(
     const { data, error } = await supabase
       .from("sek_cases")
       .update({
-        ...body,
+        ...dbUpdates,
         updated_at: new Date().toISOString(),
       })
       .eq("id", targetCaseId)
@@ -290,16 +291,25 @@ export async function PATCH(
       return NextResponse.json({ error: error.message }, { status: 500 });
     }
 
-    const touchedHistory = body.histcliente !== undefined || body.histtecnico !== undefined;
+    const validDelta =
+      _delta &&
+      typeof _delta === "object" &&
+      (_delta.col === "histcliente" || _delta.col === "histtecnico") &&
+      _delta.entry &&
+      typeof _delta.entry === "object"
+        ? _delta
+        : null;
+    const touchedHistory = dbUpdates.histcliente !== undefined || dbUpdates.histtecnico !== undefined;
     await broadcastCaseEvent({
       eventType: "UPDATE",
-      action: touchedHistory ? "refresh_history" : "meta",
+      action: validDelta ? "deltaEntry" : (touchedHistory ? "refresh_history" : "meta"),
       caseId: String(targetCaseId),
       new: pickCaseScalarMeta(data) || {
         id: targetCaseId,
-        ...(pickCaseScalarMeta(body) || {}),
+        ...(pickCaseScalarMeta(dbUpdates) || {}),
         updated_at: new Date().toISOString(),
       },
+      ...(validDelta ? { delta: validDelta } : {}),
     });
 
     return NextResponse.json({ ok: true, data, id: targetCaseId });
