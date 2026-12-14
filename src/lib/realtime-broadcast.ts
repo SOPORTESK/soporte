@@ -1,5 +1,6 @@
 import "@/lib/dns-boost";
 import { cacheDelete, cacheDeletePrefix } from "@/lib/supabase/cache";
+import { invalidateLiveSyncCaches } from "@/lib/live-sync-cache";
 import { publishOracleEvent } from "@/lib/oracle-realtime";
 
 export const CASES_BROADCAST_TOPIC = "sek_cases_live";
@@ -179,13 +180,28 @@ export async function broadcastCaseEvent(payload: CaseBroadcastPayload): Promise
 
 export async function broadcastCaseEvents(payloads: CaseBroadcastPayload[]): Promise<boolean> {
   if (!Array.isArray(payloads) || payloads.length === 0) return true;
-  // Invalidar cachés de listas en memoria del servidor Next.js (0 egress extra en reposo)
-  cacheDelete("soporte_avanzado");
-  cacheDelete("smart_inbox");
-  cacheDelete("inbox_cases");
-  cacheDelete("n2_count");
-  cacheDelete("smart_count");
-  cacheDeletePrefix("mi_gestion_cases");
+  const onlyTyping = payloads.every((p) => p?.action === "typing");
+  if (!onlyTyping) {
+    // Invalidar cachés de listas y casos en memoria del servidor Next.js (0 egress extra en reposo)
+    cacheDelete("soporte_avanzado");
+    cacheDelete("smart_inbox");
+    cacheDelete("inbox_cases");
+    cacheDelete("n2_count");
+    cacheDelete("smart_count");
+    cacheDeletePrefix("mi_gestion_cases");
+
+    const affectedIds: Array<string | number> = [];
+    let clearAll = false;
+    for (const p of payloads) {
+      if (!p) continue;
+      if (p.caseId) affectedIds.push(p.caseId);
+      if (Array.isArray(p.caseIds)) affectedIds.push(...p.caseIds);
+      if (p.action === "delete_bulk" && (!Array.isArray(p.caseIds) || p.caseIds.length === 0)) {
+        clearAll = true;
+      }
+    }
+    invalidateLiveSyncCaches(affectedIds, clearAll);
+  }
   const messages = payloads.map((p) => ({
     topic: CASES_BROADCAST_TOPIC,
     event: CASES_BROADCAST_EVENT,

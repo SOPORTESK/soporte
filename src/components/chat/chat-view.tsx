@@ -366,6 +366,11 @@ export function prefetchCaseHistory(supabase: any, baseCase: SekCase, force = fa
         .filter((id: string) => !id.startsWith("tel:") && !id.startsWith("case:") && id.length > 5);
 
       let data: any[] | null = null;
+      const stateMismatch = Boolean(
+        cached?.sekCase?.estado &&
+        baseCase.estado &&
+        String(cached.sekCase.estado).toLowerCase() !== String(baseCase.estado).toLowerCase()
+      );
       // Enrutar por /api/cases/live-sync para compartir singleCaseCache en RAM del servidor entre todos los agentes
       if (validIds.length > 0) {
         try {
@@ -373,7 +378,7 @@ export function prefetchCaseHistory(supabase: any, baseCase: SekCase, force = fa
             mode: "case",
             ids: validIds.join(","),
             includeOpenSiblings: "0",
-            force: "0",
+            force: stateMismatch ? "1" : "0",
           });
           const syncRes = await fetch(`/api/cases/live-sync?${qs.toString()}`, { cache: "no-store" });
           if (syncRes.ok) {
@@ -1064,15 +1069,30 @@ export function ChatView({
   React.useEffect(() => {
     let mounted = true;
     const cached = caseHistoryCache.get(cacheKey);
+    const sameEstado =
+      !initialCase.estado ||
+      String(sekCaseRef.current.estado || "").toLowerCase() === String(initialCase.estado || "").toLowerCase();
+    const sameAssigned =
+      String(sekCaseRef.current.assigned_to || "").toLowerCase() === String(initialCase.assigned_to || "").toLowerCase();
     const curStateFresh =
       historyLoadedRef.current &&
+      sameEstado &&
+      sameAssigned &&
       toEpochMs(sekCaseRef.current.last_message_at) >= toEpochMs(initialCase.last_message_at) &&
       toEpochMs((sekCaseRef.current as any).updated_at) >= toEpochMs((initialCase as any).updated_at) &&
       (!initialCase._group?.openCaseIds ||
         openIdsSignature(sekCaseRef.current._group?.openCaseIds) === initialCaseOpenIdsKey);
 
-    if (curStateFresh || (historyLoadedRef.current && String(sekCaseRef.current?._group?.targetCaseId || sekCaseRef.current?.id) === String(initialCase._group?.targetCaseId || initialCase.id) && (!initialCase._group?.openCaseIds || openIdsSignature(sekCaseRef.current._group?.openCaseIds) === initialCaseOpenIdsKey))) {
+    if (curStateFresh) {
       return;
+    }
+
+    if (!sameEstado || !sameAssigned) {
+      setSekCase(prev => ({
+        ...prev,
+        ...(initialCase.estado ? { estado: initialCase.estado } : {}),
+        ...(initialCase.assigned_to !== undefined ? { assigned_to: initialCase.assigned_to } : {}),
+      }));
     }
 
     if (isCaseCacheFresh(cached, initialCase)) {
@@ -1088,7 +1108,7 @@ export function ChatView({
       }
     });
     return () => { mounted = false; };
-  }, [cacheKey, supabase, initialCase?.id, initialCase._group?.targetCaseId, initialCase.last_message_at, (initialCase as any).updated_at, initialCaseOpenIdsKey]);
+  }, [cacheKey, supabase, initialCase?.id, initialCase._group?.targetCaseId, initialCase.estado, initialCase.assigned_to, initialCase.last_message_at, (initialCase as any).updated_at, initialCaseOpenIdsKey]);
 
   /* Cargar plantillas */
   React.useEffect(() => {
@@ -1346,7 +1366,7 @@ export function ChatView({
         const baseEstado = String(
           initialCaseRef.current._group?.targetEstado || initialCaseRef.current.estado || ""
         ).toLowerCase();
-        const isViewingClosed = baseEstado === "cerrado" || baseEstado === "resuelto";
+        const isViewingClosed = (baseEstado === "cerrado" || baseEstado === "resuelto") && containerType === "inbox";
         const ownerEmail = String(
           initialCaseRef.current.assigned_to || sekCaseRef.current?.assigned_to || ""
         ).trim();
@@ -1583,7 +1603,7 @@ export function ChatView({
           if (payload.eventType === "INSERT") {
             const curCase = sekCaseRef.current as any;
             const curEstado = String(curCase?.estado || initialCaseRef.current?._group?.targetEstado || "").toLowerCase();
-            if (curEstado === "cerrado" || curEstado === "resuelto") return;
+            if ((curEstado === "cerrado" || curEstado === "resuelto") && !isGrouped) return;
 
             const newAssigned = String((payload.new as any)?.assigned_to || "").trim().toLowerCase();
             const curAssigned = String(curCase?.assigned_to || "").trim().toLowerCase();
@@ -1768,7 +1788,8 @@ export function ChatView({
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
         const est = String(sekCaseRef.current?.estado || initialCaseRef.current?.estado || "").toLowerCase();
-        if (est === "cerrado" || est === "resuelto") return;
+        const initEst = String(initialCaseRef.current?.estado || "").toLowerCase();
+        if ((est === "cerrado" || est === "resuelto") && est === initEst) return;
         if (Date.now() - lastPollAt < 30000) return;
         doPoll(false);
       }
