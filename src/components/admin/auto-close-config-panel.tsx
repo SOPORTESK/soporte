@@ -132,21 +132,6 @@ export function AutoCloseConfigPanel() {
       .finally(() => setLoading(false));
   }, []);
 
-  useEffect(() => {
-    const onSync = (e: Event) => {
-      const detail = (e as CustomEvent<{ source?: string; holidayMessage?: string; seasonalMessage?: string }>).detail;
-      if (!detail || detail.source === "right") return;
-      if (typeof detail.holidayMessage === "string" && !holidayMsgDirty) {
-        setHolidayMsg(detail.holidayMessage);
-      }
-      if (typeof detail.seasonalMessage === "string" && !seasonalMsgDirty) {
-        setSeasonalMsg(detail.seasonalMessage);
-      }
-    };
-    window.addEventListener("sekunet-schedule-sync", onSync);
-    return () => window.removeEventListener("sekunet-schedule-sync", onSync);
-  }, [holidayMsgDirty, seasonalMsgDirty]);
-
   const handleToggle = () => {
     setEnabled((prev) => !prev);
     setHasChanges(true);
@@ -211,15 +196,6 @@ export function AutoCloseConfigPanel() {
       }
 
       setHasChanges(false);
-      window.dispatchEvent(
-        new CustomEvent("sekunet-schedule-sync", {
-          detail: {
-            source: "right",
-            ...(holidayMsgDirty ? { holidayMessage: holidayMsg } : {}),
-            ...(seasonalMsgDirty ? { seasonalMessage: seasonalMsg } : {}),
-          },
-        })
-      );
       setHolidayMsgDirty(false);
       setSeasonalMsgDirty(false);
       toast.success("Configuración guardada exitosamente.");
