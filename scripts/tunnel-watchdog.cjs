@@ -160,7 +160,7 @@ async function checkTunnel() {
       failCount = 0;
       console.log('[Tunnel Watchdog] Reiniciando contenedor chatdeatencinsekunet-evolution-tunnel-1...');
       try {
-        execSync('docker restart chatdeatencinsekunet-evolution-tunnel-1', { stdio: 'inherit' });
+        execSync('docker restart chatdeatencinsekunet-evolution-tunnel-1', { stdio: 'ignore', windowsHide: true });
         console.log('[Tunnel Watchdog] Contenedor reiniciado con éxito.');
         setTimeout(checkTunnel, 8000);
       } catch (restartErr) {
@@ -935,7 +935,9 @@ async function coordinateFailover() {
     }
 
     // Modo primario local
-    ensureLocalEvoRunning();
+    if (!(await isLocalEvoOpen())) {
+      ensureLocalEvoRunning();
+    }
     if (Date.now() - lastSessionPushAt >= SESSION_PUSH_INTERVAL_MS) {
       lastSessionPushAt = Date.now();
       const pushed = await pushSessionToOracle();

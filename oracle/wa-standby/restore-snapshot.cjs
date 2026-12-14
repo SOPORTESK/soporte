@@ -22,6 +22,7 @@ function runDocker(args, inputBuf) {
   return execFileSync(cmd, finalArgs, {
     input: inputBuf,
     maxBuffer: 48 * 1024 * 1024,
+    windowsHide: true,
     stdio: [inputBuf !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
 }

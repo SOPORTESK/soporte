@@ -37,6 +37,7 @@ function runLocalDocker(args, inputBuf) {
   return execFileSync('docker', args, {
     input: inputBuf,
     maxBuffer: 48 * 1024 * 1024,
+    windowsHide: true,
     stdio: [inputBuf !== undefined ? 'pipe' : 'ignore', 'pipe', 'pipe'],
   });
 }
@@ -84,7 +85,7 @@ function runSsh(remoteCmd, timeoutMs = 20000) {
       ORACLE_WA_HOST,
       remoteCmd,
     ],
-    { encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'] }
+    { encoding: 'utf8', timeout: timeoutMs, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
   ).trim();
 }
 
@@ -98,7 +99,7 @@ function runScp(args, timeoutMs = 25000) {
       '-o', 'StrictHostKeyChecking=accept-new',
       ...args,
     ],
-    { encoding: 'utf8', timeout: timeoutMs, stdio: ['ignore', 'pipe', 'pipe'] }
+    { encoding: 'utf8', timeout: timeoutMs, windowsHide: true, stdio: ['ignore', 'pipe', 'pipe'] }
   );
 }
 
