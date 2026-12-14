@@ -4,6 +4,14 @@ const http = require('http');
 const path = require('path');
 const { execSync } = require('child_process');
 const dotenv = require('dotenv');
+const {
+  pushSessionToOracle,
+  pullSessionFromOracle,
+  isLocalEvoRunning,
+  stopLocalEvoContainer,
+  ensureLocalEvoRunning,
+  isLocalEvoOpen,
+} = require('./wa-session-sync.cjs');
 
 dotenv.config({ path: path.join(__dirname, '..', '.env.local') });
 
@@ -18,6 +26,17 @@ const EVO_KEY = (process.env.EVOLUTION_API_KEY || 'SEKUNET_EVO_KEY_123').trim();
 const EVO_INSTANCE = (process.env.EVOLUTION_INSTANCE || 'sekunet').trim();
 const RELAY_PORT = Number(process.env.WA_RELAY_PORT || 28082);
 const WA_OUTBOX_KEY = 'wa_outbox_queue';
+const FAILOVER_KEY = 'wa_failover_state';
+const SESSION_PUSH_INTERVAL_MS = 3 * 60 * 1000;
+const FAILBACK_STABLE_MS = 45 * 1000;
+const ORACLE_STALE_HEARTBEAT_MS = 240 * 1000;
+
+let activeFailoverNode = 'local';
+let failoverCoordRunning = false;
+let localTunnelHealthySince = 0;
+let lastSessionPushAt = 0;
+let cachedFailoverReadAt = 0;
+let cachedFailoverState = null;
 
 let supabaseClient = null;
 try {
@@ -53,6 +72,7 @@ function noteSupabaseOffline() {
 
 async function syncToSupabase(url) {
   if (Date.now() < nextSupabaseAttemptAt) return false;
+  if (activeFailoverNode === 'oracle') return false;
   const payload = JSON.stringify({ url, apiKey: EVO_KEY, instance: EVO_INSTANCE });
   for (let attempt = 1; attempt <= 2; attempt++) {
     try {
@@ -93,6 +113,8 @@ async function syncToSupabase(url) {
   return false;
 }
 
+let currentLocalTunnelUrl = '';
+
 async function checkTunnel() {
   try {
     const res = await fetch('http://127.0.0.1:28081/metrics', { signal: AbortSignal.timeout(5000) });
@@ -104,14 +126,11 @@ async function checkTunnel() {
     }
 
     const currentUrl = match[0];
-    // Sincronizar en Supabase únicamente cuando cambia la URL del túnel (o cada 6 horas como respaldo)
-    if (currentUrl !== lastSyncedUrl || Date.now() - lastSyncTime > 6 * 60 * 60 * 1000) {
-      await syncToSupabase(currentUrl);
-    }
-
+    currentLocalTunnelUrl = currentUrl;
     const haMatch = text.match(/^cloudflared_tunnel_ha_connections\s+(\d+)/m);
     const haConnections = haMatch ? parseInt(haMatch[1], 10) : 1;
     if (haConnections <= 0) {
+      localTunnelHealthySince = 0;
       // Verificar si hay internet antes de culpar al contenedor cloudflared.
       // Si el ISP cayó, NO reiniciar el contenedor porque eso destruye el hostname actual.
       try {
@@ -123,8 +142,15 @@ async function checkTunnel() {
       throw new Error('cloudflared_tunnel_ha_connections is 0 (tunnel disconnected from Cloudflare edge)');
     }
 
+    if (!localTunnelHealthySince) localTunnelHealthySince = Date.now();
+    // Sincronizar en Supabase únicamente cuando este nodo local está activo
+    if (activeFailoverNode !== 'oracle' && (currentUrl !== lastSyncedUrl || Date.now() - lastSyncTime > 6 * 60 * 60 * 1000)) {
+      await syncToSupabase(currentUrl);
+    }
+
     failCount = 0;
   } catch (err) {
+    localTunnelHealthySince = 0;
     failCount++;
     console.warn(`[Tunnel Watchdog] Fallo #${failCount}: ${err.message}`);
 
@@ -211,6 +237,35 @@ async function postWebhookTarget(url, rawBody) {
   return res.ok;
 }
 
+let cachedActiveServerWebhook = '';
+let cachedActiveServerAt = 0;
+
+async function getActiveServerWebhookUrl() {
+  if (cachedActiveServerWebhook && Date.now() - cachedActiveServerAt < 300000) {
+    return cachedActiveServerWebhook;
+  }
+  try {
+    const res = await fetch(
+      `${SUPABASE_URL}/rest/v1/sek_app_settings?key=eq.active_app_server&select=value`,
+      {
+        headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY },
+        signal: AbortSignal.timeout(5000),
+      }
+    );
+    if (res.ok) {
+      const rows = await res.json().catch(() => []);
+      const raw = Array.isArray(rows) && rows[0] ? rows[0].value : null;
+      const parsed = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      const url = parsed?.url;
+      if (typeof url === 'string' && url.startsWith('https://')) {
+        cachedActiveServerWebhook = `${url.replace(/\/+$/, '')}/api/webhooks/evolution`;
+        cachedActiveServerAt = Date.now();
+      }
+    }
+  } catch {}
+  return cachedActiveServerWebhook;
+}
+
 async function drainRelayQueue() {
   if (relayProcessing) return;
   relayProcessing = true;
@@ -225,11 +280,14 @@ async function drainRelayQueue() {
       }
 
       if (!ok) {
-        try {
-          ok = await postWebhookTarget('https://sekachat.vercel.app/api/webhooks/evolution', job.rawBody);
-          if (ok) console.log('[WA Relay] Reenviado a Vercel fallback:', job.event);
-        } catch (e2) {
-          console.warn('[WA Relay] Falló Vercel fallback:', e2.message);
+        const fallbackUrl = await getActiveServerWebhookUrl();
+        if (fallbackUrl) {
+          try {
+            ok = await postWebhookTarget(fallbackUrl, job.rawBody);
+            if (ok) console.log(`[WA Relay] Reenviado a servidor activo (${fallbackUrl}):`, job.event);
+          } catch (e2) {
+            console.warn('[WA Relay] Falló webhook de servidor activo:', e2.message);
+          }
         }
       }
     }
@@ -369,19 +427,19 @@ async function revokeOutboxItemViaLocalEvo(job) {
   if (!payload || !payload.id || !payload.remoteJid) {
     return { ok: false, status: 400, errorText: 'deletePayload incompleto' };
   }
-  const url = `${LOCAL_EVO_URL}/chat/deleteMessageForEveryone/${encodeURIComponent(EVO_INSTANCE)}`;
+  const url = `${EVO_LOCAL_URL}/chat/deleteMessageForEveryone/${encodeURIComponent(EVO_INSTANCE)}`;
   let res = await fetch(url, {
     method: 'DELETE',
-    headers: { 'Content-Type': 'application/json', apikey: EVO_API_KEY },
+    headers: { 'Content-Type': 'application/json', apikey: EVO_KEY },
     body: JSON.stringify(payload),
     signal: AbortSignal.timeout(10000),
   });
   let data = await res.json().catch(() => ({}));
   if (!res.ok && res.status === 400) {
     try {
-      const findRes = await fetch(`${LOCAL_EVO_URL}/chat/findMessages/${encodeURIComponent(EVO_INSTANCE)}`, {
+      const findRes = await fetch(`${EVO_LOCAL_URL}/chat/findMessages/${encodeURIComponent(EVO_INSTANCE)}`, {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', apikey: EVO_API_KEY },
+        headers: { 'Content-Type': 'application/json', apikey: EVO_KEY },
         body: JSON.stringify({ where: { key: { id: payload.id } }, limit: 1 }),
         signal: AbortSignal.timeout(4000),
       });
@@ -393,7 +451,7 @@ async function revokeOutboxItemViaLocalEvo(job) {
           if (typeof recKey.fromMe === 'boolean') payload.fromMe = recKey.fromMe;
           res = await fetch(url, {
             method: 'DELETE',
-            headers: { 'Content-Type': 'application/json', apikey: EVO_API_KEY },
+            headers: { 'Content-Type': 'application/json', apikey: EVO_KEY },
             body: JSON.stringify(payload),
             signal: AbortSignal.timeout(10000),
           });
@@ -617,6 +675,7 @@ function isWorkHoursCR() {
 }
 
 async function processOutboxQueue(forceRead = false) {
+  if (activeFailoverNode === 'oracle') return;
   if (outboxRunning) return;
   if (!forceRead && !isWorkHoursCR()) return;
   if (Date.now() < nextSupabaseAttemptAt) return;
@@ -752,6 +811,148 @@ async function processOutboxQueue(forceRead = false) {
   }
 }
 
+async function readFailoverState(force = false) {
+  if (!force && cachedFailoverState && Date.now() - cachedFailoverReadAt < 25000) {
+    return cachedFailoverState;
+  }
+  const res = await fetch(
+    `${SUPABASE_URL}/rest/v1/sek_app_settings?key=eq.${FAILOVER_KEY}&select=value,updated_at`,
+    {
+      headers: { apikey: SUPABASE_KEY, Authorization: 'Bearer ' + SUPABASE_KEY },
+      signal: AbortSignal.timeout(6000),
+    }
+  );
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  noteSupabaseSuccess();
+  const rows = await res.json().catch(() => []);
+  const row = Array.isArray(rows) ? rows[0] : null;
+  let parsed = null;
+  if (row?.value) {
+    parsed = typeof row.value === 'string' ? JSON.parse(row.value) : row.value;
+  }
+  cachedFailoverState = parsed;
+  cachedFailoverReadAt = Date.now();
+  return parsed;
+}
+
+async function writeFailoverState(stateObj) {
+  const res = await fetch(`${SUPABASE_URL}/rest/v1/sek_app_settings?on_conflict=key`, {
+    method: 'POST',
+    headers: {
+      'Content-Type': 'application/json',
+      apikey: SUPABASE_KEY,
+      Authorization: 'Bearer ' + SUPABASE_KEY,
+      Prefer: 'resolution=merge-duplicates',
+    },
+    body: JSON.stringify({
+      key: FAILOVER_KEY,
+      value: JSON.stringify(stateObj),
+      iv: 'none',
+      tag: 'none',
+      updated_at: new Date().toISOString(),
+    }),
+    signal: AbortSignal.timeout(7000),
+  });
+  if (!res.ok) throw new Error(`Supabase write ${FAILOVER_KEY} HTTP ${res.status}`);
+  noteSupabaseSuccess();
+  cachedFailoverState = stateObj;
+  cachedFailoverReadAt = Date.now();
+}
+
+async function coordinateFailover() {
+  if (failoverCoordRunning || Date.now() < nextSupabaseAttemptAt) return;
+  failoverCoordRunning = true;
+  try {
+    let state = await readFailoverState(false);
+    if (!state || !state.activeNode) {
+      state = { activeNode: 'local', handbackInProgress: false, updatedAt: new Date().toISOString() };
+      await writeFailoverState(state);
+    }
+
+    activeFailoverNode = state.activeNode;
+
+    if (state.activeNode === 'oracle') {
+      if (isLocalEvoRunning()) {
+        console.warn('[WA Failover] Oracle está activo; deteniendo Evolution local (fencing)...');
+        stopLocalEvoContainer();
+      }
+
+      const stableMs = localTunnelHealthySince ? Date.now() - localTunnelHealthySince : 0;
+      if (currentLocalTunnelUrl && stableMs >= FAILBACK_STABLE_MS) {
+        console.log('[WA Failover] Túnel local estable (>=45s). Iniciando failback desde Oracle...');
+        await writeFailoverState({
+          ...state,
+          activeNode: 'local',
+          handbackInProgress: true,
+          updatedAt: new Date().toISOString(),
+        });
+
+        const pulled = await pullSessionFromOracle();
+        if (pulled.ok) {
+          await writeFailoverState({
+            activeNode: 'local',
+            handbackInProgress: false,
+            updatedAt: new Date().toISOString(),
+          });
+          activeFailoverNode = 'local';
+          ensureLocalEvoRunning();
+
+          const deadline = Date.now() + 35000;
+          while (Date.now() < deadline) {
+            if (await isLocalEvoOpen()) break;
+            await new Promise((r) => setTimeout(r, 2500));
+          }
+          await syncToSupabase(currentLocalTunnelUrl);
+          await processOutboxQueue(true);
+          lastSessionPushAt = Date.now();
+          console.log('[WA Failover] Failback completado: PC local volvió como primario activo.');
+        } else {
+          const heartbeatMs = Date.parse(state.updatedAt || '');
+          const oracleStale = Number.isFinite(heartbeatMs) && Date.now() - heartbeatMs > ORACLE_STALE_HEARTBEAT_MS;
+          if (oracleStale) {
+            console.warn('[WA Failover] Oracle sin heartbeat (>4 min) y SSH falló. Reclamando primario local...');
+            await writeFailoverState({
+              activeNode: 'local',
+              handbackInProgress: false,
+              updatedAt: new Date().toISOString(),
+            });
+            activeFailoverNode = 'local';
+            ensureLocalEvoRunning();
+            await syncToSupabase(currentLocalTunnelUrl);
+          } else {
+            console.warn('[WA Failover] No se pudo completar pull desde Oracle:', pulled.error || 'error');
+            await writeFailoverState({
+              ...state,
+              activeNode: 'oracle',
+              handbackInProgress: false,
+              updatedAt: state.updatedAt || new Date().toISOString(),
+            });
+            activeFailoverNode = 'oracle';
+          }
+        }
+      }
+      return;
+    }
+
+    // Modo primario local
+    ensureLocalEvoRunning();
+    if (Date.now() - lastSessionPushAt >= SESSION_PUSH_INTERVAL_MS) {
+      lastSessionPushAt = Date.now();
+      const pushed = await pushSessionToOracle();
+      if (pushed.ok) {
+        console.log(`[WA Sync] Sesión replicada a Oracle (${pushed.hashFields} campos Redis).`);
+      } else if (!pushed.skipped) {
+        console.warn('[WA Sync] Replicación a Oracle omitida/fallida:', pushed.error || pushed.reason);
+      }
+    }
+  } catch (err) {
+    noteSupabaseOffline();
+    console.warn('[WA Failover] Error en coordinación:', err.message);
+  } finally {
+    failoverCoordRunning = false;
+  }
+}
+
 function startOutboxRealtime() {
   if (!supabaseClient) return;
   try {
@@ -761,13 +962,22 @@ function startOutboxRealtime() {
         'postgres_changes',
         { event: '*', schema: 'public', table: 'sek_app_settings', filter: `key=eq.${WA_OUTBOX_KEY}` },
         () => {
+          if (activeFailoverNode === 'oracle') return;
           lastOutboxUpdatedAt = null;
           processOutboxQueue(true);
         }
       )
+      .on(
+        'postgres_changes',
+        { event: '*', schema: 'public', table: 'sek_app_settings', filter: `key=eq.${FAILOVER_KEY}` },
+        () => {
+          cachedFailoverState = null;
+          coordinateFailover();
+        }
+      )
       .subscribe((status) => {
         if (status === 'SUBSCRIBED') {
-          console.log('[WA Outbox] Realtime suscrito a wa_outbox_queue');
+          console.log('[WA Outbox] Realtime suscrito a wa_outbox_queue y wa_failover_state');
           processOutboxQueue(true);
         }
       });
@@ -776,10 +986,11 @@ function startOutboxRealtime() {
   }
 }
 
-console.log('[Tunnel Watchdog] Iniciado con Webhook Relay (28082), Outbox Worker local y Tunnel Sync.');
+console.log('[Tunnel Watchdog] Iniciado con Webhook Relay (28082), Outbox Worker, Tunnel Sync y Failover Oracle.');
 startWebhookRelayServer();
 startOutboxRealtime();
 setInterval(checkTunnel, 30000);
+setInterval(coordinateFailover, 30000);
 setInterval(() => processOutboxQueue(false), 60000);
-checkTunnel();
+checkTunnel().then(() => coordinateFailover());
 processOutboxQueue(true);
