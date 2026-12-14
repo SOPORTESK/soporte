@@ -1,6 +1,6 @@
-import { getDateStrCR } from "@/lib/cr-holidays";
+import { formatHolidayMessage, getDateStrCR, type HolidayItem } from "@/lib/cr-holidays";
 
-export type AfterHoursMode = "normal" | "holiday_season";
+export type AfterHoursMode = "normal" | "holidays" | "holiday_season";
 
 export interface AfterHoursConfig {
   enabled: boolean;
@@ -34,7 +34,12 @@ export function sanitizeDateOpt(raw: unknown): string | null {
 }
 
 export function normalizeAfterHoursConfig(raw: any): AfterHoursConfig {
-  const mode: AfterHoursMode = raw?.mode === "holiday_season" ? "holiday_season" : "normal";
+  const mode: AfterHoursMode =
+    raw?.mode === "holiday_season"
+      ? "holiday_season"
+      : raw?.mode === "holidays"
+        ? "holidays"
+        : "normal";
   const message =
     typeof raw?.message === "string" && raw.message.trim()
       ? raw.message.trim()
@@ -75,6 +80,29 @@ export function isSeasonalClosureActiveToday(
   if (cfg.seasonal_start && todayCR < cfg.seasonal_start) return false;
   if (cfg.seasonal_end && todayCR > cfg.seasonal_end) return false;
   return true;
+}
+
+/**
+ * Selecciona la plantilla correcta cuando el día actual coincide con un feriado o fecha especial activo.
+ * - "holiday_season": usa siempre seasonal_message en todas las fechas activas.
+ * - "holidays": usa siempre la plantilla de feriados con {feriado}.
+ * - "normal": usa seasonal_message para fechas personalizadas (ESPECIAL) y la plantilla de feriados para días de ley.
+ */
+export function resolveHolidayReplyMessage(
+  cfg: AfterHoursConfig,
+  holiday: Pick<HolidayItem, "name" | "isCustom">,
+  holidayTemplate?: string | null
+): string {
+  if (cfg.mode === "holiday_season") {
+    return cfg.seasonal_message;
+  }
+  if (cfg.mode === "holidays") {
+    return formatHolidayMessage(holidayTemplate, holiday.name);
+  }
+  if (holiday.isCustom) {
+    return cfg.seasonal_message;
+  }
+  return formatHolidayMessage(holidayTemplate, holiday.name);
 }
 
 const g = globalThis as typeof globalThis & {

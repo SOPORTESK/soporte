@@ -1498,25 +1498,28 @@ Deno.serve(async (req) => {
     const isSimulator = caso.canal === "simulator";
 
     // Verificar horario de atención (se omite para cuentas de prueba y simulador)
-    const { data: afterHoursSetting } = await db
+    const { data: settingsRows } = await db
       .from("sek_app_settings")
-      .select("value")
-      .eq("key", "after_hours_config")
-      .maybeSingle();
+      .select("key, value")
+      .in("key", ["after_hours_config", "activity_work_schedule"]);
 
     let afterHoursActive = false;
-    let afterHoursMode = "normal";
+    let afterHoursMode: "normal" | "holidays" | "holiday_season" = "normal";
     let offMsg = "Gracias por contactarnos.\n\nEn este momento nos encontramos fuera de nuestro horario de atención.\n\nLe invitamos a comunicarse con nosotros en nuestro horario de servicio, de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
     let seasonalMsg = "Gracias por contactarnos.\n\nEn este momento nos encontramos cerrados por motivo de cierre de temporada festiva.\n\nCon gusto le atenderemos nuevamente a nuestro regreso, en nuestro horario habitual de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+    let holidayTemplate = "Gracias por contactarnos.\n\nLe informamos que hoy nuestras oficinas permanecen cerradas con motivo del feriado ({feriado}).\n\nCon gusto le atenderemos el próximo día hábil en nuestro horario habitual de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
     let seasonalStart: string | null = null;
     let seasonalEnd: string | null = null;
+    let configuredHolidays: Array<{ date?: string; name?: string; enabled?: boolean; isCustom?: boolean }> = [];
 
-    if (afterHoursSetting?.value) {
+    for (const row of settingsRows || []) {
+      if (!row?.value) continue;
       try {
-        const parsed = typeof afterHoursSetting.value === "string" ? JSON.parse(afterHoursSetting.value) : afterHoursSetting.value;
-        if (parsed) {
+        const parsed = typeof row.value === "string" ? JSON.parse(row.value) : row.value;
+        if (!parsed) continue;
+        if (row.key === "after_hours_config") {
           if (parsed.enabled !== undefined) afterHoursActive = Boolean(parsed.enabled);
-          if (parsed.mode === "holiday_season") afterHoursMode = "holiday_season";
+          if (parsed.mode === "holiday_season" || parsed.mode === "holidays") afterHoursMode = parsed.mode;
           if (parsed.message) offMsg = parsed.message;
           if (typeof parsed.seasonal_message === "string" && parsed.seasonal_message.trim()) {
             seasonalMsg = parsed.seasonal_message.trim();
@@ -1527,19 +1530,33 @@ Deno.serve(async (req) => {
           if (typeof parsed.seasonal_end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_end.trim())) {
             seasonalEnd = parsed.seasonal_end.trim();
           }
+        } else if (row.key === "activity_work_schedule") {
+          if (Array.isArray(parsed.holidays)) configuredHolidays = parsed.holidays;
+          if (typeof parsed.holidayMessage === "string" && parsed.holidayMessage.trim()) {
+            holidayTemplate = parsed.holidayMessage.trim();
+          }
         }
       } catch (_e) {}
     }
 
     const todayCR = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+    const activeHoliday = configuredHolidays.find((h) => h?.enabled !== false && h?.date === todayCR) || null;
     const seasonalActive =
       afterHoursMode === "holiday_season" &&
       Boolean(seasonalStart || seasonalEnd) &&
       (!seasonalStart || todayCR >= seasonalStart) &&
       (!seasonalEnd || todayCR <= seasonalEnd);
-    const chosenOffMsg = seasonalActive ? seasonalMsg : offMsg;
+    const chosenOffMsg = seasonalActive
+      ? seasonalMsg
+      : activeHoliday
+        ? (afterHoursMode === "holiday_season"
+            ? seasonalMsg
+            : afterHoursMode === "holidays" || !activeHoliday.isCustom
+              ? holidayTemplate.replace(/\{feriado\}/gi, activeHoliday.name || "día feriado")
+              : seasonalMsg)
+        : offMsg;
 
-    if (afterHoursActive && (seasonalActive || !isWithinBusinessHours()) && !isTestAccount && !isSimulator) {
+    if (afterHoursActive && (seasonalActive || Boolean(activeHoliday) || !isWithinBusinessHours()) && !isTestAccount && !isSimulator) {
       const offEntry = { role: "assistant", author: "Asistente Virtual", time: new Date().toISOString(), content: chosenOffMsg };
       await db.from("sek_cases").update({ histcliente: [...histcliente, offEntry] }).eq("id", case_id);
       await broadcastCaseEvent({

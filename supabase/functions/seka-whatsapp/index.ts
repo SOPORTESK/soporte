@@ -1174,25 +1174,28 @@ Deno.serve(async (req: Request) => {
     console.log("[seka-whatsapp] Flow config loaded:", flowConfig ? `${flowConfig.nodes.length} nodos` : "no configurado");
 
     // ── Fuera de horario: respeta el switch y plantilla de sek_app_settings (after_hours_config) ──
-    const { data: afterHoursRow } = await db
+    const { data: settingsRows } = await db
       .from("sek_app_settings")
-      .select("value")
-      .eq("key", "after_hours_config")
-      .maybeSingle();
+      .select("key, value")
+      .in("key", ["after_hours_config", "activity_work_schedule"]);
 
     let afterHoursEnabled = false;
-    let afterHoursMode = "normal";
+    let afterHoursMode: "normal" | "holidays" | "holiday_season" = "normal";
     let msgHorario = getFlowMessageById(flowConfig, "fuera_horario") || MSG_HORARIO;
     let seasonalMsg = "Gracias por contactarnos.\n\nEn este momento nos encontramos cerrados por motivo de cierre de temporada festiva.\n\nCon gusto le atenderemos nuevamente a nuestro regreso, en nuestro horario habitual de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+    let holidayTemplate = "Gracias por contactarnos.\n\nLe informamos que hoy nuestras oficinas permanecen cerradas con motivo del feriado ({feriado}).\n\nCon gusto le atenderemos el próximo día hábil en nuestro horario habitual de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
     let seasonalStart: string | null = null;
     let seasonalEnd: string | null = null;
+    let configuredHolidays: Array<{ date?: string; name?: string; enabled?: boolean; isCustom?: boolean }> = [];
 
-    if (afterHoursRow?.value) {
+    for (const row of settingsRows || []) {
+      if (!row?.value) continue;
       try {
-        const parsed = typeof afterHoursRow.value === "string" ? JSON.parse(afterHoursRow.value) : afterHoursRow.value;
-        if (parsed) {
+        const parsed = typeof row.value === "string" ? JSON.parse(row.value) : row.value;
+        if (!parsed) continue;
+        if (row.key === "after_hours_config") {
           if (parsed.enabled !== undefined) afterHoursEnabled = Boolean(parsed.enabled);
-          if (parsed.mode === "holiday_season") afterHoursMode = "holiday_season";
+          if (parsed.mode === "holiday_season" || parsed.mode === "holidays") afterHoursMode = parsed.mode;
           if (parsed.message) msgHorario = parsed.message;
           if (typeof parsed.seasonal_message === "string" && parsed.seasonal_message.trim()) {
             seasonalMsg = parsed.seasonal_message.trim();
@@ -1203,19 +1206,33 @@ Deno.serve(async (req: Request) => {
           if (typeof parsed.seasonal_end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_end.trim())) {
             seasonalEnd = parsed.seasonal_end.trim();
           }
+        } else if (row.key === "activity_work_schedule") {
+          if (Array.isArray(parsed.holidays)) configuredHolidays = parsed.holidays;
+          if (typeof parsed.holidayMessage === "string" && parsed.holidayMessage.trim()) {
+            holidayTemplate = parsed.holidayMessage.trim();
+          }
         }
       } catch (_e) {}
     }
 
     const todayCR = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+    const activeHoliday = configuredHolidays.find((h) => h?.enabled !== false && h?.date === todayCR) || null;
     const seasonalActive =
       afterHoursMode === "holiday_season" &&
       Boolean(seasonalStart || seasonalEnd) &&
       (!seasonalStart || todayCR >= seasonalStart) &&
       (!seasonalEnd || todayCR <= seasonalEnd);
-    const chosenMsgHorario = seasonalActive ? seasonalMsg : msgHorario;
+    const chosenMsgHorario = seasonalActive
+      ? seasonalMsg
+      : activeHoliday
+        ? (afterHoursMode === "holiday_season"
+            ? seasonalMsg
+            : afterHoursMode === "holidays" || !activeHoliday.isCustom
+              ? holidayTemplate.replace(/\{feriado\}/gi, activeHoliday.name || "día feriado")
+              : seasonalMsg)
+        : msgHorario;
 
-    if (afterHoursEnabled && (seasonalActive || !isOpenNowCR())) {
+    if (afterHoursEnabled && (seasonalActive || Boolean(activeHoliday) || !isOpenNowCR())) {
       console.log("[seka-whatsapp] Fuera de horario / temporada festiva activo — enviando mensaje configurado y cerrando caso");
       const newMsg: HistMsg = { role: "ia", author: "Asistente Sekunet", time: new Date().toISOString(), content: chosenMsgHorario };
       await appendTecnico(case_id, newMsg, { estado: "cerrado", closed_at: new Date().toISOString() });

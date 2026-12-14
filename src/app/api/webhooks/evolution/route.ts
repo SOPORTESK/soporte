@@ -9,12 +9,13 @@ import { broadcastCaseEvent, broadcastTypingPresence } from "@/lib/realtime-broa
 import { publishOracleEvent } from "@/lib/oracle-realtime";
 import { isInvalidVendorStr } from "@/lib/utils";
 import { isContactBlocked } from "@/lib/blocked-contacts";
-import { getDateStrCR, findActiveHoliday, normalizeHolidays, HolidayItem, DEFAULT_HOLIDAY_MESSAGE, formatHolidayMessage } from "@/lib/cr-holidays";
+import { getDateStrCR, findActiveHoliday, normalizeHolidays, HolidayItem, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
 import {
   AfterHoursConfig,
   DEFAULT_AFTER_HOURS_CONFIG,
   normalizeAfterHoursConfig,
   isSeasonalClosureActiveToday,
+  resolveHolidayReplyMessage,
   getCachedAfterHoursConfig,
   setCachedAfterHoursConfig,
 } from "@/lib/after-hours";
@@ -3099,9 +3100,7 @@ export async function POST(req: NextRequest) {
             const msgHorario = openStatus.seasonalActive
               ? afterHoursCfg.seasonal_message
               : openStatus.holiday
-                ? (afterHoursCfg.mode === "holiday_season"
-                    ? afterHoursCfg.seasonal_message
-                    : formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name))
+                ? resolveHolidayReplyMessage(afterHoursCfg, openStatus.holiday, openStatus.holidayMessage)
                 : afterHoursCfg.message;
             const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
             const clientTimeMs = new Date(msgTime).getTime();
@@ -3144,9 +3143,7 @@ export async function POST(req: NextRequest) {
         const msgHorario = openStatus.seasonalActive
           ? afterHoursCfg.seasonal_message
           : openStatus.holiday
-            ? (afterHoursCfg.mode === "holiday_season"
-                ? afterHoursCfg.seasonal_message
-                : formatHolidayMessage(openStatus.holidayMessage, openStatus.holiday.name))
+            ? resolveHolidayReplyMessage(afterHoursCfg, openStatus.holiday, openStatus.holidayMessage)
             : afterHoursCfg.message;
         const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
         const clientTimeMs = new Date(msgTime).getTime();

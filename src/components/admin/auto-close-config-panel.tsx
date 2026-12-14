@@ -22,6 +22,7 @@ import {
   DEFAULT_AFTER_HOURS_MSG,
   DEFAULT_SEASONAL_CLOSURE_MSG,
 } from "@/lib/after-hours";
+import { DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
 
 const DEFAULT_CLOSE_MESSAGE =
   "Debido a que no hemos recibido respuesta, vamos a cerrar esta conversación. Si necesita ayuda, con gusto le atendemos. ¡Que tenga un buen día!";
@@ -54,6 +55,8 @@ export function AutoCloseConfigPanel() {
   const [afterHoursEnabled, setAfterHoursEnabled] = useState<boolean>(false);
   const [afterHoursMode, setAfterHoursMode] = useState<AfterHoursMode>("normal");
   const [afterHoursMsg, setAfterHoursMsg] = useState<string>(DEFAULT_AFTER_HOURS_MSG);
+  const [holidayMsg, setHolidayMsg] = useState<string>(DEFAULT_HOLIDAY_MESSAGE);
+  const [holidayMsgDirty, setHolidayMsgDirty] = useState<boolean>(false);
   const [seasonalMsg, setSeasonalMsg] = useState<string>(DEFAULT_SEASONAL_CLOSURE_MSG);
   const [seasonalStart, setSeasonalStart] = useState<string>("");
   const [seasonalEnd, setSeasonalEnd] = useState<string>("");
@@ -94,8 +97,16 @@ export function AutoCloseConfigPanel() {
           }
           if (data.after_hours) {
             setAfterHoursEnabled(Boolean(data.after_hours.enabled));
-            setAfterHoursMode(data.after_hours.mode === "holiday_season" ? "holiday_season" : "normal");
+            const rawMode = data.after_hours.mode;
+            setAfterHoursMode(
+              rawMode === "holiday_season"
+                ? "holiday_season"
+                : rawMode === "holidays"
+                  ? "holidays"
+                  : "normal"
+            );
             if (data.after_hours.message) setAfterHoursMsg(data.after_hours.message);
+            if (data.after_hours.holiday_message) setHolidayMsg(data.after_hours.holiday_message);
             if (data.after_hours.seasonal_message) setSeasonalMsg(data.after_hours.seasonal_message);
             setSeasonalStart(typeof data.after_hours.seasonal_start === "string" ? data.after_hours.seasonal_start : "");
             setSeasonalEnd(typeof data.after_hours.seasonal_end === "string" ? data.after_hours.seasonal_end : "");
@@ -156,6 +167,7 @@ export function AutoCloseConfigPanel() {
             enabled: afterHoursEnabled,
             mode: afterHoursMode,
             message: afterHoursMsg,
+            ...(holidayMsgDirty ? { holiday_message: holidayMsg } : {}),
             seasonal_message: seasonalMsg,
             seasonal_start: seasonalStart || null,
             seasonal_end: seasonalEnd || null,
@@ -183,6 +195,7 @@ export function AutoCloseConfigPanel() {
       }
 
       setHasChanges(false);
+      setHolidayMsgDirty(false);
       toast.success("Configuración guardada exitosamente.");
     } catch (err: any) {
       toast.error(err.message || "Error al guardar configuración");
@@ -425,15 +438,21 @@ export function AutoCloseConfigPanel() {
                   </h3>
                   <span
                     className={`text-[9px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full shrink-0 whitespace-nowrap ${
-                      afterHoursEnabled
-                        ? "bg-indigo-500/15 text-indigo-400 border border-indigo-500/30"
-                        : "bg-muted text-muted-foreground border border-border"
+                      !afterHoursEnabled
+                        ? "bg-muted text-muted-foreground border border-border"
+                        : afterHoursMode === "holiday_season"
+                          ? "bg-amber-500/15 text-amber-400 border border-amber-500/30"
+                          : afterHoursMode === "holidays"
+                            ? "bg-purple-500/15 text-purple-400 border border-purple-500/30"
+                            : "bg-indigo-500/15 text-indigo-400 border border-indigo-500/30"
                     }`}
                   >
                     {afterHoursEnabled
                       ? afterHoursMode === "holiday_season"
                         ? "Temporada festiva"
-                        : "Activado"
+                        : afterHoursMode === "holidays"
+                          ? "Feriados"
+                          : "Activado"
                       : "Apagado"}
                   </span>
                 </div>
@@ -442,8 +461,10 @@ export function AutoCloseConfigPanel() {
                     ? afterHoursMode === "holiday_season"
                       ? (seasonalStart || seasonalEnd
                           ? "Envía el aviso festivo todo el día dentro del rango Desde/Hasta configurado."
-                          : "Usa la plantilla festiva en tus Feriados / Fechas especiales (mantiene normal el resto de días).")
-                      : "Envía un mensaje automático al cliente cuando escriba fuera de horario o en días feriados."
+                          : "Usa la plantilla festiva en tus Feriados / Fechas especiales activos (mantiene normal el resto de días).")
+                      : afterHoursMode === "holidays"
+                        ? "Usa la plantilla de feriados en los días marcados a la izquierda (reemplaza {feriado})."
+                        : "Envía respuestas automáticas fuera de horario L-V, fines de semana y feriados activos."
                     : "Desactivado. No se enviará respuesta automática si un cliente escribe fuera de horario."}
                 </p>
               </div>
@@ -475,16 +496,17 @@ export function AutoCloseConfigPanel() {
             </div>
           </div>
 
-          {/* Selector de Tipo de Mensaje */}
+          {/* Selector de Tipo de Mensaje (3 tipos) */}
           <div className="space-y-2 pt-0.5">
             <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider block">
               Tipo de mensaje activo:
             </label>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
               <button
                 type="button"
                 onClick={() => {
                   setAfterHoursMode("normal");
+                  setShowAfterHoursEditor(true);
                   setHasChanges(true);
                 }}
                 disabled={loading}
@@ -496,8 +518,29 @@ export function AutoCloseConfigPanel() {
               >
                 <Moon className="h-3.5 w-3.5 shrink-0" />
                 <div className="min-w-0">
-                  <div className="truncate">Fuera de horario / Feriados</div>
-                  <div className="text-[10px] font-normal opacity-80 truncate">Horario normal L-V y feriados CR</div>
+                  <div className="truncate">Fuera de horario</div>
+                  <div className="text-[10px] font-normal opacity-80 truncate">Noches L-V y fines de semana</div>
+                </div>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => {
+                  setAfterHoursMode("holidays");
+                  setShowAfterHoursEditor(true);
+                  setHasChanges(true);
+                }}
+                disabled={loading}
+                className={`flex items-center gap-2 px-3 py-2 rounded-lg border text-left text-xs font-bold transition-all cursor-pointer ${
+                  afterHoursMode === "holidays"
+                    ? "bg-purple-500/15 border-purple-500/50 text-purple-400 shadow-xs"
+                    : "bg-background/50 border-border/50 text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                }`}
+              >
+                <Sparkles className="h-3.5 w-3.5 shrink-0" />
+                <div className="min-w-0">
+                  <div className="truncate">Feriados</div>
+                  <div className="text-[10px] font-normal opacity-80 truncate">Días feriados ({`{feriado}`})</div>
                 </div>
               </button>
 
@@ -517,8 +560,8 @@ export function AutoCloseConfigPanel() {
               >
                 <Calendar className="h-3.5 w-3.5 shrink-0" />
                 <div className="min-w-0">
-                  <div className="truncate">Cierre por temporada festiva</div>
-                  <div className="text-[10px] font-normal opacity-80 truncate">Anula horario laboral con aviso propio</div>
+                  <div className="truncate">Temporada festiva</div>
+                  <div className="text-[10px] font-normal opacity-80 truncate">Fechas especiales o rango</div>
                 </div>
               </button>
             </div>
@@ -581,14 +624,24 @@ export function AutoCloseConfigPanel() {
               className="flex items-center justify-between w-full text-left p-2.5 text-xs font-semibold text-foreground hover:bg-muted/40 transition-colors group"
             >
               <div className="flex items-center gap-2 min-w-0">
-                <MessageSquare className={`h-3.5 w-3.5 shrink-0 ${afterHoursMode === "holiday_season" ? "text-amber-400" : "text-indigo-400"}`} />
+                <MessageSquare
+                  className={`h-3.5 w-3.5 shrink-0 ${
+                    afterHoursMode === "holiday_season"
+                      ? "text-amber-400"
+                      : afterHoursMode === "holidays"
+                        ? "text-purple-400"
+                        : "text-indigo-400"
+                  }`}
+                />
                 <span className="truncate">
                   {afterHoursMode === "holiday_season"
                     ? "Plantilla: Cierre por temporada festiva"
-                    : "Plantilla: Fuera de horario normal"}
+                    : afterHoursMode === "holidays"
+                      ? "Plantilla: Feriados"
+                      : "Plantilla: Fuera de horario"}
                 </span>
                 <span className="text-[10px] text-muted-foreground font-normal shrink-0">
-                  ({(afterHoursMode === "holiday_season" ? seasonalMsg : afterHoursMsg).length} caracteres)
+                  ({(afterHoursMode === "holiday_season" ? seasonalMsg : afterHoursMode === "holidays" ? holidayMsg : afterHoursMsg).length} caracteres)
                 </span>
               </div>
               <div className="flex items-center gap-1.5 text-[11px] text-muted-foreground group-hover:text-foreground shrink-0">
@@ -607,13 +660,18 @@ export function AutoCloseConfigPanel() {
                   <label className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">
                     {afterHoursMode === "holiday_season"
                       ? "Texto del mensaje para cierre por temporada festiva:"
-                      : "Texto del mensaje al recibir chat fuera de turno:"}
+                      : afterHoursMode === "holidays"
+                        ? "Texto en días feriados (usa {feriado} para el nombre):"
+                        : "Texto del mensaje al recibir chat fuera de turno:"}
                   </label>
                   <button
                     type="button"
                     onClick={() => {
                       if (afterHoursMode === "holiday_season") {
                         setSeasonalMsg(DEFAULT_SEASONAL_CLOSURE_MSG);
+                      } else if (afterHoursMode === "holidays") {
+                        setHolidayMsg(DEFAULT_HOLIDAY_MESSAGE);
+                        setHolidayMsgDirty(true);
                       } else {
                         setAfterHoursMsg(DEFAULT_AFTER_HOURS_MSG);
                       }
@@ -627,10 +685,19 @@ export function AutoCloseConfigPanel() {
                 </div>
 
                 <textarea
-                  value={afterHoursMode === "holiday_season" ? seasonalMsg : afterHoursMsg}
+                  value={
+                    afterHoursMode === "holiday_season"
+                      ? seasonalMsg
+                      : afterHoursMode === "holidays"
+                        ? holidayMsg
+                        : afterHoursMsg
+                  }
                   onChange={(e) => {
                     if (afterHoursMode === "holiday_season") {
                       setSeasonalMsg(e.target.value);
+                    } else if (afterHoursMode === "holidays") {
+                      setHolidayMsg(e.target.value);
+                      setHolidayMsgDirty(true);
                     } else {
                       setAfterHoursMsg(e.target.value);
                     }
@@ -638,12 +705,18 @@ export function AutoCloseConfigPanel() {
                   }}
                   rows={4}
                   className={`w-full text-xs rounded-lg border border-border bg-background p-2.5 focus:outline-none focus:ring-1 resize-none leading-relaxed ${
-                    afterHoursMode === "holiday_season" ? "focus:ring-amber-500" : "focus:ring-indigo-500"
+                    afterHoursMode === "holiday_season"
+                      ? "focus:ring-amber-500"
+                      : afterHoursMode === "holidays"
+                        ? "focus:ring-purple-500"
+                        : "focus:ring-indigo-500"
                   }`}
                   placeholder={
                     afterHoursMode === "holiday_season"
                       ? "Escriba la plantilla de cierre por temporada festiva..."
-                      : "Escriba el mensaje para el cliente..."
+                      : afterHoursMode === "holidays"
+                        ? "Escriba la plantilla para días feriados (puede incluir {feriado})..."
+                        : "Escriba el mensaje para el cliente..."
                   }
                 />
               </div>

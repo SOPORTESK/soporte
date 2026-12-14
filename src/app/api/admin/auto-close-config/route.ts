@@ -5,6 +5,8 @@ import {
   normalizeAfterHoursConfig,
   clearCachedAfterHoursConfig,
 } from "@/lib/after-hours";
+import { DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
+import { getWorkSchedule, saveWorkSchedule } from "@/lib/activity-db";
 
 export const runtime = "nodejs";
 
@@ -55,12 +57,13 @@ export async function GET() {
     const { data: rows, error } = await supabase
       .from("sek_app_settings")
       .select("key, value")
-      .in("key", ["auto_close_config", "after_hours_config", "daily_close_config", "survey_config", "agent_rating_config"]);
+      .in("key", ["auto_close_config", "after_hours_config", "daily_close_config", "survey_config", "agent_rating_config", "activity_work_schedule"]);
 
     if (error) throw error;
 
     let config = { ...DEFAULT_CONFIG };
     let afterHours = { ...DEFAULT_AFTER_HOURS };
+    let holidayMessage = DEFAULT_HOLIDAY_MESSAGE;
     let dailyClose = { ...DEFAULT_DAILY_CLOSE };
     let survey = { ...DEFAULT_SURVEY };
     let agentRating = { ...DEFAULT_AGENT_RATING };
@@ -79,6 +82,10 @@ export async function GET() {
             };
           } else if (row.key === "after_hours_config" && parsed) {
             afterHours = normalizeAfterHoursConfig(parsed);
+          } else if (row.key === "activity_work_schedule" && parsed) {
+            if (typeof parsed.holidayMessage === "string" && parsed.holidayMessage.trim()) {
+              holidayMessage = parsed.holidayMessage.trim();
+            }
           } else if (row.key === "daily_close_config" && parsed) {
             const isDailyEnabled = parsed.local_enabled !== undefined ? Boolean(parsed.local_enabled) : Boolean(parsed.enabled);
             dailyClose = {
@@ -105,7 +112,7 @@ export async function GET() {
     return NextResponse.json({
       success: true,
       config,
-      after_hours: afterHours,
+      after_hours: { ...afterHours, holiday_message: holidayMessage },
       daily_close: dailyClose,
       survey,
       agent_rating: agentRating,
@@ -117,7 +124,7 @@ export async function GET() {
         success: false,
         error: error.message,
         config: DEFAULT_CONFIG,
-        after_hours: DEFAULT_AFTER_HOURS,
+        after_hours: { ...DEFAULT_AFTER_HOURS, holiday_message: DEFAULT_HOLIDAY_MESSAGE },
         daily_close: DEFAULT_DAILY_CLOSE,
         survey: DEFAULT_SURVEY,
         agent_rating: DEFAULT_AGENT_RATING,
@@ -153,9 +160,16 @@ export async function POST(req: NextRequest) {
 
     // Respuestas fuera de horario
     let savedAfterHours = body.after_hours;
+    const holidayMsgToSave =
+      typeof body.after_hours?.holiday_message === "string"
+        ? (body.after_hours.holiday_message.trim() || DEFAULT_HOLIDAY_MESSAGE)
+        : null;
     if (body.after_hours) {
       const afterHoursToSave = normalizeAfterHoursConfig(body.after_hours);
-      savedAfterHours = afterHoursToSave;
+      savedAfterHours = {
+        ...afterHoursToSave,
+        ...(holidayMsgToSave !== null ? { holiday_message: holidayMsgToSave } : {}),
+      };
       upserts.push({
         key: "after_hours_config",
         value: JSON.stringify(afterHoursToSave),
@@ -218,6 +232,13 @@ export async function POST(req: NextRequest) {
       .upsert(upserts, { onConflict: "key" });
 
     if (error) throw error;
+    if (holidayMsgToSave !== null) {
+      const existingSchedule = await getWorkSchedule();
+      await saveWorkSchedule({
+        ...existingSchedule,
+        holidayMessage: holidayMsgToSave,
+      });
+    }
     if (body.after_hours) clearCachedAfterHoursConfig();
 
     return NextResponse.json({
