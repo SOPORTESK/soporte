@@ -69,7 +69,6 @@ export function GarantiasCreateModal({
   const [articulo, setArticulo] = React.useState<string>("");
   const [marca, setMarca] = React.useState<string>("");
   const [numeroSerie, setNumeroSerie] = React.useState<string>("");
-  const [boletaFisica, setBoletaFisica] = React.useState<string>("");
   const [descripcion, setDescripcion] = React.useState<string>("");
   const [falla, setFalla] = React.useState<string>("");
 
@@ -98,7 +97,8 @@ export function GarantiasCreateModal({
     try {
       setLoadingConsecutive(true);
       const res = await fetch(
-        `/api/admin/garantias/next-consecutive?tipo=${encodeURIComponent(tipo)}&categoria=${encodeURIComponent(categoria)}`
+        `/api/admin/garantias/next-consecutive?tipo=${encodeURIComponent(tipo)}&categoria=${encodeURIComponent(categoria)}`,
+        { cache: "no-store" }
       );
       if (res.ok) {
         const data = await res.json();
@@ -187,7 +187,6 @@ export function GarantiasCreateModal({
     setArticulo("");
     setMarca("");
     setNumeroSerie("");
-    setBoletaFisica("");
     setDescripcion("");
     setFalla("");
     setMatchedInventoryItem(null);
@@ -218,7 +217,6 @@ export function GarantiasCreateModal({
         marca: marca.trim() || null,
         serie: articulo.trim() || null,
         numero_serie: numeroSerie.trim() || null,
-        boleta_fisica: boletaFisica.trim() || null,
         descripcion: descripcion.trim() || null,
         falla: falla.trim(),
         registrado_por: defaultAgentName,

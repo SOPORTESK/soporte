@@ -135,22 +135,64 @@ export async function POST(req: NextRequest) {
       return p ? `${p}${num}` : String(num);
     };
 
+    // Lista blanca estricta de columnas existentes en la tabla central `garantias`
+    const ALLOWED_GARANTIAS_COLUMNS = new Set([
+      "tipo",
+      "categoria",
+      "motivo",
+      "ticket",
+      "sede",
+      "nombre",
+      "factura",
+      "cantidad",
+      "fecha_compra",
+      "marca",
+      "serie",
+      "numero_serie",
+      "descripcion",
+      "falla",
+      "registrado_por",
+      "estatus",
+      "observaciones",
+      "seguimiento",
+      "articulos_adicionales",
+      "excluir_rma",
+      "ticket_rma",
+      "fecha_rma",
+      "serie_fabrica",
+      "dev",
+      "fecha_dev",
+      "factura_salida",
+      "fecha_aprobacion",
+      "usuario_id",
+      "usuario_nombre",
+    ]);
+
+    const sanitizedFields: Record<string, any> = {};
+    for (const [k, v] of Object.entries(payload || {})) {
+      if (ALLOWED_GARANTIAS_COLUMNS.has(k) && v !== undefined) {
+        sanitizedFields[k] = v;
+      }
+    }
+
     let attempts = 0;
     const maxAttempts = 4;
     let lastError: any = null;
     let savedRecord: any = null;
+    let forcedNum = payload.numero_consecutivo || null;
+    let forcedBoleta = payload.boleta || null;
 
     while (attempts < maxAttempts && !savedRecord) {
       attempts++;
-      const nextNum = payload.numero_consecutivo || (await fetchNextConsecutive());
-      const boletaStr = payload.boleta || buildBoletaString(payload.tipo || "", payload.categoria || "", nextNum);
+      const nextNum = forcedNum || (await fetchNextConsecutive());
+      const boletaStr = forcedBoleta || buildBoletaString(payload.tipo || "", payload.categoria || "", nextNum);
 
       const recordToInsert = {
-        ...payload,
+        ...sanitizedFields,
         numero_consecutivo: nextNum,
         boleta: boletaStr,
         fecha_creacion: payload.fecha_creacion || new Date().toISOString(),
-        registrado_por: payload.registrado_por || nombreCompleto,
+        registrado_por: sanitizedFields.registrado_por || nombreCompleto,
       };
 
       const { data, error } = await client
@@ -167,8 +209,8 @@ export async function POST(req: NextRequest) {
       // Si es error de colisión de clave única (23505 duplicate key), reintentar recalculando consecutivo
       if (error && (error.code === "23505" || /duplicate key|unique constraint|numero_consecutivo/i.test(error.message || ""))) {
         console.warn(`[garantias POST] Colisión detectada en consecutivo ${nextNum}. Reintentando (${attempts}/${maxAttempts})...`);
-        payload.numero_consecutivo = null;
-        payload.boleta = null;
+        forcedNum = null;
+        forcedBoleta = null;
         await new Promise(res => setTimeout(res, 60 * attempts));
         lastError = error;
         continue;
