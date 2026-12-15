@@ -100,6 +100,7 @@ export function AgentActivityPerformancePanel({
   const [justTask, setJustTask] = useState<string>("");
   const [justReason, setJustReason] = useState<string>("");
   const [savingJust, setSavingJust] = useState<boolean>(false);
+  const [justError, setJustError] = useState<string | null>(null);
 
   const fetchActivity = useCallback(
     async (force = false) => {
@@ -128,7 +129,10 @@ export function AgentActivityPerformancePanel({
           params.set("days", mode);
         }
 
-        const res = await fetch(`/api/activity/attendance?${params.toString()}`);
+        if (force) params.set("_ts", String(Date.now()));
+        const res = await fetch(`/api/activity/attendance?${params.toString()}`, {
+          cache: "no-store",
+        });
         const json = await res.json();
         if (json?.success) {
           setRecords(Array.isArray(json.records) ? json.records : []);
@@ -212,15 +216,19 @@ export function AgentActivityPerformancePanel({
 
   const handleBulkJustifyIdle = async (e: React.FormEvent) => {
     e.preventDefault();
+    setJustError(null);
     const targetDays = idleDays.filter((d) => selectedJustDates.has(d.date));
     if (targetDays.length === 0) {
-      toast.error("Seleccioná al menos un día con inactividad para justificar.");
+      const msg = "Seleccioná al menos un día con inactividad para justificar.";
+      setJustError(msg);
+      toast.error(msg);
       return;
     }
     const matchedTask = manualTasks.find((t) => t.label === justTask);
     const reasonText = justReason.trim() || matchedTask?.label || "Justificación administrativa de inactividad";
     const detailSuffix = justTask && justReason.trim() ? ` — ${justReason.trim()}` : "";
     const mainLabel = justTask || reasonText;
+    const totalMinutesJustified = targetDays.reduce((acc, d) => acc + (d.idleMinutes || 0), 0);
 
     setSavingJust(true);
     try {
@@ -257,16 +265,53 @@ export function AgentActivityPerformancePanel({
         body: JSON.stringify({ batch_justifications: batchPayloads }),
       });
       const json = await res.json().catch(() => ({}));
-      if (!res.ok || !json?.success) {
+      if (!res.ok || !json?.success || (json?.inserted ?? 0) === 0) {
         throw new Error(json?.error || "No se pudo guardar la justificación");
       }
 
-      toast.success(`Justificados ${fmtMin(selectedIdleMinutes)} en ${targetDays.length} día(s).`);
-      setShowJustifyPanel(false);
+      // Actualización optimista inmediata para reflejar la reposición al instante
+      const justifiedDateMap = new Map(targetDays.map((d) => [d.date, d.idleMinutes]));
+      const catHint = `${matchedTask?.category || ""} ${matchedTask?.subcategory || ""} ${mainLabel}`.toLowerCase();
+      const isSanitary = catHint.includes("sanitaria") || catHint.includes("baño") || catHint.includes("bano");
+      const isBreak = !isSanitary && (catHint.includes("descanso") || catHint.includes("almuerzo") || catHint.includes("café") || catHint.includes("cafe"));
+
+      setRecords((prev) =>
+        prev.map((r) => {
+          const mins = justifiedDateMap.get(r.date);
+          if (!mins) return r;
+          return {
+            ...r,
+            idleMinutes: 0,
+            justifiedMinutes: (r.justifiedMinutes || 0) + mins,
+            activeMinutes: !isSanitary && !isBreak ? r.activeMinutes + mins : r.activeMinutes,
+            restBreakMinutes: isBreak ? (r.restBreakMinutes ?? r.breakMinutes) + mins : r.restBreakMinutes,
+            sanitaryMinutes: isSanitary ? (r.sanitaryMinutes ?? 0) + mins : r.sanitaryMinutes,
+          };
+        })
+      );
+      setSummary((prev) =>
+        prev
+          ? {
+              ...prev,
+              totalIdleMinutes: Math.max(0, (prev.totalIdleMinutes || 0) - totalMinutesJustified),
+              totalJustifiedMinutes: (prev.totalJustifiedMinutes || 0) + totalMinutesJustified,
+              totalActiveMinutes: !isSanitary && !isBreak ? (prev.totalActiveMinutes || 0) + totalMinutesJustified : prev.totalActiveMinutes,
+              totalRestBreakMinutes: isBreak ? (prev.totalRestBreakMinutes || 0) + totalMinutesJustified : prev.totalRestBreakMinutes,
+              totalSanitaryMinutes: isSanitary ? (prev.totalSanitaryMinutes || 0) + totalMinutesJustified : prev.totalSanitaryMinutes,
+            }
+          : prev
+      );
+
+      toast.success(`Justificados ${fmtMin(totalMinutesJustified)} en ${targetDays.length} día(s).`);
+      if (targetDays.length >= idleDays.length) {
+        setShowJustifyPanel(false);
+      }
       setJustReason("");
       await fetchActivity(true);
     } catch (err: any) {
-      toast.error(err?.message || "Error al justificar inactividad");
+      const msg = err?.message || "Error al justificar inactividad";
+      setJustError(msg);
+      toast.error(msg);
     } finally {
       setSavingJust(false);
     }
@@ -714,6 +759,11 @@ export function AgentActivityPerformancePanel({
                     {savingJust ? "Justificando..." : `Justificar ${fmtMin(selectedIdleMinutes)}`}
                   </button>
                 </div>
+                {justError && (
+                  <p className="text-[11px] font-semibold text-rose-600 dark:text-rose-400">
+                    {justError}
+                  </p>
+                )}
               </form>
             )}
 
@@ -937,110 +987,6 @@ export function AgentActivityPerformancePanel({
               </div>
             </div>
 
-            {/* Panel compacto inline para justificar inactividad acumulada de una sola vez */}
-            {showJustifyPanel && idleDays.length > 0 && (
-              <form
-                onSubmit={handleBulkJustifyIdle}
-                className="rounded-xl border border-amber-500/30 bg-amber-500/[0.04] p-4 space-y-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <ShieldCheck className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span className="text-xs font-bold text-foreground">
-                      Justificar Inactividad del Período
-                    </span>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">
-                      {fmtMin(selectedIdleMinutes)} en {selectedJustDates.size}/{idleDays.length} día(s)
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedJustDates(new Set(idleDays.map((d) => d.date)))}
-                      className="font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-                    >
-                      Todos
-                    </button>
-                    <span className="text-muted-foreground">·</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedJustDates(new Set())}
-                      className="font-semibold text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
-                    >
-                      Ninguno
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowJustifyPanel(false)}
-                      className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer ml-1"
-                      title="Cerrar"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {idleDays.map((d) => {
-                    const checked = selectedJustDates.has(d.date);
-                    return (
-                      <button
-                        key={d.date}
-                        type="button"
-                        onClick={() => toggleJustDate(d.date)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono font-semibold transition-all cursor-pointer ${
-                          checked
-                            ? "bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-200"
-                            : "bg-background/60 border-border text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <span
-                          className={`h-3.5 w-3.5 rounded border grid place-items-center ${
-                            checked ? "bg-amber-600 border-amber-600 text-white" : "border-border"
-                          }`}
-                        >
-                          {checked && <Check className="h-2.5 w-2.5" />}
-                        </span>
-                        <span>{d.dateFormatted}</span>
-                        <span className="font-bold">· {fmtMin(d.idleMinutes)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={justTask}
-                    onChange={(e) => setJustTask(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-amber-500 max-w-[230px]"
-                    aria-label="Tarea manual"
-                  >
-                    <option value="">Tarea manual (opcional)...</option>
-                    {manualTasks.map((t) => (
-                      <option key={t.id} value={t.label}>
-                        {t.label}{t.category ? ` · ${t.category}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={justReason}
-                    onChange={(e) => setJustReason(e.target.value)}
-                    placeholder="Comentario / motivo de justificación (ej. Capacitación, soporte en taller, fallo tracker)..."
-                    className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-amber-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingJust || selectedIdleMinutes <= 0}
-                    className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {savingJust ? "Justificando..." : `Justificar ${fmtMin(selectedIdleMinutes)}`}
-                  </button>
-                </div>
-              </form>
-            )}
-
             {/* Grid 2 columnas: Desglose diario + Variaciones/Justificaciones de Horario */}
             <div className="grid grid-cols-1 xl:grid-cols-5 gap-4">
               {/* Tabla compacta diaria (3 cols) */}
@@ -1169,110 +1115,6 @@ export function AgentActivityPerformancePanel({
                 )}
               </div>
             </div>
-
-            {/* Panel compacto inline para justificar inactividad acumulada de una sola vez */}
-            {showJustifyPanel && idleDays.length > 0 && (
-              <form
-                onSubmit={handleBulkJustifyIdle}
-                className="rounded-xl border border-amber-500/30 bg-amber-500/[0.04] p-4 space-y-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div className="flex items-center gap-2 flex-wrap">
-                    <ShieldCheck className="h-4 w-4 text-amber-600 dark:text-amber-400 shrink-0" />
-                    <span className="text-xs font-bold text-foreground">
-                      Justificar Inactividad del Período
-                    </span>
-                    <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/25">
-                      {fmtMin(selectedIdleMinutes)} en {selectedJustDates.size}/{idleDays.length} día(s)
-                    </span>
-                  </div>
-
-                  <div className="flex items-center gap-2 text-[11px]">
-                    <button
-                      type="button"
-                      onClick={() => setSelectedJustDates(new Set(idleDays.map((d) => d.date)))}
-                      className="font-semibold text-amber-600 dark:text-amber-400 hover:underline cursor-pointer"
-                    >
-                      Todos
-                    </button>
-                    <span className="text-muted-foreground">·</span>
-                    <button
-                      type="button"
-                      onClick={() => setSelectedJustDates(new Set())}
-                      className="font-semibold text-muted-foreground hover:text-foreground hover:underline cursor-pointer"
-                    >
-                      Ninguno
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setShowJustifyPanel(false)}
-                      className="p-1 rounded-md text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer ml-1"
-                      title="Cerrar"
-                    >
-                      <X className="h-3.5 w-3.5" />
-                    </button>
-                  </div>
-                </div>
-
-                <div className="flex flex-wrap gap-1.5">
-                  {idleDays.map((d) => {
-                    const checked = selectedJustDates.has(d.date);
-                    return (
-                      <button
-                        key={d.date}
-                        type="button"
-                        onClick={() => toggleJustDate(d.date)}
-                        className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border text-[11px] font-mono font-semibold transition-all cursor-pointer ${
-                          checked
-                            ? "bg-amber-500/15 border-amber-500/40 text-amber-800 dark:text-amber-200"
-                            : "bg-background/60 border-border text-muted-foreground hover:text-foreground"
-                        }`}
-                      >
-                        <span
-                          className={`h-3.5 w-3.5 rounded border grid place-items-center ${
-                            checked ? "bg-amber-600 border-amber-600 text-white" : "border-border"
-                          }`}
-                        >
-                          {checked && <Check className="h-2.5 w-2.5" />}
-                        </span>
-                        <span>{d.dateFormatted}</span>
-                        <span className="font-bold">· {fmtMin(d.idleMinutes)}</span>
-                      </button>
-                    );
-                  })}
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2">
-                  <select
-                    value={justTask}
-                    onChange={(e) => setJustTask(e.target.value)}
-                    className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-amber-500 max-w-[230px]"
-                    aria-label="Tarea manual"
-                  >
-                    <option value="">Tarea manual (opcional)...</option>
-                    {manualTasks.map((t) => (
-                      <option key={t.id} value={t.label}>
-                        {t.label}{t.category ? ` · ${t.category}` : ""}
-                      </option>
-                    ))}
-                  </select>
-                  <input
-                    type="text"
-                    value={justReason}
-                    onChange={(e) => setJustReason(e.target.value)}
-                    placeholder="Comentario / motivo de justificación (ej. Capacitación, soporte en taller, fallo tracker)..."
-                    className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-amber-500"
-                  />
-                  <button
-                    type="submit"
-                    disabled={savingJust || selectedIdleMinutes <= 0}
-                    className="px-3.5 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-500 text-white text-xs font-bold shadow-xs transition-colors cursor-pointer disabled:opacity-50"
-                  >
-                    {savingJust ? "Justificando..." : `Justificar ${fmtMin(selectedIdleMinutes)}`}
-                  </button>
-                </div>
-              </form>
-            )}
           </>
         )}
       </div>

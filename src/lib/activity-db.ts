@@ -723,6 +723,14 @@ function mergeActivityRows(existing: ActivityLog[], incoming: ActivityLog[]): Ac
   return merged;
 }
 
+export function invalidateAgentTimelineCache(agentEmail?: string) {
+  if (!agentEmail) {
+    timelineStore.clear();
+    return;
+  }
+  markAgentTimelinesDirty(agentEmail.toLowerCase().trim(), true);
+}
+
 export async function getActivityTimeline(
   agentEmail?: string,
   date?: string,
@@ -737,13 +745,12 @@ export async function getActivityTimeline(
   const nowMs = Date.now();
 
   const existingEntry = timelineStore.get(timelineCacheKey);
-  if (existingEntry) {
+  if (existingEntry && !forceRefresh) {
     // Fechas pasadas no cambian salvo que se fuerce recarga o se añada una justificación
-    if (isImmutable && !forceRefresh && nowMs - existingEntry.fetchedAt < TIMELINE_IMMUTABLE_TTL_MS) {
+    if (isImmutable && nowMs - existingEntry.fetchedAt < TIMELINE_IMMUTABLE_TTL_MS) {
       return existingEntry.rows;
     }
-    const liveTtl = forceRefresh ? 2_000 : TIMELINE_LIVE_TTL_MS;
-    if ((!isImmutable || forceRefresh) && nowMs - existingEntry.fetchedAt < liveTtl) {
+    if (!isImmutable && nowMs - existingEntry.fetchedAt < TIMELINE_LIVE_TTL_MS) {
       return existingEntry.rows;
     }
 
@@ -782,7 +789,7 @@ export async function getActivityTimeline(
         console.error("[activity-db] incremental timeline error:", err);
       }
       // Si hubo error temporal de red, devolver el caché previo en vez de re-descargar todo o devolver vacío
-      existingEntry.fetchedAt = nowMs - liveTtl + 15_000;
+      existingEntry.fetchedAt = nowMs - TIMELINE_LIVE_TTL_MS + 15_000;
       return existingEntry.rows;
     }
   }

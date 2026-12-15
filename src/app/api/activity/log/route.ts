@@ -1,5 +1,11 @@
 import { NextRequest, NextResponse } from "next/server";
-import { insertActivityLog, hasActiveManualTask, wasManualTaskActiveAt, getAgentSchedule } from "@/lib/activity-db";
+import {
+  insertActivityLog,
+  hasActiveManualTask,
+  wasManualTaskActiveAt,
+  getAgentSchedule,
+  invalidateAgentTimelineCache,
+} from "@/lib/activity-db";
 import { clearTimelineCache } from "@/lib/timeline-cache";
 import { createServiceClient } from "@/lib/supabase/service";
 import { createClient } from "@/lib/supabase/server";
@@ -34,13 +40,14 @@ export async function POST(req: NextRequest) {
     // Inserción en lote para justificación administrativa masiva de inactividad
     if (Array.isArray(body?.batch_justifications) && body.batch_justifications.length > 0) {
       const reviewerName = await resolveAdminName();
+      const sb = createServiceClient();
       const touchedEmails = new Set<string>();
-      let inserted = 0;
+      const rowsToInsert: any[] = [];
 
       for (const item of body.batch_justifications) {
         if (!item?.agent_email || !item?.action) continue;
         const durMs = Math.max(60000, Math.min(24 * 3600 * 1000, Number(item.duration_ms) || 60000));
-        await insertActivityLog({
+        const row: any = {
           agent_email: String(item.agent_email),
           agent_name: String(item.agent_name || item.agent_email),
           action: String(item.action),
@@ -53,15 +60,30 @@ export async function POST(req: NextRequest) {
             approved_by: reviewerName,
           },
           duration_ms: durMs,
-          created_at: typeof item.created_at === "string" ? item.created_at : undefined,
-        });
+        };
+        if (typeof item.created_at === "string" && item.created_at.trim()) {
+          row.created_at = item.created_at;
+        }
+        rowsToInsert.push(row);
         touchedEmails.add(String(item.agent_email).toLowerCase().trim());
-        inserted++;
       }
 
-      touchedEmails.forEach((em) => clearTimelineCache(em));
-      if (inserted > 0) markScheduleMutated();
-      return NextResponse.json({ success: true, inserted, approved_by: reviewerName });
+      if (rowsToInsert.length === 0) {
+        return NextResponse.json({ error: "No hay registros válidos para justificar" }, { status: 400 });
+      }
+
+      const { error: insertErr } = await sb.from("activity_log").insert(rowsToInsert);
+      if (insertErr) {
+        console.error("[activity/log] batch_justifications insert error:", insertErr);
+        return NextResponse.json({ error: insertErr.message || "Error al guardar justificaciones" }, { status: 500 });
+      }
+
+      touchedEmails.forEach((em) => {
+        clearTimelineCache(em);
+        invalidateAgentTimelineCache(em);
+      });
+      markScheduleMutated();
+      return NextResponse.json({ success: true, inserted: rowsToInsert.length, approved_by: reviewerName });
     }
 
     const { agent_email, agent_name, action, category: rawCategory, case_id, metadata, duration_ms, created_at } = body;

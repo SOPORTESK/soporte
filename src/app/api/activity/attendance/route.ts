@@ -57,6 +57,7 @@ export async function GET(req: NextRequest) {
       if (cached && Date.now() < cached.expires && cached.cachedAt >= getLastScheduleMutationTs()) {
         const res = NextResponse.json(cached.data);
         res.headers.set("X-Cache", "HIT");
+        res.headers.set("Cache-Control", "no-store, max-age=0");
         return res;
       }
     }
@@ -148,6 +149,7 @@ export async function GET(req: NextRequest) {
 
     const res = NextResponse.json(payload);
     res.headers.set("X-Cache", "MISS");
+    res.headers.set("Cache-Control", "no-store, max-age=0");
     return res;
   } catch (err: any) {
     console.error("[api/activity/attendance] GET error:", err);
