@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createGarantiasServiceClient } from "@/lib/supabase-garantias";
+import { createGarantiasServiceClient, sanitizeGarantiasPayload } from "@/lib/supabase-garantias";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { cacheDelete } from "@/lib/supabase/cache";
@@ -87,14 +87,12 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
       .maybeSingle();
 
     const now = new Date().toISOString();
+    const sanitizedBody = sanitizeGarantiasPayload(body, { allowBoletaEdit: true });
     const updatePayload: Record<string, any> = {
-      ...body,
+      ...sanitizedBody,
       fecha_modificacion: now,
       modificado_por: nombreModificador,
     };
-    delete updatePayload.nota;
-    delete updatePayload.historial;
-    delete updatePayload.id;
 
     const { data: updated, error: updateError } = await client
       .from("garantias")
@@ -257,6 +255,13 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
 
     const client = createGarantiasServiceClient();
 
+    // Capturar boleta antes de borrar para desvincularla en Soporte si estaba asociada
+    const { data: toDelete } = await client
+      .from("garantias")
+      .select("id, boleta")
+      .eq("id", params.id)
+      .maybeSingle();
+
     // Eliminar historial asociado
     await client.from("garantias_historial").delete().eq("garantia_id", params.id);
 
@@ -264,6 +269,36 @@ export async function DELETE(req: NextRequest, { params }: { params: { id: strin
     const { error } = await client.from("garantias").delete().eq("id", params.id);
     if (error) {
       return NextResponse.json({ error: error.message }, { status: 500 });
+    }
+
+    if (toDelete?.boleta) {
+      try {
+        const chatSupabase = createServiceClient();
+        const { data: linkedCases } = await chatSupabase
+          .from("sek_cases")
+          .select("id, cliente")
+          .eq("cliente->>boleta", String(toDelete.boleta))
+          .limit(10);
+        if (linkedCases && linkedCases.length > 0) {
+          const updatedAt = new Date().toISOString();
+          const events: any[] = [];
+          for (const c of linkedCases) {
+            const cCliente = (c.cliente && typeof c.cliente === "object") ? { ...c.cliente } : {};
+            delete cCliente.boleta;
+            delete cCliente.estatus_garantia;
+            await chatSupabase.from("sek_cases").update({ cliente: cCliente, updated_at: updatedAt }).eq("id", c.id);
+            events.push({
+              eventType: "UPDATE",
+              action: "meta",
+              caseId: String(c.id),
+              new: { id: c.id, cliente: cCliente, updated_at: updatedAt },
+            });
+          }
+          await broadcastCaseEvents(events);
+        }
+      } catch (unlinkErr) {
+        console.warn("[garantias DELETE->soporte] Error desvinculando casos:", unlinkErr);
+      }
     }
 
     cacheDelete("admin_garantias_records");

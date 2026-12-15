@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createGarantiasServiceClient, GarantiaRecord } from "@/lib/supabase-garantias";
+import { createGarantiasServiceClient, GarantiaRecord, sanitizeGarantiasPayload } from "@/lib/supabase-garantias";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { cacheDelete } from "@/lib/supabase/cache";
@@ -135,48 +135,10 @@ export async function POST(req: NextRequest) {
       return p ? `${p}${num}` : String(num);
     };
 
-    // Lista blanca estricta de columnas existentes en la tabla central `garantias`
-    const ALLOWED_GARANTIAS_COLUMNS = new Set([
-      "tipo",
-      "categoria",
-      "motivo",
-      "ticket",
-      "sede",
-      "nombre",
-      "factura",
-      "cantidad",
-      "fecha_compra",
-      "marca",
-      "serie",
-      "numero_serie",
-      "descripcion",
-      "falla",
-      "registrado_por",
-      "estatus",
-      "observaciones",
-      "seguimiento",
-      "articulos_adicionales",
-      "excluir_rma",
-      "ticket_rma",
-      "fecha_rma",
-      "serie_fabrica",
-      "dev",
-      "fecha_dev",
-      "factura_salida",
-      "fecha_aprobacion",
-      "usuario_id",
-      "usuario_nombre",
-    ]);
-
-    const sanitizedFields: Record<string, any> = {};
-    for (const [k, v] of Object.entries(payload || {})) {
-      if (ALLOWED_GARANTIAS_COLUMNS.has(k) && v !== undefined) {
-        sanitizedFields[k] = v;
-      }
-    }
+    const sanitizedFields = sanitizeGarantiasPayload(payload);
 
     let attempts = 0;
-    const maxAttempts = 4;
+    const maxAttempts = 5;
     let lastError: any = null;
     let savedRecord: any = null;
     let forcedNum = payload.numero_consecutivo || null;
@@ -186,6 +148,21 @@ export async function POST(req: NextRequest) {
       attempts++;
       const nextNum = forcedNum || (await fetchNextConsecutive());
       const boletaStr = forcedBoleta || buildBoletaString(payload.tipo || "", payload.categoria || "", nextNum);
+
+      // Verificación previa contra colisión concurrente con el sistema original (incluso sin constraint único)
+      const { data: existingMatch } = await client
+        .from("garantias")
+        .select("id")
+        .or(`numero_consecutivo.eq.${nextNum},boleta.eq.${boletaStr}`)
+        .limit(1);
+
+      if (existingMatch && existingMatch.length > 0) {
+        console.warn(`[garantias POST] Consecutivo ${nextNum} (${boletaStr}) ya existe en BD central. Recalculando (${attempts}/${maxAttempts})...`);
+        forcedNum = null;
+        forcedBoleta = null;
+        await new Promise(res => setTimeout(res, 75 * attempts));
+        continue;
+      }
 
       const recordToInsert = {
         ...sanitizedFields,
@@ -211,7 +188,7 @@ export async function POST(req: NextRequest) {
         console.warn(`[garantias POST] Colisión detectada en consecutivo ${nextNum}. Reintentando (${attempts}/${maxAttempts})...`);
         forcedNum = null;
         forcedBoleta = null;
-        await new Promise(res => setTimeout(res, 60 * attempts));
+        await new Promise(res => setTimeout(res, 75 * attempts));
         lastError = error;
         continue;
       }

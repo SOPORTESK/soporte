@@ -141,6 +141,56 @@ async function syncGarantiaToSoporte(rec) {
   }
 }
 
+/**
+ * Desvincula boleta eliminada desde Garantías en los casos vinculados de Soporte
+ */
+async function clearGarantiaFromSoporte(oldRec) {
+  if (!oldRec?.boleta) return;
+  try {
+    const { data: linkedCases } = await chatClient
+      .from('sek_cases')
+      .select('id, cliente')
+      .eq('cliente->>boleta', String(oldRec.boleta))
+      .limit(10);
+    if (!linkedCases || linkedCases.length === 0) return;
+
+    const now = new Date().toISOString();
+    const broadcastMessages = [];
+    for (const c of linkedCases) {
+      const cCliente = (c.cliente && typeof c.cliente === 'object') ? { ...c.cliente } : {};
+      delete cCliente.boleta;
+      delete cCliente.estatus_garantia;
+      await chatClient.from('sek_cases').update({ cliente: cCliente, updated_at: now }).eq('id', c.id);
+      broadcastMessages.push({
+        topic: 'sek_cases_live',
+        event: 'case_event',
+        payload: {
+          eventType: 'UPDATE',
+          action: 'meta',
+          caseId: String(c.id),
+          new: { id: c.id, cliente: cCliente, updated_at: now },
+          ts: Date.now(),
+        },
+      });
+    }
+    if (broadcastMessages.length > 0 && CHAT_URL && CHAT_SERVICE_KEY) {
+      fetch(`${CHAT_URL.replace(/\/$/, '')}/realtime/v1/api/broadcast`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          apikey: CHAT_SERVICE_KEY,
+          Authorization: `Bearer ${CHAT_SERVICE_KEY}`,
+        },
+        body: JSON.stringify({ messages: broadcastMessages }),
+        signal: AbortSignal.timeout(2500),
+      }).catch(() => {});
+    }
+    console.log(`[Sync Garantías->Soporte] Desvinculada boleta eliminada ${oldRec.boleta} en ${linkedCases.length} caso(s).`);
+  } catch (err) {
+    console.warn('[Sync Garantías->Soporte] Error limpiando boleta eliminada:', err.message);
+  }
+}
+
 let pollBackoffMs = 120000;
 let pollTimer = null;
 let lastPollOfflineLogAt = 0;
@@ -148,15 +198,16 @@ let lastPollOfflineLogAt = 0;
 /**
  * Escaneo periódico de cambios recientes como respaldo de seguridad (con backoff si está offline)
  */
-async function pollRecentChanges() {
+async function pollRecentChanges(lookbackMsOverride) {
   let ok = false;
   try {
-    const twoMinutesAgo = new Date(Date.now() - Math.max(2 * 60 * 1000, pollBackoffMs + 30000)).toISOString();
+    const lookbackMs = lookbackMsOverride || Math.max(2 * 60 * 1000, pollBackoffMs + 30000);
+    const sinceIso = new Date(Date.now() - lookbackMs).toISOString();
     const { data: recs, error } = await gClient
       .from('garantias')
       .select('id, ticket, nombre, numero_serie, serie, marca, falla, descripcion, boleta, estatus, dev, fecha_modificacion, fecha_creacion')
-      .or(`fecha_modificacion.gte.${twoMinutesAgo},fecha_creacion.gte.${twoMinutesAgo}`)
-      .limit(50);
+      .or(`fecha_modificacion.gte.${sinceIso},fecha_creacion.gte.${sinceIso}`)
+      .limit(80);
 
     if (error) {
       const now = Date.now();
@@ -203,13 +254,21 @@ function initGarantiasSyncEngine() {
           syncGarantiaToSoporte(payload.new);
         }
       })
+      .on('postgres_changes', { event: 'DELETE', schema: 'public', table: 'garantias' }, (payload) => {
+        if (payload.old) {
+          clearGarantiaFromSoporte(payload.old);
+        }
+      })
       .subscribe((status) => {
         console.log(`[Sync Garantías Realtime] Estado canal: ${status}`);
       });
 
-    // 2. Polling periódico adaptativo (2m normal, backoff hasta 10m si está offline)
+    // 2. Barrido inicial de recuperación (últimos 60 min) tras reinicio + Polling adaptativo
+    setTimeout(() => {
+      pollRecentChanges(60 * 60 * 1000);
+    }, 3000);
     if (pollTimer) clearTimeout(pollTimer);
-    pollTimer = setTimeout(pollRecentChanges, 120000);
+    pollTimer = setTimeout(() => pollRecentChanges(), 120000);
 
     console.log('[Sync Garantías] Motor autónomo de sincronización iniciado (Realtime + Polling adaptativo).');
   } catch (e) {

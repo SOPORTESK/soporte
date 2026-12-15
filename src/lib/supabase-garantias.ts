@@ -20,7 +20,7 @@ export function createGarantiasServiceClient() {
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 let singletonGarantiasClient: any = null;
 
-/** Cliente público/anónimo para Garantías (Singleton para evitar múltiples GoTrueClient) */
+  /** Cliente público/anónimo para Garantías (Singleton para evitar múltiples GoTrueClient) */
 export function createGarantiasClient() {
   if (typeof window !== "undefined") {
     if (!singletonGarantiasClient) {
@@ -29,6 +29,57 @@ export function createGarantiasClient() {
     return singletonGarantiasClient as ReturnType<typeof createSupabaseClient<any>>;
   }
   return createSupabaseClient(GARANTIAS_URL, GARANTIAS_ANON);
+}
+
+/** Columnas reales aceptadas al escribir en la tabla central `garantias` */
+export const ALLOWED_GARANTIAS_WRITE_COLUMNS = new Set([
+  "tipo",
+  "categoria",
+  "motivo",
+  "ticket",
+  "sede",
+  "nombre",
+  "factura",
+  "cantidad",
+  "fecha_compra",
+  "marca",
+  "serie",
+  "numero_serie",
+  "descripcion",
+  "falla",
+  "registrado_por",
+  "estatus",
+  "observaciones",
+  "seguimiento",
+  "articulos_adicionales",
+  "excluir_rma",
+  "ticket_rma",
+  "fecha_rma",
+  "serie_fabrica",
+  "dev",
+  "fecha_dev",
+  "factura_salida",
+  "fecha_aprobacion",
+  "usuario_id",
+  "usuario_nombre",
+]);
+
+export function sanitizeGarantiasPayload(
+  input: Record<string, any> | null | undefined,
+  options?: { allowBoletaEdit?: boolean }
+): Record<string, any> {
+  const out: Record<string, any> = {};
+  if (!input || typeof input !== "object") return out;
+  for (const [key, val] of Object.entries(input)) {
+    if (val === undefined) continue;
+    if (
+      ALLOWED_GARANTIAS_WRITE_COLUMNS.has(key) ||
+      (options?.allowBoletaEdit && (key === "boleta" || key === "numero_consecutivo"))
+    ) {
+      out[key] = val;
+    }
+  }
+  return out;
 }
 
 export type GarantiaRecord = {
