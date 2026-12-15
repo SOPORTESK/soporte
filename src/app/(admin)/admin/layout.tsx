@@ -19,6 +19,7 @@ import { FloatingTechAssistant } from "@/components/floating-tech-assistant";
 import { ActivityTrackerProvider } from "@/components/activity-tracker-provider";
 import { ElectronReminderListener } from "@/components/agenda/electron-reminder-listener";
 import { ElectronGatekeeper } from "@/components/electron-gatekeeper";
+import { GlobalInternalAlerts } from "@/components/internal-chat/global-internal-alerts";
 import { getRequireElectronSetting } from "@/lib/require-electron";
 import { getUserWithTimeout, queryWithFallback } from "@/lib/supabase/resilient";
 import { getAgentGroupPermissions } from "@/lib/permissions";
@@ -294,6 +295,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
         {canUseTechAssistant && <FloatingTechAssistant />}
         <ActivityTrackerProvider agentEmail={a.email} agentName={fullName} />
         <ElectronReminderListener currentAgentEmail={a.email} currentAgentName={fullName} />
+        <GlobalInternalAlerts agentEmail={a.email} />
         <ElectronGatekeeper requireElectron={Boolean(requireElectronResult?.data)} userRole={a.rol} />
       </GodModeAdminWrapper>
     </GodModeGuard>

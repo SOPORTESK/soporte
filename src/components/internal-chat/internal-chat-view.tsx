@@ -63,7 +63,7 @@ interface InternalChatViewProps {
 
 
 
-// ── COLECCIÓN CURADA DE STICKERS / GUIÑOS ANIMADOS SEKUNET ──
+// ── COLECCIÓN CURADA DE STICKERS / GUIÑOS ANIMADOS SEKUNET (92 en movimiento) ──
 const SEK_STICKERS = [
   { id: "thumbs_up", emoji: "👍", label: "Aprobado", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f44d/512.webp" },
   { id: "fire", emoji: "🔥", label: "Fuego", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f525/512.webp" },
@@ -89,6 +89,74 @@ const SEK_STICKERS = [
   { id: "handshake", emoji: "🤝", label: "Trato hecho", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f91d/512.webp" },
   { id: "muscle", emoji: "💪", label: "Con fuerza", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4aa/512.webp" },
   { id: "trophy", emoji: "🏆", label: "Campeón", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f3c6/512.webp" },
+  { id: "grin", emoji: "😄", label: "Feliz", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f604/512.webp" },
+  { id: "joy", emoji: "😂", label: "Muerto risa", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f602/512.webp" },
+  { id: "wink", emoji: "😉", label: "Guiño", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f609/512.webp" },
+  { id: "heart_eyes", emoji: "😍", label: "Me encanta", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f60d/512.webp" },
+  { id: "kiss", emoji: "😘", label: "Beso", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f618/512.webp" },
+  { id: "thinking", emoji: "🤔", label: "Pensando", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f914/512.webp" },
+  { id: "raised_brow", emoji: "🤨", label: "Sospechoso", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f928/512.webp" },
+  { id: "neutral", emoji: "😐", label: "Serio", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f610/512.webp" },
+  { id: "roll_eyes", emoji: "🙄", label: "Qué va", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f644/512.webp" },
+  { id: "smirk", emoji: "😏", label: "Pícaro", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f60f/512.webp" },
+  { id: "surprise", emoji: "😮", label: "Sorpresa", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f62e/512.webp" },
+  { id: "astonished", emoji: "😲", label: "Asombrado", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f632/512.webp" },
+  { id: "sweat_smile", emoji: "😅", label: "Por poco", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f605/512.webp" },
+  { id: "grimace", emoji: "😬", label: "Ups", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f62c/512.webp" },
+  { id: "cry", emoji: "😢", label: "Triste", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f622/512.webp" },
+  { id: "sob", emoji: "😭", label: "Llanto", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f62d/512.webp" },
+  { id: "rage", emoji: "🤬", label: "Furioso", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f92c/512.webp" },
+  { id: "angry", emoji: "😠", label: "Molesto", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f620/512.webp" },
+  { id: "steam", emoji: "😤", label: "Con todo", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f624/512.webp" },
+  { id: "sleep", emoji: "😴", label: "Sueño", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f634/512.webp" },
+  { id: "sick", emoji: "🤒", label: "Enfermo", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f912/512.webp" },
+  { id: "sneezing", emoji: "🤧", label: "Salud", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f927/512.webp" },
+  { id: "melting", emoji: "🫠", label: "Me derrito", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1fae0/512.webp" },
+  { id: "shush", emoji: "🤫", label: "Secreto", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f92b/512.webp" },
+  { id: "peek", emoji: "🫣", label: "Espiando", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1fae3/512.webp" },
+  { id: "plead", emoji: "🥺", label: "Por favor", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f97a/512.webp" },
+  { id: "hug", emoji: "🤗", label: "Abrazo", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f917/512.webp" },
+  { id: "monocle", emoji: "🧐", label: "Analizando", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f9d0/512.webp" },
+  { id: "nerd", emoji: "🤓", label: "Modo técnico", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f913/512.webp" },
+  { id: "clown", emoji: "🤡", label: "Payaso", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f921/512.webp" },
+  { id: "ghost", emoji: "👻", label: "Fantasma", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f47b/512.webp" },
+  { id: "alien", emoji: "👽", label: "Alien", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f47d/512.webp" },
+  { id: "robot", emoji: "🤖", label: "Bot IA", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f916/512.webp" },
+  { id: "poop", emoji: "💩", label: "Desastre", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4a9/512.webp" },
+  { id: "skull", emoji: "💀", label: "Muerto", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f480/512.webp" },
+  { id: "wave", emoji: "👋", label: "Hola / Chao", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f44b/512.webp" },
+  { id: "ok_hand", emoji: "👌", label: "Perfecto", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f44c/512.webp" },
+  { id: "victory", emoji: "✌️", label: "Paz", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/270c_fe0f/512.webp" },
+  { id: "crossed", emoji: "🤞", label: "Suerte", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f91e/512.webp" },
+  { id: "call_me", emoji: "🤙", label: "Pura vida", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f919/512.webp" },
+  { id: "pray", emoji: "🙏", label: "Gracias", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f64f/512.webp" },
+  { id: "raised_hands", emoji: "🙌", label: "¡Sí!", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f64c/512.webp" },
+  { id: "heart_hands", emoji: "🫶", label: "Con cariño", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1faf6/512.webp" },
+  { id: "thumbs_down", emoji: "👎", label: "Rechazado", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f44e/512.webp" },
+  { id: "dance", emoji: "💃", label: "A celebrar", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f483/512.webp" },
+  { id: "beer", emoji: "🍻", label: "Salud", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f37b/512.webp" },
+  { id: "pizza", emoji: "🍕", label: "Almuerzo", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f355/512.webp" },
+  { id: "burger", emoji: "🍔", label: "Comida", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f354/512.webp" },
+  { id: "taco", emoji: "🌮", label: "Break", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f32e/512.webp" },
+  { id: "warning", emoji: "⚠️", label: "Cuidado", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/26a0_fe0f/512.webp" },
+  { id: "boom", emoji: "💥", label: "Explosión", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4a5/512.webp" },
+  { id: "dizzy", emoji: "💫", label: "Estrella", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4ab/512.webp" },
+  { id: "bell_notif", emoji: "🔔", label: "Atención", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f514/512.webp" },
+  { id: "gear", emoji: "⚙️", label: "Ajustes", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/2699_fe0f/512.webp" },
+  { id: "laptop", emoji: "💻", label: "En sistema", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4bb/512.webp" },
+  { id: "battery", emoji: "🔋", label: "Full carga", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f50b/512.webp" },
+  { id: "hourglass", emoji: "⏳", label: "Esperando", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/23f3/512.webp" },
+  { id: "alarm", emoji: "⏰", label: "Hora", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/23f0/512.webp" },
+  { id: "package", emoji: "📦", label: "Encomienda", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4e6/512.webp" },
+  { id: "truck", emoji: "🚚", label: "En ruta", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f69a/512.webp" },
+  { id: "money", emoji: "💸", label: "Venta", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4b8/512.webp" },
+  { id: "chart", emoji: "📈", label: "Subiendo", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f4c8/512.webp" },
+  { id: "target", emoji: "🎯", label: "En el blanco", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f3af/512.webp" },
+  { id: "crown", emoji: "👑", label: "Jefe", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f451/512.webp" },
+  { id: "star", emoji: "⭐", label: "Destacado", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/2b50/512.webp" },
+  { id: "rainbow", emoji: "🌈", label: "Genial", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f308/512.webp" },
+  { id: "cat", emoji: "😸", label: "Michi feliz", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f638/512.webp" },
+  { id: "unicorn", emoji: "🦄", label: "Mágico", url: "https://fonts.gstatic.com/s/e/notoemoji/latest/1f984/512.webp" },
 ];
 
 function playWinkChime() {
@@ -2781,7 +2849,7 @@ export function InternalChatView({
           {/* TAB 3: STICKERS ANIMADOS DE SEKUNET */}
           {pickerTab === "sekunet" && (
             <div className="p-2.5">
-              <div className="grid grid-cols-4 gap-2 max-h-52 overflow-y-auto pr-0.5">
+              <div className="grid grid-cols-4 gap-2 max-h-60 overflow-y-auto pr-0.5">
                 {SEK_STICKERS.map((stk) => (
                   <button
                     key={stk.id}
