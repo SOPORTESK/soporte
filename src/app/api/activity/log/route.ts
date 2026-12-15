@@ -2,13 +2,68 @@ import { NextRequest, NextResponse } from "next/server";
 import { insertActivityLog, hasActiveManualTask, wasManualTaskActiveAt, getAgentSchedule } from "@/lib/activity-db";
 import { clearTimelineCache } from "@/lib/timeline-cache";
 import { createServiceClient } from "@/lib/supabase/service";
+import { createClient } from "@/lib/supabase/server";
+import { markScheduleMutated } from "@/lib/schedule-engine";
 import { getDateStrCR, isActiveHoliday } from "@/lib/cr-holidays";
 
 export const runtime = "nodejs";
 
+async function resolveAdminName(): Promise<string> {
+  try {
+    const authClient = createClient();
+    const { data } = await authClient.auth.getUser();
+    const email = data?.user?.email?.trim().toLowerCase();
+    if (email) {
+      const sb = createServiceClient();
+      const { data: cfg } = await sb
+        .from("sek_agent_config")
+        .select("nombre, apellido")
+        .ilike("email", email)
+        .maybeSingle();
+      const fullName = [cfg?.nombre, cfg?.apellido].filter(Boolean).join(" ").trim();
+      return fullName || email;
+    }
+  } catch {}
+  return "Administración";
+}
+
 export async function POST(req: NextRequest) {
   try {
     const body = await req.json();
+
+    // Inserción en lote para justificación administrativa masiva de inactividad
+    if (Array.isArray(body?.batch_justifications) && body.batch_justifications.length > 0) {
+      const reviewerName = await resolveAdminName();
+      const touchedEmails = new Set<string>();
+      let inserted = 0;
+
+      for (const item of body.batch_justifications) {
+        if (!item?.agent_email || !item?.action) continue;
+        const durMs = Math.max(60000, Math.min(24 * 3600 * 1000, Number(item.duration_ms) || 60000));
+        await insertActivityLog({
+          agent_email: String(item.agent_email),
+          agent_name: String(item.agent_name || item.agent_email),
+          action: String(item.action),
+          category: String(item.category || "Justificación Manual"),
+          case_id: null,
+          metadata: {
+            ...(item.metadata && typeof item.metadata === "object" ? item.metadata : {}),
+            justification: true,
+            manual_justification: true,
+            approved_by: reviewerName,
+          },
+          duration_ms: durMs,
+          created_at: typeof item.created_at === "string" ? item.created_at : undefined,
+        });
+        touchedEmails.add(String(item.agent_email).toLowerCase().trim());
+        inserted++;
+      }
+
+      touchedEmails.forEach((em) => clearTimelineCache(em));
+      if (inserted > 0) markScheduleMutated();
+      return NextResponse.json({ success: true, inserted, approved_by: reviewerName });
+    }
+
     const { agent_email, agent_name, action, category: rawCategory, case_id, metadata, duration_ms, created_at } = body;
 
     if (!agent_email || !action) {
@@ -167,6 +222,7 @@ export async function POST(req: NextRequest) {
         /^inici[óo]:|^termin[óo]:|^justificaci[óo]n/i.test(String(finalAction || ""));
       if (isManualAction) {
         clearTimelineCache(agent_email);
+        markScheduleMutated();
       }
       return NextResponse.json({ success: true });
     }
@@ -194,6 +250,7 @@ export async function POST(req: NextRequest) {
       /^inici[óo]:|^termin[óo]:|^justificaci[óo]n/i.test(String(action || ""));
     if (isManualEvent) {
       clearTimelineCache(agent_email);
+      markScheduleMutated();
     }
     return NextResponse.json({ success: true });
   } catch (error: any) {
