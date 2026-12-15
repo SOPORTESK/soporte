@@ -1,7 +1,7 @@
 "use client";
 
 import * as React from "react";
-import { X, Copy, Check, Save } from "lucide-react";
+import { X, Image as ImageIcon, Check, Save } from "lucide-react";
 import {
   GarantiaRecord,
   CAT_LABELS,
@@ -9,6 +9,7 @@ import {
   KPI_ESTATUS_LABELS,
   SEDES,
 } from "./garantias-types";
+import { copyGarantiaComprobantePng } from "./garantias-comprobante-png";
 import { toast } from "sonner";
 
 interface GarantiasEditModalProps {
@@ -59,6 +60,7 @@ export function GarantiasEditModal({
 }: GarantiasEditModalProps) {
   const [form, setForm] = React.useState<Partial<GarantiaRecord>>({});
   const [saving, setSaving] = React.useState(false);
+  const [generatingPng, setGeneratingPng] = React.useState(false);
   const [copying, setCopying] = React.useState(false);
   const [customEstatuses, setCustomEstatuses] = React.useState<Array<{ value: string; label: string }>>([]);
 
@@ -205,41 +207,30 @@ export function GarantiasEditModal({
   };
 
   const handleCopyComprobante = async () => {
-    setCopying(true);
+    if (generatingPng) return;
+    setGeneratingPng(true);
     try {
-      const tipoLabel =
-        form.tipo === "salida_definitiva" ? "Salida Definitiva" : "Salida Temporal";
-      const catLabel = form.categoria ? CAT_LABELS[form.categoria] || form.categoria : "—";
-      const motLabel = form.motivo ? MOT_LABELS[form.motivo] || form.motivo : "—";
-
-      const text =
-        `*SEKUNET — COMPROBANTE DE GARANTÍA*\n\n` +
-        `*Boleta:* ${form.boleta || record.boleta || "—"}\n` +
-        `*Tipo:* ${tipoLabel}\n` +
-        `*Categoría:* ${catLabel}\n` +
-        `*Motivo:* ${motLabel}\n` +
-        `*Ticket:* ${form.ticket || "—"}\n` +
-        `*Sede:* ${form.sede || "—"}\n` +
-        `*Cliente:* ${form.nombre || "—"}\n` +
-        `*Factura:* ${form.factura || "—"}\n` +
-        `*Cantidad:* ${form.cantidad || 1}\n` +
-        `*Fecha de Compra:* ${form.fecha_compra ? form.fecha_compra.slice(0, 10) : "—"}\n` +
-        `*Marca:* ${form.marca || "—"}\n` +
-        `*Artículo:* ${form.serie || "—"}\n` +
-        `*Serie:* ${form.numero_serie || "—"}\n` +
-        `*Descripción:* ${form.descripcion || "—"}\n` +
-        `*Falla:* ${form.falla || "—"}\n` +
-        (form.dev ? `*Nota de Crédito:* ${form.dev}\n` : "") +
-        (form.ticket_rma ? `*Ticket RMA / Factura Marca:* ${form.ticket_rma}\n` : "") +
-        (form.estatus ? `*Estatus:* ${form.estatus}\n` : "") +
-        `\n*Registrado por:* ${record.registrado_por || "Técnico"}`;
-
-      await navigator.clipboard.writeText(text);
-      toast.success("Comprobante copiado al portapapeles");
-    } catch (e) {
-      toast.error("No se pudo copiar el comprobante");
+      const merged: Partial<GarantiaRecord> = {
+        ...record,
+        ...form,
+        boleta: form.boleta || record.boleta,
+        registrado_por: record.registrado_por || "Técnico",
+      };
+      const result = await copyGarantiaComprobantePng(
+        merged,
+        record.registrado_por || "Técnico"
+      );
+      setCopying(true);
+      setTimeout(() => setCopying(false), 2500);
+      if (result.mode === "clipboard") {
+        toast.success(`Comprobante PNG (${result.boleta}) copiado al portapapeles`);
+      } else {
+        toast.success(`PNG (${result.boleta}) descargado (portapapeles bloqueado)`);
+      }
+    } catch (e: any) {
+      toast.error(e?.message || "No se pudo copiar el comprobante PNG");
     } finally {
-      setTimeout(() => setCopying(false), 1500);
+      setGeneratingPng(false);
     }
   };
 
@@ -731,11 +722,11 @@ export function GarantiasEditModal({
           <button
             type="button"
             onClick={handleCopyComprobante}
-            disabled={copying}
+            disabled={generatingPng}
             className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-semibold rounded-md bg-blue-600 hover:bg-blue-700 text-white shadow-sm transition-colors disabled:opacity-50"
           >
-            {copying ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-            {copying ? "Copiado" : "Copiar comprobante"}
+            {copying ? <Check className="h-3.5 w-3.5" /> : <ImageIcon className="h-3.5 w-3.5" />}
+            {generatingPng ? "Generando PNG..." : copying ? "PNG copiado" : "Copiar comprobante"}
           </button>
           <button
             type="submit"
