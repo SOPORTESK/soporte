@@ -70,6 +70,7 @@ export interface OvertimeAuditEntry {
   by: string;
   action: "approved" | "compensated" | "rejected";
   reason: string;
+  task?: string | null;
   applied_to?: string | null;
 }
 
@@ -85,6 +86,7 @@ export interface OvertimeRequest {
   reviewed_at?: string | null;
   reviewed_by?: string | null;
   notes?: string | null;
+  manual_task?: string | null;
   off_schedule_type?: string | null;
   equivalent_minutes?: number;
   compensated_minutes?: number;
@@ -374,6 +376,7 @@ export async function updateOvertimeStatus(
   reviewedBy: string,
   notes?: string,
   auditMeta?: {
+    manualTask?: string | null;
     offScheduleType?: string | null;
     equivalentMinutes?: number;
     compensatedMinutes?: number;
@@ -388,6 +391,10 @@ export async function updateOvertimeStatus(
 
   const prev = currentRequests[idx];
   const nowIso = new Date().toISOString();
+  const cleanTask =
+    auditMeta?.manualTask !== undefined
+      ? (auditMeta.manualTask ? auditMeta.manualTask.trim() : null)
+      : prev.manual_task ?? null;
   const cleanReason = (notes || prev.notes || "").trim() || (
     status === "approved"
       ? "Tiempo extra autorizado para pago/nómina"
@@ -400,6 +407,7 @@ export async function updateOvertimeStatus(
     by: reviewedBy,
     action: status,
     reason: cleanReason,
+    ...(cleanTask ? { task: cleanTask } : {}),
     ...(auditMeta?.appliedTo ? { applied_to: auditMeta.appliedTo } : {}),
   };
   const prevAudit = Array.isArray(prev.audit_log) ? prev.audit_log : [];
@@ -410,6 +418,7 @@ export async function updateOvertimeStatus(
     reviewed_at: nowIso,
     reviewed_by: reviewedBy,
     notes: cleanReason,
+    manual_task: cleanTask,
     ...(auditMeta?.offScheduleType !== undefined ? { off_schedule_type: auditMeta.offScheduleType } : {}),
     ...(auditMeta?.equivalentMinutes !== undefined ? { equivalent_minutes: auditMeta.equivalentMinutes } : {}),
     compensated_minutes: status === "compensated" ? (auditMeta?.compensatedMinutes ?? prev.compensated_minutes ?? 0) : 0,

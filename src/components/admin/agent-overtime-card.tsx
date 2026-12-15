@@ -29,6 +29,12 @@ interface OffScheduleSegment {
   legalRef: string;
 }
 
+interface ManualTaskOption {
+  id: string;
+  label: string;
+  category?: string;
+}
+
 interface OvertimeItem {
   id: string;
   agent_email: string;
@@ -41,6 +47,7 @@ interface OvertimeItem {
   reviewed_at: string | null;
   reviewed_by: string | null;
   notes: string | null;
+  manual_task?: string | null;
   off_schedule_type?: string | null;
   equivalent_minutes?: number;
   compensated_minutes?: number;
@@ -92,11 +99,13 @@ export function AgentOvertimeCard({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [records, setRecords] = useState<OvertimeItem[]>([]);
+  const [manualTasks, setManualTasks] = useState<ManualTaskOption[]>([]);
   const [compSummary, setCompSummary] = useState<CompensationSummary | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
   const [inlineDecision, setInlineDecision] = useState<{
     id: string;
     status: "approved" | "compensated" | "rejected";
+    manualTask: string;
     reason: string;
   } | null>(null);
   const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
@@ -108,6 +117,7 @@ export function AgentOvertimeCard({
     return d.toISOString().split("T")[0];
   });
   const [manualMinutes, setManualMinutes] = useState(60);
+  const [manualModalTask, setManualModalTask] = useState("");
   const [manualNotes, setManualNotes] = useState("Autorizado por supervisor");
   const [savingManual, setSavingManual] = useState(false);
 
@@ -151,6 +161,33 @@ export function AgentOvertimeCard({
     fetchOvertimeRecords();
   }, [fetchOvertimeRecords]);
 
+  useEffect(() => {
+    try {
+      const cached = localStorage.getItem("sek_manual_tasks_list");
+      if (cached) {
+        const parsed = JSON.parse(cached);
+        if (Array.isArray(parsed)) setManualTasks(parsed);
+      }
+    } catch {}
+    fetch("/api/activity/manual-tasks", { cache: "no-store" })
+      .then((r) => r.json())
+      .then((d) => {
+        if (d?.success && Array.isArray(d.tasks)) {
+          setManualTasks(d.tasks);
+          try {
+            localStorage.setItem("sek_manual_tasks_list", JSON.stringify(d.tasks));
+          } catch {}
+        }
+      })
+      .catch(() => {});
+    const onUpdated = (e: Event) => {
+      const detail = (e as CustomEvent<ManualTaskOption[]>).detail;
+      if (Array.isArray(detail)) setManualTasks(detail);
+    };
+    window.addEventListener("sekunet_manual_tasks_updated", onUpdated);
+    return () => window.removeEventListener("sekunet_manual_tasks_updated", onUpdated);
+  }, []);
+
   const formatDateCR = (iso?: string | null) => {
     if (!iso) return "";
     try {
@@ -190,7 +227,8 @@ export function AgentOvertimeCard({
   const handleReview = async (
     item: OvertimeItem,
     status: "approved" | "compensated" | "rejected",
-    notes?: string
+    notes?: string,
+    manualTask?: string
   ) => {
     try {
       setProcessingId(item.id);
@@ -202,6 +240,7 @@ export function AgentOvertimeCard({
           id: item.id,
           status,
           notes: (notes || "").trim() || defaultReasonFor(item, status),
+          manualTask: (manualTask ?? "").trim() || null,
           agentEmail: item.agent_email || agentEmail,
           agentName: item.agent_name || agentName || agentEmail,
           date: item.date,
@@ -269,7 +308,7 @@ export function AgentOvertimeCard({
           action: "review",
           id: reqId,
           status: "approved",
-          reviewedBy: "Superadmin",
+          manualTask: manualModalTask.trim() || null,
           notes: manualNotes.trim() || "Autorizado manualmente",
         }),
       });
@@ -571,6 +610,11 @@ export function AgentOvertimeCard({
 
                           <td className="py-3 px-4 text-muted-foreground text-[11px] max-w-md align-top">
                             <div className="space-y-1">
+                              {r.manual_task && (
+                                <span className="inline-flex items-center px-2 py-0.5 rounded-md bg-violet-500/10 border border-violet-500/25 text-violet-600 dark:text-violet-300 text-[10px] font-bold">
+                                  Tarea: {r.manual_task}
+                                </span>
+                              )}
                               <div className="text-foreground/90 leading-snug">
                                 {r.notes || "Pendiente de revisión administrativa"}
                               </div>
@@ -611,7 +655,7 @@ export function AgentOvertimeCard({
                                     setInlineDecision(
                                       isInlineOpen && inlineDecision?.status === "approved"
                                         ? null
-                                        : { id: r.id, status: "approved", reason: defaultReasonFor(r, "approved") }
+                                        : { id: r.id, status: "approved", manualTask: r.manual_task || "", reason: defaultReasonFor(r, "approved") }
                                     )
                                   }
                                   className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
@@ -629,7 +673,7 @@ export function AgentOvertimeCard({
                                     setInlineDecision(
                                       isInlineOpen && inlineDecision?.status === "compensated"
                                         ? null
-                                        : { id: r.id, status: "compensated", reason: defaultReasonFor(r, "compensated") }
+                                        : { id: r.id, status: "compensated", manualTask: r.manual_task || "", reason: defaultReasonFor(r, "compensated") }
                                     )
                                   }
                                   className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
@@ -647,7 +691,7 @@ export function AgentOvertimeCard({
                                     setInlineDecision(
                                       isInlineOpen && inlineDecision?.status === "rejected"
                                         ? null
-                                        : { id: r.id, status: "rejected", reason: defaultReasonFor(r, "rejected") }
+                                        : { id: r.id, status: "rejected", manualTask: r.manual_task || "", reason: defaultReasonFor(r, "rejected") }
                                     )
                                   }
                                   className="px-2 py-1 rounded-lg border border-border bg-background hover:bg-rose-500/10 text-muted-foreground hover:text-rose-500 font-semibold text-[11px] transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
@@ -680,19 +724,41 @@ export function AgentOvertimeCard({
                                     ? `Autorizar (+${formatMin(r.overtime_minutes)})`
                                     : "Rechazar"}
                                 </span>
+                                <select
+                                  value={inlineDecision.manualTask}
+                                  onChange={(e) =>
+                                    setInlineDecision((prev) => (prev ? { ...prev, manualTask: e.target.value } : null))
+                                  }
+                                  className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground font-medium focus:outline-none focus:ring-1 focus:ring-brand-500 max-w-[230px]"
+                                  aria-label="Tarea manual asociada"
+                                >
+                                  <option value="">Tarea manual (opcional)...</option>
+                                  {manualTasks.map((t) => (
+                                    <option key={t.id} value={t.label}>
+                                      {t.label}{t.category ? ` · ${t.category}` : ""}
+                                    </option>
+                                  ))}
+                                </select>
                                 <input
                                   type="text"
                                   value={inlineDecision.reason}
                                   onChange={(e) =>
                                     setInlineDecision((prev) => (prev ? { ...prev, reason: e.target.value } : null))
                                   }
-                                  placeholder="Motivo o detalle para el registro de auditoría..."
-                                  className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-brand-500"
+                                  placeholder="Comentario manual / motivo adicional..."
+                                  className="flex-1 min-w-[200px] px-3 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-brand-500"
                                 />
                                 <button
                                   type="button"
                                   disabled={isProcessing}
-                                  onClick={() => handleReview(r, inlineDecision.status, inlineDecision.reason)}
+                                  onClick={() =>
+                                    handleReview(
+                                      r,
+                                      inlineDecision.status,
+                                      inlineDecision.reason,
+                                      inlineDecision.manualTask
+                                    )
+                                  }
                                   className="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
                                 >
                                   {isProcessing ? "Guardando..." : "Confirmar"}
@@ -737,6 +803,11 @@ export function AgentOvertimeCard({
                                             ? "Aprobado"
                                             : "Rechazado"}
                                         </span>
+                                        {ev.task && (
+                                          <span className="px-1.5 py-0.5 rounded bg-violet-500/15 text-violet-600 dark:text-violet-300 text-[10px] font-bold">
+                                            {ev.task}
+                                          </span>
+                                        )}
                                         <span className="text-foreground">{ev.reason}</span>
                                         {ev.applied_to && (
                                           <span className="text-sky-600 dark:text-sky-400 font-semibold">
@@ -836,7 +907,23 @@ export function AgentOvertimeCard({
               </div>
 
               <div className="space-y-1.5">
-                <label className="text-xs font-bold text-foreground block">Notas / Autorización</label>
+                <label className="text-xs font-bold text-foreground block">Tarea Manual (opcional)</label>
+                <select
+                  value={manualModalTask}
+                  onChange={(e) => setManualModalTask(e.target.value)}
+                  className="w-full px-3.5 py-2 rounded-xl border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-2 focus:ring-violet-500/40"
+                >
+                  <option value="">Sin tarea manual específica...</option>
+                  {manualTasks.map((t) => (
+                    <option key={t.id} value={t.label}>
+                      {t.label}{t.category ? ` · ${t.category}` : ""}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-foreground block">Comentario / Autorización</label>
                 <input
                   type="text"
                   value={manualNotes}

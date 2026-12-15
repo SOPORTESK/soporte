@@ -359,6 +359,7 @@ export async function POST(req: NextRequest) {
         date,
         overtimeMinutes,
         totalActiveMinutes,
+        manualTask,
         offScheduleType,
         equivalentMinutes,
         startDate,
@@ -447,6 +448,7 @@ export async function POST(req: NextRequest) {
       }
 
       const updated = await updateOvertimeStatus(id, status, reviewer, notes, {
+        manualTask: manualTask !== undefined ? (manualTask ? String(manualTask).trim() : null) : undefined,
         offScheduleType: offScheduleType ?? undefined,
         equivalentMinutes: Number(equivalentMinutes) > 0 ? Number(equivalentMinutes) : undefined,
         compensatedMinutes,
