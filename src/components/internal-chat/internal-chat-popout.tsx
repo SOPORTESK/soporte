@@ -8,7 +8,6 @@ import { subscribeOracleRealtime } from "@/lib/oracle-realtime-client";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import { buildDirectChannelId } from "@/lib/internal-chat-types";
 import { InternalChatView, triggerFullscreenMsnNudge } from "@/components/internal-chat/internal-chat-view";
-import { isMainGeneralChatWindowAlive } from "@/components/internal-chat/global-internal-alerts";
 import { openSekunetPopout } from "@/lib/popout";
 
 interface TeamAgent {
@@ -303,9 +302,7 @@ export function InternalChatPopout({
         const senderLower = String(ev.senderEmail || "").trim().toLowerCase();
         if (senderLower && senderLower !== myLower && isChannelForMe(ev.channelId, senderLower)) {
           setIsShaking(true);
-          if (!isMainGeneralChatWindowAlive()) {
-            triggerFullscreenMsnNudge();
-          }
+          triggerFullscreenMsnNudge();
           setTimeout(() => setIsShaking(false), 900);
         }
       }

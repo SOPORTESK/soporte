@@ -1,15 +1,10 @@
 "use client";
 
-import React, { useEffect, useRef, useState, useCallback } from "react";
-import { createPortal } from "react-dom";
+import React, { useEffect, useRef } from "react";
 import { toast } from "sonner";
 import { subscribeOracleRealtime } from "@/lib/oracle-realtime-client";
 import { buildDirectChannelId } from "@/lib/internal-chat-types";
-import {
-  InternalWinkOverlay,
-  triggerFullscreenMsnNudge,
-  type WinkItem,
-} from "./internal-chat-view";
+import { triggerFullscreenMsnNudge } from "./internal-chat-view";
 
 function playInternalMsgChime() {
   if (typeof window === "undefined") return;
@@ -79,39 +74,7 @@ export function isMainGeneralChatWindowAlive(): boolean {
 
 export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
   const myEmailLower = String(agentEmail || "").trim().toLowerCase();
-  const [winkQueue, setWinkQueue] = useState<WinkItem[]>([]);
-  const activeWink = winkQueue[0] || null;
-  const winkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
-
-  const closeActiveWink = useCallback(() => {
-    if (winkTimerRef.current) {
-      clearTimeout(winkTimerRef.current);
-      winkTimerRef.current = null;
-    }
-    setWinkQueue((prev) => prev.slice(1));
-  }, []);
-
-  useEffect(() => {
-    if (winkTimerRef.current) {
-      clearTimeout(winkTimerRef.current);
-      winkTimerRef.current = null;
-    }
-    if (!activeWink) return;
-    const rawType = (activeWink.mediaType || "").toLowerCase();
-    const isVideo = rawType.startsWith("video/");
-    const fallbackMs = isVideo || activeWink.audioUrl ? 9500 : 3800;
-    winkTimerRef.current = setTimeout(() => {
-      setWinkQueue((prev) => (prev[0]?.id === activeWink.id ? prev.slice(1) : prev));
-      winkTimerRef.current = null;
-    }, fallbackMs);
-    return () => {
-      if (winkTimerRef.current) {
-        clearTimeout(winkTimerRef.current);
-        winkTimerRef.current = null;
-      }
-    };
-  }, [activeWink]);
 
   useEffect(() => {
     if (!myEmailLower) return;
@@ -224,28 +187,7 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
         const rawMediaType = String(msg.mediaType || "").toLowerCase();
         const isStickerMsg = Boolean(msg.mediaUrl && rawMediaType.includes("+sticker"));
 
-        // Expandir sticker/guiño a media pantalla global (incluyendo enviados desde ventana externa / otro panel)
-        if (isStickerMsg) {
-          const viewed = getGlobalViewedWinksSet();
-          if (!viewed.has(msg.id)) {
-            viewed.add(msg.id);
-            setWinkQueue((prev) => [
-              ...prev.slice(-7),
-              {
-                id: msg.id,
-                url: msg.mediaUrl,
-                mediaType: msg.mediaType || "image/webp+sticker",
-                audioUrl: msg.audioUrl || null,
-                label: msg.fileName || "Guiño",
-                senderName,
-                channelId: msg.channelId,
-                senderEmail,
-                senderAvatar: msg.senderAvatar || null,
-                isGroup,
-              },
-            ]);
-          }
-        }
+        // Los stickers/guiños solo se reproducen dentro del chat de Mensajería Interna (no sobre la bandeja general)
 
         // Notificar mensaje nuevo con remitente siempre que sea de otro agente y no esté viendo ese chat activo en pantalla
         const isNudgeHistory = String(msg.content || "").trim() === "⚡ ¡Te envió un zumbido!";
@@ -309,31 +251,5 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
     };
   }, [myEmailLower]);
 
-  if (!activeWink || typeof document === "undefined") return null;
-
-  return createPortal(
-    <InternalWinkOverlay
-      wink={activeWink}
-      fullscreen
-      onClose={closeActiveWink}
-      onOpenChat={() => {
-        if (!activeWink.channelId) return;
-        try {
-          window.dispatchEvent(
-            new CustomEvent("sek_open_internal_channel", {
-              detail: {
-                channelId: activeWink.channelId,
-                channelName: activeWink.isGroup
-                  ? "Chat General del Equipo"
-                  : activeWink.senderName || "Compañero",
-                senderAvatar: activeWink.senderAvatar || null,
-                isGroup: Boolean(activeWink.isGroup),
-              },
-            })
-          );
-        } catch {}
-      }}
-    />,
-    document.body
-  );
+  return null;
 }

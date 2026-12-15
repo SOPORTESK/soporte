@@ -43,7 +43,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeOracleRealtime, emitOracleTyping, broadcastLocalOracleEvent } from "@/lib/oracle-realtime-client";
 import type { InternalMessage, SavedSticker } from "@/lib/internal-chat-types";
-import { getGlobalViewedWinksSet, isMainGeneralChatWindowAlive } from "./global-internal-alerts";
+import { getGlobalViewedWinksSet } from "./global-internal-alerts";
 import { compressImageIfApplicable } from "@/lib/compress-media";
 
 interface InternalChatViewProps {
@@ -473,11 +473,6 @@ export function InternalChatView({
     if (!msg?.mediaUrl || !rawType.includes("+sticker")) return;
     if (!forceReplay && seenWinkIdsRef.current.has(msg.id)) return;
     seenWinkIdsRef.current.add(msg.id);
-
-    const isPopoutWin = typeof window !== "undefined" && window.location.pathname.startsWith("/popout/");
-    if (!forceReplay && isPopoutWin && isMainGeneralChatWindowAlive()) {
-      return;
-    }
 
     if (!forceReplay && msg.id) {
       getGlobalViewedWinksSet().add(msg.id);
