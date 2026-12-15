@@ -12,8 +12,22 @@ import {
   FileText,
   Check,
   X,
+  RotateCcw,
+  History,
+  ChevronDown,
+  Moon,
 } from "lucide-react";
 import { toast } from "sonner";
+import type { OvertimeAuditEntry, OvertimeStatus } from "@/lib/activity-db";
+
+interface OffScheduleSegment {
+  startHHMM: string;
+  endHHMM: string;
+  minutes: number;
+  kind: string;
+  multiplier: number;
+  legalRef: string;
+}
 
 interface OvertimeItem {
   id: string;
@@ -22,11 +36,40 @@ interface OvertimeItem {
   date: string;
   overtime_minutes: number;
   total_active_minutes: number;
-  status: "pending" | "approved" | "rejected";
+  status: OvertimeStatus;
   requested_at: string;
   reviewed_at: string | null;
   reviewed_by: string | null;
   notes: string | null;
+  off_schedule_type?: string | null;
+  equivalent_minutes?: number;
+  compensated_minutes?: number;
+  compensated_dates?: Array<{ date: string; minutes: number }>;
+  applied_to_dates?: Array<{ date: string; dateFormatted: string; minutes: number }>;
+  audit_log?: OvertimeAuditEntry[];
+  off_schedule?: {
+    totalActiveOffScheduleMinutes?: number;
+    redMinutes?: number;
+    dayExtraMinutes?: number;
+    equivalentCompensationMinutes?: number;
+    segments?: OffScheduleSegment[];
+  };
+}
+
+interface CompensationSummary {
+  rawIdleMinutes: number;
+  compensatedIdleMinutes: number;
+  netIdleMinutes: number;
+  poolRealMinutes: number;
+  poolEquivalentMinutes: number;
+  remainingPoolMinutes: number;
+  idleDays: Array<{
+    date: string;
+    dateFormatted: string;
+    rawIdleMinutes: number;
+    compensatedIdleMinutes: number;
+    idleMinutes: number;
+  }>;
 }
 
 interface AgentOvertimeCardProps {
@@ -49,7 +92,14 @@ export function AgentOvertimeCard({
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [records, setRecords] = useState<OvertimeItem[]>([]);
+  const [compSummary, setCompSummary] = useState<CompensationSummary | null>(null);
   const [processingId, setProcessingId] = useState<string | null>(null);
+  const [inlineDecision, setInlineDecision] = useState<{
+    id: string;
+    status: "approved" | "compensated" | "rejected";
+    reason: string;
+  } | null>(null);
+  const [expandedAuditId, setExpandedAuditId] = useState<string | null>(null);
 
   // Formulario para registro manual de horas extras del usuario actual del perfil
   const [showAddModal, setShowAddModal] = useState(false);
@@ -87,6 +137,7 @@ export function AgentOvertimeCard({
       if (data?.success && Array.isArray(data.requests)) {
         const sorted = [...data.requests].sort((a, b) => (b.date || "").localeCompare(a.date || ""));
         setRecords(sorted);
+        setCompSummary(data.compensation_summary || null);
       }
     } catch (err) {
       console.error("[AgentOvertimeCard] Error loading records:", err);
@@ -100,7 +151,47 @@ export function AgentOvertimeCard({
     fetchOvertimeRecords();
   }, [fetchOvertimeRecords]);
 
-  const handleReview = async (item: OvertimeItem, status: "approved" | "rejected", notes?: string) => {
+  const formatDateCR = (iso?: string | null) => {
+    if (!iso) return "";
+    try {
+      return new Date(iso).toLocaleString("es-CR", {
+        timeZone: "America/Costa_Rica",
+        day: "2-digit",
+        month: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      });
+    } catch {
+      return iso;
+    }
+  };
+
+  const format24To12 = (hhmm: string) => {
+    const [hStr, mStr] = (hhmm || "").split(":");
+    const h = parseInt(hStr, 10);
+    if (isNaN(h)) return hhmm;
+    const ampm = h >= 12 ? "PM" : "AM";
+    const h12 = h % 12 || 12;
+    return `${h12}:${mStr || "00"} ${ampm}`;
+  };
+
+  const defaultReasonFor = (item: OvertimeItem, status: "approved" | "compensated" | "rejected") => {
+    const typeText = item.off_schedule_type || "tiempo fuera de horario";
+    const equiv = item.equivalent_minutes || item.overtime_minutes;
+    if (status === "compensated") {
+      return `Repone inactividad acumulada usando ${typeText} (+${formatMin(item.overtime_minutes)} reales = ${formatMin(equiv)} eq.)`;
+    }
+    if (status === "approved") {
+      return `Tiempo extra autorizado (${typeText}, +${formatMin(item.overtime_minutes)})`;
+    }
+    return `Excluido del cómputo (${typeText})`;
+  };
+
+  const handleReview = async (
+    item: OvertimeItem,
+    status: "approved" | "compensated" | "rejected",
+    notes?: string
+  ) => {
     try {
       setProcessingId(item.id);
       const res = await fetch("/api/activity/overtime", {
@@ -110,13 +201,15 @@ export function AgentOvertimeCard({
           action: "review",
           id: item.id,
           status,
-          reviewedBy: "Superadmin",
-          notes: notes || (status === "approved" ? "Autorizado por la administración" : "Rechazado"),
+          notes: (notes || "").trim() || defaultReasonFor(item, status),
           agentEmail: item.agent_email || agentEmail,
           agentName: item.agent_name || agentName || agentEmail,
           date: item.date,
           overtimeMinutes: item.overtime_minutes,
           totalActiveMinutes: item.total_active_minutes,
+          offScheduleType: item.off_schedule_type || null,
+          equivalentMinutes: item.equivalent_minutes || item.overtime_minutes,
+          ...(startDate && endDate ? { startDate, endDate } : {}),
         }),
       });
 
@@ -128,8 +221,11 @@ export function AgentOvertimeCard({
       toast.success(
         status === "approved"
           ? "Tiempo extra AUTORIZADO y sumado a la jornada."
+          : status === "compensated"
+          ? "Tiempo asignado al banco global para REPONER INACTIVIDAD."
           : "Tiempo extra RECHAZADO (no se sumará a la jornada)."
       );
+      setInlineDecision(null);
       await fetchOvertimeRecords(true);
       onOvertimeUpdated?.();
     } catch (err: any) {
@@ -193,6 +289,14 @@ export function AgentOvertimeCard({
     .filter((r) => r.status === "approved")
     .reduce((acc, r) => acc + (r.overtime_minutes || 0), 0);
 
+  const totalCompensatedRealMinutes = records
+    .filter((r) => r.status === "compensated")
+    .reduce((acc, r) => acc + (r.overtime_minutes || 0), 0);
+
+  const totalCompensatedEquivMinutes = records
+    .filter((r) => r.status === "compensated")
+    .reduce((acc, r) => acc + (r.equivalent_minutes || r.overtime_minutes || 0), 0);
+
   const totalPendingMinutes = records
     .filter((r) => r.status === "pending")
     .reduce((acc, r) => acc + (r.overtime_minutes || 0), 0);
@@ -221,7 +325,7 @@ export function AgentOvertimeCard({
               )}
             </div>
             <p className="text-xs text-muted-foreground mt-1">
-              Revisa, aprueba o rechaza el tiempo laborado fuera del horario asignado para{" "}
+              Revisa, aprueba, asigna a reposición de inactividad o rechaza el tiempo fuera de horario para{" "}
               <span className="font-semibold text-foreground">{agentName || agentEmail}</span>.
             </p>
           </div>
@@ -249,8 +353,8 @@ export function AgentOvertimeCard({
       </div>
 
       {/* ── TARJETAS KPI DE RESUMEN ── */}
-      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between">
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+        <div className="p-4 rounded-xl bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-between gap-2">
           <div>
             <span className="text-[10px] font-black uppercase tracking-wider text-emerald-700 dark:text-emerald-400 block">
               Tiempo Extra Aprobado
@@ -260,12 +364,31 @@ export function AgentOvertimeCard({
             </span>
             <span className="text-[10.5px] text-emerald-700/80 dark:text-emerald-400/80 font-medium">Autorizado en nómina/jornada</span>
           </div>
-          <div className="h-10 w-10 rounded-xl bg-emerald-500/20 text-emerald-400 grid place-items-center shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-emerald-500/20 text-emerald-500 grid place-items-center shrink-0">
             <CheckCircle2 className="h-5 w-5" />
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-sky-500/10 border border-sky-500/20 flex items-center justify-between gap-2">
+          <div>
+            <span className="text-[10px] font-black uppercase tracking-wider text-sky-700 dark:text-sky-400 block">
+              Para Reponer Inactividad
+            </span>
+            <span className="text-2xl font-black text-sky-700 dark:text-sky-300 font-mono tracking-tight mt-0.5 block">
+              +{formatMin(compSummary?.poolEquivalentMinutes ?? totalCompensatedEquivMinutes)}
+            </span>
+            <span className="text-[10.5px] text-sky-700/80 dark:text-sky-400/80 font-medium">
+              {totalCompensatedRealMinutes > 0
+                ? `${formatMin(totalCompensatedRealMinutes)} reales eq. 2×/1.5×`
+                : "Banco global disponible"}
+            </span>
+          </div>
+          <div className="h-10 w-10 rounded-xl bg-sky-500/20 text-sky-500 grid place-items-center shrink-0">
+            <RotateCcw className="h-5 w-5" />
+          </div>
+        </div>
+
+        <div className="p-4 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-between gap-2">
           <div>
             <span className="text-[10px] font-black uppercase tracking-wider text-amber-700 dark:text-amber-400 block">
               Pendientes de Revisión
@@ -273,14 +396,14 @@ export function AgentOvertimeCard({
             <span className="text-2xl font-black text-amber-700 dark:text-amber-300 font-mono tracking-tight mt-0.5 block">
               +{formatMin(totalPendingMinutes)}
             </span>
-            <span className="text-[10.5px] text-amber-700/80 dark:text-amber-400/80 font-medium">Detectadas por actividad fuera de turno</span>
+            <span className="text-[10.5px] text-amber-700/80 dark:text-amber-400/80 font-medium">Detectadas fuera de turno</span>
           </div>
-          <div className="h-10 w-10 rounded-xl bg-amber-500/20 text-amber-400 grid place-items-center shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-amber-500/20 text-amber-500 grid place-items-center shrink-0">
             <Clock className="h-5 w-5" />
           </div>
         </div>
 
-        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-between">
+        <div className="p-4 rounded-xl bg-rose-500/10 border border-rose-500/20 flex items-center justify-between gap-2">
           <div>
             <span className="text-[10px] font-black uppercase tracking-wider text-rose-700 dark:text-rose-400 block">
               Rechazadas / No Válidas
@@ -290,11 +413,49 @@ export function AgentOvertimeCard({
             </span>
             <span className="text-[10.5px] text-rose-700/80 dark:text-rose-400/80 font-medium">Excluidas del cómputo</span>
           </div>
-          <div className="h-10 w-10 rounded-xl bg-rose-500/20 text-rose-400 grid place-items-center shrink-0">
+          <div className="h-10 w-10 rounded-xl bg-rose-500/20 text-rose-500 grid place-items-center shrink-0">
             <XCircle className="h-5 w-5" />
           </div>
         </div>
       </div>
+
+      {/* ── BALANCE GLOBAL DE REPOSICIÓN DE INACTIVIDAD ── */}
+      {compSummary && (compSummary.rawIdleMinutes > 0 || compSummary.poolEquivalentMinutes > 0) && (
+        <div className="rounded-xl border border-sky-500/25 bg-sky-500/5 px-4 py-3 space-y-2">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <div className="flex items-center gap-2 font-bold text-foreground">
+              <RotateCcw className="h-3.5 w-3.5 text-sky-500" />
+              <span>Balance Global de Reposición de Inactividad</span>
+            </div>
+            <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono">
+              <span className="text-muted-foreground">
+                Inactividad original: <strong className="text-foreground">{formatMin(compSummary.rawIdleMinutes)}</strong>
+              </span>
+              <span className="text-sky-600 dark:text-sky-400 font-bold">
+                Repuesto: -{formatMin(compSummary.compensatedIdleMinutes)}
+              </span>
+              <span className={compSummary.netIdleMinutes > 0 ? "text-amber-600 dark:text-amber-400 font-bold" : "text-emerald-600 dark:text-emerald-400 font-bold"}>
+                Restante: {formatMin(compSummary.netIdleMinutes)}
+              </span>
+              {compSummary.remainingPoolMinutes > 0 && (
+                <span className="text-emerald-600 dark:text-emerald-400 font-bold">
+                  Saldo a favor: +{formatMin(compSummary.remainingPoolMinutes)}
+                </span>
+              )}
+            </div>
+          </div>
+          {compSummary.rawIdleMinutes > 0 && (
+            <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+              <div
+                className="h-full rounded-full bg-sky-500 transition-all duration-300"
+                style={{
+                  width: `${Math.min(100, Math.round((compSummary.compensatedIdleMinutes / compSummary.rawIdleMinutes) * 100))}%`,
+                }}
+              />
+            </div>
+          )}
+        </div>
+      )}
 
       {/* ── TABLA / LISTA DE REGISTROS ── */}
       <div className="space-y-3">
@@ -324,90 +485,276 @@ export function AgentOvertimeCard({
                 <thead className="bg-muted/50 border-b border-border/80 text-[10px] uppercase font-black tracking-wider text-muted-foreground">
                   <tr>
                     <th className="py-3 px-4 whitespace-nowrap">Fecha</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Tiempo Extra</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Tiempo y Tipo</th>
                     <th className="py-3 px-4 whitespace-nowrap">Estado</th>
-                    <th className="py-3 px-4 whitespace-nowrap">Detalle / Notas</th>
+                    <th className="py-3 px-4 whitespace-nowrap">Registro / Motivo y Aplicación</th>
                     <th className="py-3 px-4 text-right whitespace-nowrap">Acciones</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-border/60">
                   {records.map((r) => {
                     const isProcessing = processingId === r.id;
+                    const equivMin = r.equivalent_minutes || r.off_schedule?.equivalentCompensationMinutes || r.overtime_minutes;
+                    const hasRed = (r.off_schedule?.redMinutes || 0) >= 5;
+                    const appliedDates =
+                      r.applied_to_dates && r.applied_to_dates.length > 0
+                        ? r.applied_to_dates.map((d) => `${d.dateFormatted} (-${formatMin(d.minutes)})`).join(", ")
+                        : r.compensated_dates && r.compensated_dates.length > 0
+                        ? r.compensated_dates.map((d) => `${d.date} (-${formatMin(d.minutes)})`).join(", ")
+                        : null;
+                    const auditList = Array.isArray(r.audit_log) ? r.audit_log : [];
+                    const isInlineOpen = inlineDecision?.id === r.id;
+                    const isAuditExpanded = expandedAuditId === r.id;
+
                     return (
-                      <tr key={r.id} className="hover:bg-muted/30 transition-colors">
-                        <td className="py-3 px-4 font-mono font-semibold text-foreground whitespace-nowrap">
-                          <div className="flex items-center gap-2">
-                            <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
-                            <span>{r.date}</span>
-                          </div>
-                        </td>
+                      <React.Fragment key={r.id}>
+                        <tr className="hover:bg-muted/30 transition-colors">
+                          <td className="py-3 px-4 font-mono font-semibold text-foreground whitespace-nowrap align-top">
+                            <div className="flex items-center gap-2">
+                              <Calendar className="h-3.5 w-3.5 text-muted-foreground" />
+                              <span>{r.date}</span>
+                            </div>
+                          </td>
 
-                        <td className="py-3 px-4 font-mono font-bold text-foreground whitespace-nowrap">
-                          <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-400 border border-amber-500/25">
-                            +{formatMin(r.overtime_minutes)}
-                          </span>
-                        </td>
+                          <td className="py-3 px-4 whitespace-nowrap align-top">
+                            <div className="space-y-1">
+                              <div className="flex items-center gap-1.5 font-mono font-bold">
+                                <span className="px-2 py-0.5 rounded-md bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/25">
+                                  +{formatMin(r.overtime_minutes)}
+                                </span>
+                                {equivMin > r.overtime_minutes && (
+                                  <span className="text-[10px] px-1.5 py-0.5 rounded bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
+                                    Eq. {formatMin(equivMin)}
+                                  </span>
+                                )}
+                              </div>
+                              {r.off_schedule_type && (
+                                <div className="flex items-center gap-1 text-[10px] font-semibold">
+                                  {hasRed && <Moon className="h-2.5 w-2.5 text-rose-500 shrink-0" />}
+                                  <span className={hasRed ? "text-rose-600 dark:text-rose-400" : "text-violet-600 dark:text-violet-400"}>
+                                    {r.off_schedule_type}
+                                  </span>
+                                </div>
+                              )}
+                              {r.off_schedule?.segments && r.off_schedule.segments.length > 0 && (
+                                <div className="text-[10px] font-mono text-muted-foreground">
+                                  {r.off_schedule.segments
+                                    .map((s) => `${format24To12(s.startHHMM)}–${format24To12(s.endHHMM)} (${s.multiplier}×)`)
+                                    .join(" · ")}
+                                </div>
+                              )}
+                            </div>
+                          </td>
 
-                        <td className="py-3 px-4 whitespace-nowrap">
-                          {r.status === "approved" && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">
-                              <CheckCircle2 className="h-3 w-3" /> Aprobada
-                            </span>
-                          )}
-                          {r.status === "pending" && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-400 border border-amber-500/30">
-                              <Clock className="h-3 w-3 animate-pulse" /> En Revisión
-                            </span>
-                          )}
-                          {r.status === "rejected" && (
-                            <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-400 border border-rose-500/30">
-                              <XCircle className="h-3 w-3" /> Rechazada
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="py-3 px-4 text-muted-foreground text-[11px] max-w-xs truncate" title={r.notes || ""}>
-                          {r.reviewed_by ? (
-                            <span>
-                              <span className="font-semibold text-foreground">{r.reviewed_by}</span>
-                              {r.notes ? ` — ${r.notes}` : ""}
-                            </span>
-                          ) : (
-                            <span className="text-muted-foreground">
-                              {r.notes || "Pendiente de revisión administrativa"}
-                            </span>
-                          )}
-                        </td>
-
-                        <td className="py-3 px-4 text-right whitespace-nowrap">
-                          <div className="flex items-center justify-end gap-1.5">
-                            {r.status !== "approved" && (
-                              <button
-                                type="button"
-                                disabled={isProcessing}
-                                onClick={() => handleReview(r, "approved")}
-                                className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                title="Autorizar este tiempo extra"
-                              >
-                                <Check className="h-3 w-3" />
-                                <span>Autorizar</span>
-                              </button>
+                          <td className="py-3 px-4 whitespace-nowrap align-top">
+                            {r.status === "approved" && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border border-emerald-500/30">
+                                <CheckCircle2 className="h-3 w-3" /> Aprobada
+                              </span>
                             )}
-                            {r.status !== "rejected" && (
-                              <button
-                                type="button"
-                                disabled={isProcessing}
-                                onClick={() => handleReview(r, "rejected")}
-                                className="px-2 py-1 rounded-lg border border-border bg-background hover:bg-rose-500/10 text-muted-foreground hover:text-rose-400 font-semibold text-[11px] transition-all flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                                title="Rechazar este tiempo extra"
-                              >
-                                <X className="h-3 w-3" />
-                                <span>Rechazar</span>
-                              </button>
+                            {r.status === "compensated" && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-sky-500/15 text-sky-600 dark:text-sky-400 border border-sky-500/30">
+                                <RotateCcw className="h-3 w-3" /> Repone Inact.
+                              </span>
                             )}
-                          </div>
-                        </td>
-                      </tr>
+                            {r.status === "pending" && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30">
+                                <Clock className="h-3 w-3 animate-pulse" /> En Revisión
+                              </span>
+                            )}
+                            {r.status === "rejected" && (
+                              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-500/15 text-rose-600 dark:text-rose-400 border border-rose-500/30">
+                                <XCircle className="h-3 w-3" /> Rechazada
+                              </span>
+                            )}
+                          </td>
+
+                          <td className="py-3 px-4 text-muted-foreground text-[11px] max-w-md align-top">
+                            <div className="space-y-1">
+                              <div className="text-foreground/90 leading-snug">
+                                {r.notes || "Pendiente de revisión administrativa"}
+                              </div>
+                              {r.status === "compensated" && appliedDates && (
+                                <div className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-sky-500/10 border border-sky-500/20 text-sky-700 dark:text-sky-300 text-[10px] font-semibold">
+                                  <span>Aplicado a: {appliedDates}</span>
+                                </div>
+                              )}
+                              <div className="flex items-center gap-2 flex-wrap text-[10px] text-muted-foreground">
+                                {r.reviewed_by && (
+                                  <span>
+                                    Por <strong className="text-foreground">{r.reviewed_by}</strong>
+                                    {r.reviewed_at ? ` · ${formatDateCR(r.reviewed_at)}` : ""}
+                                  </span>
+                                )}
+                                {auditList.length > 0 && (
+                                  <button
+                                    type="button"
+                                    onClick={() => setExpandedAuditId(isAuditExpanded ? null : r.id)}
+                                    className="inline-flex items-center gap-1 text-brand-600 dark:text-brand-400 hover:underline font-semibold cursor-pointer"
+                                  >
+                                    <History className="h-2.5 w-2.5" />
+                                    <span>Historial ({auditList.length})</span>
+                                    <ChevronDown className={`h-2.5 w-2.5 transition-transform ${isAuditExpanded ? "rotate-180" : ""}`} />
+                                  </button>
+                                )}
+                              </div>
+                            </div>
+                          </td>
+
+                          <td className="py-3 px-4 text-right whitespace-nowrap align-top">
+                            <div className="flex items-center justify-end gap-1.5 flex-wrap">
+                              {r.status !== "approved" && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessing}
+                                  onClick={() =>
+                                    setInlineDecision(
+                                      isInlineOpen && inlineDecision?.status === "approved"
+                                        ? null
+                                        : { id: r.id, status: "approved", reason: defaultReasonFor(r, "approved") }
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  title="Autorizar este tiempo extra para pago/nómina"
+                                >
+                                  <Check className="h-3 w-3" />
+                                  <span>Autorizar</span>
+                                </button>
+                              )}
+                              {r.status !== "compensated" && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessing}
+                                  onClick={() =>
+                                    setInlineDecision(
+                                      isInlineOpen && inlineDecision?.status === "compensated"
+                                        ? null
+                                        : { id: r.id, status: "compensated", reason: defaultReasonFor(r, "compensated") }
+                                    )
+                                  }
+                                  className="px-2.5 py-1 rounded-lg bg-sky-600 hover:bg-sky-500 text-white font-bold text-[11px] transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  title="Sumar al banco global para reponer tiempo de inactividad"
+                                >
+                                  <RotateCcw className="h-3 w-3" />
+                                  <span>Reponer inact.</span>
+                                </button>
+                              )}
+                              {r.status !== "rejected" && (
+                                <button
+                                  type="button"
+                                  disabled={isProcessing}
+                                  onClick={() =>
+                                    setInlineDecision(
+                                      isInlineOpen && inlineDecision?.status === "rejected"
+                                        ? null
+                                        : { id: r.id, status: "rejected", reason: defaultReasonFor(r, "rejected") }
+                                    )
+                                  }
+                                  className="px-2 py-1 rounded-lg border border-border bg-background hover:bg-rose-500/10 text-muted-foreground hover:text-rose-500 font-semibold text-[11px] transition-all inline-flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                  title="Rechazar este tiempo extra"
+                                >
+                                  <X className="h-3 w-3" />
+                                  <span>Rechazar</span>
+                                </button>
+                              )}
+                            </div>
+                          </td>
+                        </tr>
+
+                        {isInlineOpen && inlineDecision && (
+                          <tr className="bg-muted/35">
+                            <td colSpan={5} className="px-4 py-2.5">
+                              <div className="flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`text-[10px] font-black uppercase px-2 py-1 rounded-md shrink-0 ${
+                                    inlineDecision.status === "compensated"
+                                      ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
+                                      : inlineDecision.status === "approved"
+                                      ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                      : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                  }`}
+                                >
+                                  {inlineDecision.status === "compensated"
+                                    ? `Reponer (+${formatMin(equivMin)} eq.)`
+                                    : inlineDecision.status === "approved"
+                                    ? `Autorizar (+${formatMin(r.overtime_minutes)})`
+                                    : "Rechazar"}
+                                </span>
+                                <input
+                                  type="text"
+                                  value={inlineDecision.reason}
+                                  onChange={(e) =>
+                                    setInlineDecision((prev) => (prev ? { ...prev, reason: e.target.value } : null))
+                                  }
+                                  placeholder="Motivo o detalle para el registro de auditoría..."
+                                  className="flex-1 min-w-[220px] px-3 py-1.5 rounded-lg border border-border bg-background text-xs text-foreground focus:outline-none focus:ring-1 focus:ring-brand-500"
+                                />
+                                <button
+                                  type="button"
+                                  disabled={isProcessing}
+                                  onClick={() => handleReview(r, inlineDecision.status, inlineDecision.reason)}
+                                  className="px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-500 text-white text-[11px] font-bold transition-colors cursor-pointer disabled:opacity-50"
+                                >
+                                  {isProcessing ? "Guardando..." : "Confirmar"}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={isProcessing}
+                                  onClick={() => setInlineDecision(null)}
+                                  className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-muted-foreground hover:text-foreground text-[11px] font-semibold cursor-pointer"
+                                >
+                                  Cancelar
+                                </button>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+
+                        {isAuditExpanded && auditList.length > 0 && (
+                          <tr className="bg-muted/20">
+                            <td colSpan={5} className="px-4 py-2.5">
+                              <div className="space-y-1.5">
+                                <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground block">
+                                  Bitácora de Decisiones ({r.date})
+                                </span>
+                                <div className="divide-y divide-border/50 rounded-lg border border-border/60 bg-background/70">
+                                  {auditList.map((ev, idx) => (
+                                    <div key={idx} className="px-3 py-1.5 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                      <div className="flex items-center gap-2 flex-wrap">
+                                        <span className="font-mono text-[10px] text-muted-foreground">{formatDateCR(ev.at)}</span>
+                                        <span
+                                          className={`px-1.5 py-0.5 rounded text-[9px] font-bold uppercase ${
+                                            ev.action === "compensated"
+                                              ? "bg-sky-500/15 text-sky-600 dark:text-sky-400"
+                                              : ev.action === "approved"
+                                              ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400"
+                                              : "bg-rose-500/15 text-rose-600 dark:text-rose-400"
+                                          }`}
+                                        >
+                                          {ev.action === "compensated"
+                                            ? "Repuso inactividad"
+                                            : ev.action === "approved"
+                                            ? "Aprobado"
+                                            : "Rechazado"}
+                                        </span>
+                                        <span className="text-foreground">{ev.reason}</span>
+                                        {ev.applied_to && (
+                                          <span className="text-sky-600 dark:text-sky-400 font-semibold">
+                                            ({ev.applied_to})
+                                          </span>
+                                        )}
+                                      </div>
+                                      <span className="text-[10px] text-muted-foreground font-semibold">
+                                        {ev.by}
+                                      </span>
+                                    </div>
+                                  ))}
+                                </div>
+                              </div>
+                            </td>
+                          </tr>
+                        )}
+                      </React.Fragment>
                     );
                   })}
                 </tbody>

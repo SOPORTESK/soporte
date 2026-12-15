@@ -12,7 +12,11 @@ import {
 } from "@/lib/activity-db";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { findActiveHoliday, getCostaRicaHolidays } from "@/lib/cr-holidays";
-import { summarizeAttendanceRecords } from "@/lib/attendance-summary";
+import {
+  allocateOvertimeCompensation,
+  describeOffScheduleType,
+  summarizeAttendanceRecords,
+} from "@/lib/attendance-summary";
 import type { HrLeaveAction, HrLeaveKind } from "@/lib/hr-personal-db";
 
 let lastScheduleMutationTs = 0;
@@ -102,10 +106,15 @@ export interface AttendanceDayRecord {
   outsideWindowMinutes?: number;
   overTargetMinutes?: number;
   offSchedule?: OffScheduleBreakdown | null;
-  overtimeStatus: "approved" | "pending" | "rejected" | "none";
+  overtimeStatus: "approved" | "compensated" | "pending" | "rejected" | "none";
   overtimeRequestId: string | null;
   overtimeNotes: string | null;
   overtimeReviewedBy: string | null;
+  overtimeTypeLabel?: string | null;
+  overtimeEquivalentMinutes?: number;
+  rawIdleMinutes?: number;
+  compensatedIdleMinutes?: number;
+  overtimeAppliedTo?: Array<{ date: string; dateFormatted: string; minutes: number }>;
   leaveInfo?: {
     id: number;
     kind: HrLeaveKind;
@@ -139,6 +148,8 @@ export interface AttendanceSummary {
   dailyGoalComplianceRate: number;
   totalOvertimeApprovedMin: number;
   totalOvertimePendingMin: number;
+  totalOvertimeCompensatedMin?: number;
+  totalCompensatedIdleMinutes?: number;
   totalRedHoursMinutes?: number;
   totalOffScheduleDayExtraMinutes?: number;
   totalEquivalentCompensationMinutes?: number;
@@ -913,6 +924,8 @@ export function evaluateAgentAttendancePeriod(params: {
         overtimeRequestId: otReq ? otReq.id : null,
         overtimeNotes: otReq ? otReq.notes || null : null,
         overtimeReviewedBy: otReq ? otReq.reviewed_by || null : null,
+        overtimeTypeLabel: otReq?.off_schedule_type || describeOffScheduleType(null, false, shift.isHoliday, shift.holidayName),
+        overtimeEquivalentMinutes: otReq?.equivalent_minutes || (otReq ? otReq.overtime_minutes * 2 : 0),
         leaveInfo: leaveInfoPayload,
         status: leaveStatus,
       });
@@ -1054,6 +1067,8 @@ export function evaluateAgentAttendancePeriod(params: {
         overtimeRequestId: otReq ? otReq.id : null,
         overtimeNotes: otReq ? otReq.notes || null : null,
         overtimeReviewedBy: otReq ? otReq.reviewed_by || null : null,
+        overtimeTypeLabel: otReq?.off_schedule_type || describeOffScheduleType(null, false, shift.isHoliday, shift.holidayName),
+        overtimeEquivalentMinutes: otReq?.equivalent_minutes || (otReq ? otReq.overtime_minutes * 2 : 0),
         leaveInfo: leaveInfoPayload,
         status: otReq ? "extra_dia_libre" : "dia_libre",
       });
@@ -1213,11 +1228,18 @@ export function evaluateAgentAttendancePeriod(params: {
     const overtimeMinutes = otReq
       ? Math.max(otReq.overtime_minutes, otCalc.overtimeMinutes)
       : otCalc.overtimeMinutes;
-    const overtimeStatus: "approved" | "pending" | "rejected" | "none" = otReq
+    const overtimeStatus: "approved" | "compensated" | "pending" | "rejected" | "none" = otReq
       ? otReq.status
       : overtimeMinutes >= 5
       ? "pending"
       : "none";
+    const overtimeTypeLabel =
+      otReq?.off_schedule_type ||
+      describeOffScheduleType(otCalc.offSchedule, shift.isWorkDay, shift.isHoliday, shift.holidayName);
+    const overtimeEquivalentMinutes =
+      otReq?.equivalent_minutes ||
+      otCalc.offSchedule.equivalentCompensationMinutes ||
+      (overtimeMinutes > 0 && !shift.isWorkDay ? overtimeMinutes * 2 : overtimeMinutes);
 
     // Clasificación final de estado de jornada
     let status: AttendanceStatus = "puntual";
@@ -1294,10 +1316,15 @@ export function evaluateAgentAttendancePeriod(params: {
       overtimeRequestId: otReq ? otReq.id : null,
       overtimeNotes: otReq ? otReq.notes || null : null,
       overtimeReviewedBy: otReq ? otReq.reviewed_by || null : null,
+      overtimeTypeLabel,
+      overtimeEquivalentMinutes,
       leaveInfo: leaveInfoPayload,
       status,
     });
   }
+
+  // Compensar inactividad acumulada con banco global de horas extras marcadas para reposición (FIFO)
+  allocateOvertimeCompensation(records);
 
   // Resumen ejecutivo del período
   const summary = summarizeAttendanceRecords(records);
@@ -1768,6 +1795,8 @@ export function buildAgentSmartInsights(
         statusLabel:
           r.overtimeStatus === "approved"
             ? "Aprobada 2×"
+            : r.overtimeStatus === "compensated"
+            ? "Repone Inact."
             : r.overtimeStatus === "rejected"
             ? "Rechazada"
             : "Hora Roja 2×",
@@ -1786,7 +1815,14 @@ export function buildAgentSmartInsights(
           ? `Laborado en feriado (${formatMinutesHuman(r.activeMinutes)})`
           : `Laborado en día libre (${formatMinutesHuman(r.activeMinutes)})`,
         justification: r.overtimeNotes || (r.overtimeReviewedBy ? `Revisado por ${r.overtimeReviewedBy}` : "Pendiente de validación"),
-        statusLabel: r.overtimeStatus === "approved" ? "Autorizado" : r.overtimeStatus === "rejected" ? "Rechazado" : "Pendiente",
+        statusLabel:
+          r.overtimeStatus === "approved"
+            ? "Autorizado"
+            : r.overtimeStatus === "compensated"
+            ? "Repone Inact."
+            : r.overtimeStatus === "rejected"
+            ? "Rechazado"
+            : "Pendiente",
       });
     } else if (r.overtimeMinutes >= 15) {
       variationLogs.push({
@@ -1805,6 +1841,8 @@ export function buildAgentSmartInsights(
         statusLabel:
           r.overtimeStatus === "approved"
             ? "Extra Aprobada"
+            : r.overtimeStatus === "compensated"
+            ? "Repone Inact."
             : r.overtimeStatus === "rejected"
             ? "Extra Rechazada"
             : "Por Revisar",

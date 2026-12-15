@@ -1,5 +1,121 @@
 import { getDateStrCR } from "@/lib/cr-holidays";
-import type { AttendanceDayRecord, AttendanceSummary } from "@/lib/schedule-engine";
+import type { AttendanceDayRecord, AttendanceSummary, OffScheduleBreakdown } from "@/lib/schedule-engine";
+
+export function describeOffScheduleType(
+  offSchedule?: OffScheduleBreakdown | null,
+  isWorkDay = true,
+  isHoliday = false,
+  holidayName?: string | null
+): string {
+  if (!isWorkDay) {
+    return isHoliday
+      ? `Hora Roja 2× (Feriado${holidayName ? `: ${holidayName}` : ""})`
+      : "Hora Roja 2× (Día Libre)";
+  }
+  const hasRed = (offSchedule?.redMinutes || 0) >= 5;
+  const hasDay = (offSchedule?.dayExtraMinutes || 0) >= 5;
+  if (hasRed && hasDay) return "Mixta (Roja 2× + Diurna 1.5×)";
+  if (hasRed) return "Hora Roja 2× (Nocturna)";
+  if (hasDay) return "Extra Diurna 1.5×";
+  return "Extra Fuera de Turno";
+}
+
+/**
+ * Aplica en orden cronológico (FIFO) el banco global de horas extras marcadas como
+ * `overtimeStatus === "compensated"` (usando su equivalente compensable 2× / 1.5×)
+ * para descontar la inactividad y salidas anticipadas del período.
+ * Espera `records` ordenados cronológicamente (más antiguo -> más reciente).
+ */
+export function allocateOvertimeCompensation(records: AttendanceDayRecord[]): {
+  rawIdleMinutes: number;
+  compensatedIdleMinutes: number;
+  netIdleMinutes: number;
+  poolRealMinutes: number;
+  poolEquivalentMinutes: number;
+  remainingPoolMinutes: number;
+  allocationsByOtId: Map<string, Array<{ date: string; dateFormatted: string; minutes: number }>>;
+} {
+  const allocationsByOtId = new Map<string, Array<{ date: string; dateFormatted: string; minutes: number }>>();
+  let poolRealMinutes = 0;
+  let poolEquivalentMinutes = 0;
+
+  const sources: Array<{
+    record: AttendanceDayRecord;
+    otId: string;
+    remaining: number;
+  }> = [];
+
+  for (const r of records) {
+    r.rawIdleMinutes = r.idleMinutes;
+    r.compensatedIdleMinutes = 0;
+    if (r.overtimeStatus === "compensated" && r.overtimeMinutes > 0) {
+      const equiv = Math.max(
+        r.overtimeMinutes,
+        r.overtimeEquivalentMinutes || r.offSchedule?.equivalentCompensationMinutes || r.overtimeMinutes
+      );
+      const otId = r.overtimeRequestId || `ot-${r.date}`;
+      poolRealMinutes += r.overtimeMinutes;
+      poolEquivalentMinutes += equiv;
+      sources.push({ record: r, otId, remaining: equiv });
+      allocationsByOtId.set(otId, []);
+    }
+  }
+
+  let rawIdleMinutes = 0;
+  let compensatedIdleMinutes = 0;
+
+  for (const r of records) {
+    const dayRawIdle = Math.max(0, r.idleMinutes || 0);
+    rawIdleMinutes += dayRawIdle;
+    if (dayRawIdle <= 0 || sources.length === 0) continue;
+
+    let need = dayRawIdle;
+    let coveredHere = 0;
+    const fromDates: string[] = [];
+
+    for (const src of sources) {
+      if (need <= 0) break;
+      if (src.remaining <= 0) continue;
+      const take = Math.min(need, src.remaining);
+      src.remaining -= take;
+      need -= take;
+      coveredHere += take;
+      fromDates.push(`${src.record.dateFormatted} (-${take}m)`);
+
+      const list = allocationsByOtId.get(src.otId) || [];
+      list.push({ date: r.date, dateFormatted: r.dateFormatted, minutes: take });
+      allocationsByOtId.set(src.otId, list);
+    }
+
+    if (coveredHere > 0) {
+      compensatedIdleMinutes += coveredHere;
+      r.idleMinutes = Math.max(0, dayRawIdle - coveredHere);
+      r.compensatedIdleMinutes = coveredHere;
+      const note = `Repuso ${coveredHere}m de inactividad con extras (${fromDates.join(", ")})`;
+      r.compensationDetail = r.compensationDetail ? `${r.compensationDetail} · ${note}` : note;
+      if (r.status === "salida_anticipada" && r.idleMinutes === 0) {
+        r.status = "compensado";
+      }
+    }
+  }
+
+  for (const src of sources) {
+    src.record.overtimeAppliedTo = allocationsByOtId.get(src.otId) || [];
+  }
+
+  const netIdleMinutes = Math.max(0, rawIdleMinutes - compensatedIdleMinutes);
+  const remainingPoolMinutes = sources.reduce((acc, s) => acc + s.remaining, 0);
+
+  return {
+    rawIdleMinutes,
+    compensatedIdleMinutes,
+    netIdleMinutes,
+    poolRealMinutes,
+    poolEquivalentMinutes,
+    remainingPoolMinutes,
+    allocationsByOtId,
+  };
+}
 
 /**
  * Devuelve el rango desde el inicio de la quincena calendario anterior hasta todayCR,
@@ -78,6 +194,13 @@ export function summarizeAttendanceRecords(records: AttendanceDayRecord[]): Atte
   const totalOvertimePendingMin = records
     .filter((r) => r.overtimeStatus === "pending")
     .reduce((acc, r) => acc + r.overtimeMinutes, 0);
+  const totalOvertimeCompensatedMin = records
+    .filter((r) => r.overtimeStatus === "compensated")
+    .reduce((acc, r) => acc + r.overtimeMinutes, 0);
+  const totalCompensatedIdleMinutes = records.reduce(
+    (acc, r) => acc + (r.compensatedIdleMinutes || 0),
+    0
+  );
   const totalRedHoursMinutes = records.reduce((acc, r) => acc + (r.offSchedule?.redMinutes || 0), 0);
   const totalOffScheduleDayExtraMinutes = records.reduce(
     (acc, r) => acc + (r.offSchedule?.dayExtraMinutes || 0),
@@ -116,6 +239,8 @@ export function summarizeAttendanceRecords(records: AttendanceDayRecord[]): Atte
     dailyGoalComplianceRate,
     totalOvertimeApprovedMin,
     totalOvertimePendingMin,
+    totalOvertimeCompensatedMin,
+    totalCompensatedIdleMinutes,
     totalRedHoursMinutes,
     totalOffScheduleDayExtraMinutes,
     totalEquivalentCompensationMinutes,

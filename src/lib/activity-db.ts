@@ -63,6 +63,16 @@ export interface WorkScheduleConfig {
   agentSchedules?: Record<string, AgentScheduleOverride>;
 }
 
+export type OvertimeStatus = "pending" | "approved" | "compensated" | "rejected";
+
+export interface OvertimeAuditEntry {
+  at: string;
+  by: string;
+  action: "approved" | "compensated" | "rejected";
+  reason: string;
+  applied_to?: string | null;
+}
+
 export interface OvertimeRequest {
   id: string; // ej: "ot-cbatista@sekunet.com-2026-09-17"
   agent_email: string;
@@ -70,11 +80,16 @@ export interface OvertimeRequest {
   date: string;
   overtime_minutes: number;
   total_active_minutes: number;
-  status: "pending" | "approved" | "rejected";
+  status: OvertimeStatus;
   requested_at: string;
   reviewed_at?: string | null;
   reviewed_by?: string | null;
   notes?: string | null;
+  off_schedule_type?: string | null;
+  equivalent_minutes?: number;
+  compensated_minutes?: number;
+  compensated_dates?: Array<{ date: string; minutes: number }>;
+  audit_log?: OvertimeAuditEntry[];
 }
 
 const SCHEDULE_SETTING_KEY = "activity_work_schedule";
@@ -355,21 +370,51 @@ export async function requestOvertime(params: {
 
 export async function updateOvertimeStatus(
   id: string,
-  status: "approved" | "rejected",
+  status: "approved" | "compensated" | "rejected",
   reviewedBy: string,
-  notes?: string
+  notes?: string,
+  auditMeta?: {
+    offScheduleType?: string | null;
+    equivalentMinutes?: number;
+    compensatedMinutes?: number;
+    compensatedDates?: Array<{ date: string; minutes: number }>;
+    appliedTo?: string | null;
+  }
 ): Promise<OvertimeRequest | null> {
   const supabase = getClient();
   const currentRequests = await getOvertimeRequests();
   const idx = currentRequests.findIndex((r) => r.id === id);
   if (idx < 0) return null;
 
+  const prev = currentRequests[idx];
+  const nowIso = new Date().toISOString();
+  const cleanReason = (notes || prev.notes || "").trim() || (
+    status === "approved"
+      ? "Tiempo extra autorizado para pago/nómina"
+      : status === "compensated"
+        ? "Destinado a reponer tiempo de inactividad"
+        : "Tiempo extra rechazado / excluido del cómputo"
+  );
+  const nextAudit: OvertimeAuditEntry = {
+    at: nowIso,
+    by: reviewedBy,
+    action: status,
+    reason: cleanReason,
+    ...(auditMeta?.appliedTo ? { applied_to: auditMeta.appliedTo } : {}),
+  };
+  const prevAudit = Array.isArray(prev.audit_log) ? prev.audit_log : [];
+
   currentRequests[idx] = {
-    ...currentRequests[idx],
+    ...prev,
     status,
-    reviewed_at: new Date().toISOString(),
+    reviewed_at: nowIso,
     reviewed_by: reviewedBy,
-    notes: notes || currentRequests[idx].notes || null,
+    notes: cleanReason,
+    ...(auditMeta?.offScheduleType !== undefined ? { off_schedule_type: auditMeta.offScheduleType } : {}),
+    ...(auditMeta?.equivalentMinutes !== undefined ? { equivalent_minutes: auditMeta.equivalentMinutes } : {}),
+    compensated_minutes: status === "compensated" ? (auditMeta?.compensatedMinutes ?? prev.compensated_minutes ?? 0) : 0,
+    compensated_dates: status === "compensated" ? (auditMeta?.compensatedDates ?? prev.compensated_dates ?? []) : [],
+    audit_log: [nextAudit, ...prevAudit].slice(0, 25),
   };
 
   await supabase.from("sek_app_settings").upsert(
@@ -378,7 +423,7 @@ export async function updateOvertimeStatus(
       value: JSON.stringify(currentRequests),
       iv: "none",
       tag: "none",
-      updated_at: new Date().toISOString(),
+      updated_at: nowIso,
     },
     { onConflict: "key" }
   );

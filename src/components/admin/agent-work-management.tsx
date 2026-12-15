@@ -191,7 +191,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
 
   const handleOvertimeDecision = async (
     row: AttendanceDayRecord,
-    status: "approved" | "rejected"
+    status: "approved" | "compensated" | "rejected"
   ) => {
     try {
       setProcessingDate(row.date);
@@ -217,6 +217,13 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
         reqId = dataCreate.request.id;
       }
 
+      const rangeForAlloc =
+        periodPreset === "custom" && customStart && customEnd
+          ? { startDate: customStart, endDate: customEnd }
+          : periodPreset === "15"
+          ? quincenaWindow
+          : {};
+
       const resReview = await fetch("/api/activity/overtime", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -224,11 +231,20 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
           action: "review",
           id: reqId,
           status,
-          reviewedBy: "Administración",
+          agentEmail: selectedEmail,
+          agentName: selectedName || selectedEmail,
+          date: row.date,
+          overtimeMinutes: row.overtimeMinutes,
+          totalActiveMinutes: row.activeMinutes,
+          offScheduleType: row.overtimeTypeLabel || null,
+          equivalentMinutes: row.overtimeEquivalentMinutes || row.offSchedule?.equivalentCompensationMinutes || row.overtimeMinutes,
+          ...rangeForAlloc,
           notes:
             status === "approved"
-              ? "Autorizado desde Bitácora de Asistencia"
-              : "Rechazado desde Bitácora de Asistencia",
+              ? `Autorizado desde Bitácora (${row.overtimeTypeLabel || "fuera de horario"})`
+              : status === "compensated"
+              ? `Repone inactividad desde Bitácora (${row.overtimeTypeLabel || "fuera de horario"})`
+              : `Rechazado desde Bitácora (${row.overtimeTypeLabel || "fuera de horario"})`,
         }),
       });
       const dataReview = await resReview.json();
@@ -239,6 +255,8 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
       toast.success(
         status === "approved"
           ? `Horas extras del ${row.dateFormatted} autorizadas (+${formatMin(row.overtimeMinutes)})`
+          : status === "compensated"
+          ? `Horas extras del ${row.dateFormatted} aplicadas a reposición de inactividad`
           : `Horas extras del ${row.dateFormatted} rechazadas`
       );
       await fetchAttendance(true);
@@ -350,6 +368,8 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
         : "—",
       r.overtimeStatus === "approved"
         ? "Aprobada"
+        : r.overtimeStatus === "compensated"
+        ? "Repone Inactividad"
         : r.overtimeStatus === "pending"
         ? "Pendiente"
         : r.overtimeStatus === "rejected"
@@ -881,7 +901,7 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                 Extra +{formatMin(row.overtimeMinutes)} ({row.overtimeStatus})
                               </span>
                               {row.overtimeStatus === "pending" && (
-                                <div className="flex items-center gap-1.5">
+                                <div className="flex items-center gap-1.5 flex-wrap">
                                   <button
                                     type="button"
                                     disabled={isProcessing}
@@ -889,6 +909,14 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                     className="px-2.5 py-1 rounded-lg bg-emerald-600 text-white text-[11px] font-bold disabled:opacity-50"
                                   >
                                     Autorizar
+                                  </button>
+                                  <button
+                                    type="button"
+                                    disabled={isProcessing}
+                                    onClick={() => handleOvertimeDecision(row, "compensated")}
+                                    className="px-2.5 py-1 rounded-lg bg-sky-600 text-white text-[11px] font-bold disabled:opacity-50"
+                                  >
+                                    Reponer
                                   </button>
                                   <button
                                     type="button"
@@ -1145,12 +1173,17 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                       </span>
                                     </>
                                   )}
-                                  {row.idleMinutes > 0 && (
+                                  {(row.idleMinutes > 0 || (row.compensatedIdleMinutes || 0) > 0) && (
                                     <>
                                       {" · "}
                                       <span className="text-amber-700 dark:text-amber-400 font-semibold">
                                         Inact {formatMin(row.idleMinutes)}
                                       </span>
+                                      {(row.compensatedIdleMinutes || 0) > 0 && (
+                                        <span className="text-sky-600 dark:text-sky-400 font-semibold ml-1">
+                                          (-{formatMin(row.compensatedIdleMinutes || 0)} rep.)
+                                        </span>
+                                      )}
                                     </>
                                   )}
                                 </div>
@@ -1179,6 +1212,11 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                       Autorizada
                                     </span>
                                   )}
+                                  {row.overtimeStatus === "compensated" && (
+                                    <span className="px-1.5 py-0.5 rounded text-[10px] font-bold bg-sky-500/12 text-sky-700 dark:text-sky-300" title={row.overtimeNotes || "Repone inactividad"}>
+                                      Repone Inact.
+                                    </span>
+                                  )}
                                   {row.overtimeStatus === "pending" && (
                                     <div className="inline-flex items-center gap-1">
                                       <button
@@ -1189,6 +1227,15 @@ export function AgentWorkManagement({ agentEmail, agentName }: AgentWorkManageme
                                         title="Autorizar horas extras"
                                       >
                                         <Check className="h-3 w-3" />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={isProcessing}
+                                        onClick={() => handleOvertimeDecision(row, "compensated")}
+                                        className="p-1 rounded bg-sky-600 hover:bg-sky-500 text-white transition-colors cursor-pointer disabled:opacity-50"
+                                        title="Reponer inactividad con estas horas extras"
+                                      >
+                                        <RefreshCw className="h-3 w-3" />
                                       </button>
                                       <button
                                         type="button"

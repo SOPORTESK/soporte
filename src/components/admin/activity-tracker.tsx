@@ -1368,8 +1368,13 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
       const currentOtReq = overtimeRequests.find(
         (r) => r.agent_email?.toLowerCase() === (selectedAgent || "").toLowerCase()
       );
-      const isOvertimeApproved = serverMetrics.isOvertimeApproved || currentOtReq?.status === "approved";
-      const isOvertimePending = serverMetrics.overtimeStatus === "pending" || currentOtReq?.status === "pending";
+      const isOvertimeApproved =
+        serverMetrics.isOvertimeApproved ||
+        currentOtReq?.status === "approved" ||
+        currentOtReq?.status === "compensated";
+      const isOvertimePending =
+        (serverMetrics.overtimeStatus === "pending" || currentOtReq?.status === "pending") &&
+        currentOtReq?.status !== "compensated";
       const isOvertimeRejected = serverMetrics.overtimeStatus === "rejected" || currentOtReq?.status === "rejected";
 
       return {
