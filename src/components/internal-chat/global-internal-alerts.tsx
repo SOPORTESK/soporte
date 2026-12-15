@@ -77,7 +77,113 @@ export function isMainGeneralChatWindowAlive(): boolean {
   return Date.now() - _lastMainAliveAt < 7500;
 }
 
+/** Detecta despliegues nuevos en el servidor y recarga la ventana automáticamente sin requerir F5 manual. */
+export function useAutoReloadOnDeploy(): void {
+  useEffect(() => {
+    if (typeof window === "undefined") return;
+    let cancelled = false;
+    let initialBuildId: string | null = null;
+    let pendingBuildId: string | null = null;
+    let reloadTimer: ReturnType<typeof setTimeout> | null = null;
+
+    const isActivelyTyping = () => {
+      const el = document.activeElement as HTMLElement | null;
+      if (!el) return false;
+      const tag = el.tagName;
+      if (tag === "TEXTAREA") {
+        return Boolean((el as HTMLTextAreaElement).value?.trim());
+      }
+      if (tag === "INPUT") {
+        const type = ((el as HTMLInputElement).type || "").toLowerCase();
+        if (type === "text" || type === "search" || type === "email" || type === "url" || type === "tel") {
+          return Boolean((el as HTMLInputElement).value?.trim());
+        }
+      }
+      if (el.isContentEditable) {
+        return Boolean(el.textContent?.trim());
+      }
+      return false;
+    };
+
+    const performReload = (nextBuildId: string) => {
+      if (cancelled) return;
+      try {
+        if (sessionStorage.getItem("sek_reloaded_build") === nextBuildId) return;
+        sessionStorage.setItem("sek_reloaded_build", nextBuildId);
+      } catch {}
+      try {
+        toast.info("Actualizando Sekunet con los últimos cambios...", { duration: 1500 });
+      } catch {}
+      if (reloadTimer) clearTimeout(reloadTimer);
+      reloadTimer = setTimeout(() => {
+        if (!cancelled) window.location.reload();
+      }, 900);
+    };
+
+    const checkVersion = async () => {
+      if (cancelled) return;
+      try {
+        const res = await fetch(`/api/app-version?t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const serverBuildId = typeof data?.buildId === "string" ? data.buildId : "";
+        if (!serverBuildId) return;
+        if (!initialBuildId) {
+          initialBuildId = serverBuildId;
+          return;
+        }
+        if (serverBuildId !== initialBuildId) {
+          if (isActivelyTyping()) {
+            pendingBuildId = serverBuildId;
+            return;
+          }
+          performReload(serverBuildId);
+        }
+      } catch {}
+    };
+
+    const tryPendingReload = () => {
+      if (pendingBuildId && !isActivelyTyping()) {
+        const target = pendingBuildId;
+        pendingBuildId = null;
+        performReload(target);
+      }
+    };
+
+    const onVisibility = () => {
+      if (document.visibilityState === "visible") {
+        checkVersion();
+      }
+    };
+
+    checkVersion();
+    const interval = setInterval(() => {
+      if (pendingBuildId) {
+        tryPendingReload();
+      } else {
+        checkVersion();
+      }
+    }, 35000);
+
+    window.addEventListener("focus", checkVersion);
+    window.addEventListener("sek_server_boot_changed", checkVersion);
+    document.addEventListener("visibilitychange", onVisibility);
+    document.addEventListener("focusout", tryPendingReload);
+
+    return () => {
+      cancelled = true;
+      clearInterval(interval);
+      if (reloadTimer) clearTimeout(reloadTimer);
+      window.removeEventListener("focus", checkVersion);
+      window.removeEventListener("sek_server_boot_changed", checkVersion);
+      document.removeEventListener("visibilitychange", onVisibility);
+      document.removeEventListener("focusout", tryPendingReload);
+    };
+  }, []);
+}
+
 export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
+  useAutoReloadOnDeploy();
   const myEmailLower = String(agentEmail || "").trim().toLowerCase();
   const [winkQueue, setWinkQueue] = useState<WinkItem[]>([]);
   const activeWink = winkQueue[0] || null;

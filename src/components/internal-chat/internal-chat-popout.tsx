@@ -8,6 +8,7 @@ import { subscribeOracleRealtime } from "@/lib/oracle-realtime-client";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import { buildDirectChannelId } from "@/lib/internal-chat-types";
 import { InternalChatView, triggerFullscreenMsnNudge } from "@/components/internal-chat/internal-chat-view";
+import { useAutoReloadOnDeploy } from "@/components/internal-chat/global-internal-alerts";
 import { openSekunetPopout } from "@/lib/popout";
 
 interface TeamAgent {
@@ -75,6 +76,7 @@ export function InternalChatPopout({
   initialChannelId?: string | null;
   compactInitial?: boolean;
 }) {
+  useAutoReloadOnDeploy();
   const supabase = useMemo(() => createClient(), []);
   const [teamAgents, setTeamAgents] = useState<TeamAgent[]>(initialAgents || []);
   const [teammateTasks, setTeammateTasks] = useState<Record<string, string>>({});

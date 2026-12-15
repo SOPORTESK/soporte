@@ -67,6 +67,7 @@ export type OracleRealtimeEvent =
 type OracleRealtimeListener = (event: OracleRealtimeEvent) => void;
 
 type OracleRealtimeState = {
+  bootId: string;
   nextSeq: number;
   history: OracleRealtimeEvent[];
   listeners: Set<OracleRealtimeListener>;
@@ -76,20 +77,30 @@ const GLOBAL_KEY = "__sekOracleRealtimeState";
 const HISTORY_TTL_MS = 120_000;
 const HISTORY_MAX_LEN = 80;
 
+function createBootId(): string {
+  return `boot_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+}
+
 function getState(): OracleRealtimeState {
   const g = globalThis as Record<string, any>;
   if (!g[GLOBAL_KEY]) {
     g[GLOBAL_KEY] = {
+      bootId: createBootId(),
       nextSeq: 1,
       history: [],
       listeners: new Set<OracleRealtimeListener>(),
     } satisfies OracleRealtimeState;
   } else {
     const st = g[GLOBAL_KEY] as OracleRealtimeState;
+    if (!st.bootId) st.bootId = createBootId();
     if (typeof st.nextSeq !== "number") st.nextSeq = 1;
     if (!Array.isArray(st.history)) st.history = [];
   }
   return g[GLOBAL_KEY] as OracleRealtimeState;
+}
+
+export function getOracleBootId(): string {
+  return getState().bootId;
 }
 
 function pruneHistory(state: OracleRealtimeState, now = Date.now()) {
@@ -138,23 +149,40 @@ export function publishOracleEvent(event: OracleRealtimeEvent): number {
 /** Devuelve eventos recientes en RAM posteriores a sinceSeq/sinceTs para reconexión SSE o polling sin egresos Supabase. */
 export function getOracleEventsSince(
   sinceSeq = 0,
-  sinceTs = 0
-): { events: OracleRealtimeEvent[]; latestSeq: number } {
+  sinceTs = 0,
+  clientBootId?: string
+): { events: OracleRealtimeEvent[]; latestSeq: number; bootId: string; serverTs: number } {
   const state = getState();
-  pruneHistory(state);
+  const now = Date.now();
+  pruneHistory(state, now);
   const latestSeq = state.nextSeq - 1;
+
+  // Si el servidor se reinició/recargó con un nuevo bootId, devolver historial reciente sin comparar secuencias viejas
+  if (clientBootId && clientBootId !== state.bootId) {
+    const cutoffTs = now - 30_000;
+    return {
+      events: state.history.filter((e) => e.ts >= cutoffTs),
+      latestSeq,
+      bootId: state.bootId,
+      serverTs: now,
+    };
+  }
 
   if (sinceSeq > 0) {
     if (sinceSeq > latestSeq) {
-      const cutoffTs = sinceTs > 0 ? sinceTs : Date.now() - 15_000;
+      const cutoffTs = sinceTs > 0 ? sinceTs : now - 15_000;
       return {
         events: state.history.filter((e) => e.ts > cutoffTs),
         latestSeq,
+        bootId: state.bootId,
+        serverTs: now,
       };
     }
     return {
       events: state.history.filter((e) => (e.seq || 0) > sinceSeq),
       latestSeq,
+      bootId: state.bootId,
+      serverTs: now,
     };
   }
 
@@ -162,8 +190,10 @@ export function getOracleEventsSince(
     return {
       events: state.history.filter((e) => e.ts > sinceTs),
       latestSeq,
+      bootId: state.bootId,
+      serverTs: now,
     };
   }
 
-  return { events: [], latestSeq };
+  return { events: [], latestSeq, bootId: state.bootId, serverTs: now };
 }

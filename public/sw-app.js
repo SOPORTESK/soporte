@@ -1,4 +1,4 @@
-const CACHE_NAME = "sekunet-app-v6";
+const CACHE_NAME = "sekunet-app-v7";
 const PRECACHE = [
   "/",
   "/login",
@@ -39,7 +39,10 @@ self.addEventListener("fetch", (event) => {
       url.pathname.startsWith("/inbox") ||
       url.pathname.startsWith("/mi-gestion") ||
       url.pathname.startsWith("/smart-inbox") ||
-      url.pathname.startsWith("/soporte-avanzado")) {
+      url.pathname.startsWith("/soporte-avanzado") ||
+      url.pathname.startsWith("/admin") ||
+      url.pathname.startsWith("/popout/") ||
+      url.pathname.startsWith("/agenda")) {
     return;
   }
   // Solo cachear recursos estáticos (imágenes, manifest, etc.)

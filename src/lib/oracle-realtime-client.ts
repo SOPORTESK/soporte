@@ -12,11 +12,41 @@ let pollTimer: ReturnType<typeof setInterval> | null = null;
 let localBus: BroadcastChannel | null = null;
 let reconnectAttempt = 0;
 let lastSeq = 0;
-let lastTs = Date.now();
+let hasServerSeq = false;
+let knownBootId = "";
+let lastTs = 0;
 let sseHealthy = false;
 let pollTickCount = 0;
 const typingEmitTimestamps = new Map<string, number>();
 const deliveredKeys = new Set<string>();
+
+function syncServerCursor(meta: { seq?: number; latestSeq?: number; bootId?: string; ts?: number }, hasEvents = false) {
+  if (typeof meta?.ts === "number" && meta.ts > lastTs) {
+    lastTs = meta.ts;
+  }
+  const incomingBoot = typeof meta?.bootId === "string" ? meta.bootId : "";
+  if (incomingBoot) {
+    if (knownBootId && incomingBoot !== knownBootId) {
+      knownBootId = incomingBoot;
+      lastSeq = 0;
+      hasServerSeq = false;
+      try {
+        window.dispatchEvent(new CustomEvent("sek_server_boot_changed", { detail: { bootId: incomingBoot } }));
+      } catch {}
+    } else if (!knownBootId) {
+      knownBootId = incomingBoot;
+    }
+  }
+  const srvSeq = typeof meta?.seq === "number" ? meta.seq : typeof meta?.latestSeq === "number" ? meta.latestSeq : undefined;
+  if (typeof srvSeq === "number") {
+    if (!hasServerSeq) {
+      lastSeq = srvSeq;
+      hasServerSeq = true;
+    } else if (!hasEvents && srvSeq > lastSeq) {
+      lastSeq = srvSeq;
+    }
+  }
+}
 
 function addDeliveredKey(key: string) {
   deliveredKeys.add(key);
@@ -46,7 +76,10 @@ function markDeliveredAndShouldSkip(ev: OracleRealtimeEvent): boolean {
 
 function dispatchIncomingEvent(ev: OracleRealtimeEvent, fromLocalBus = false) {
   if (!ev || typeof ev !== "object" || !ev.kind) return;
-  if (typeof ev.seq === "number" && ev.seq > lastSeq) lastSeq = ev.seq;
+  if (typeof ev.seq === "number") {
+    if (ev.seq > lastSeq) lastSeq = ev.seq;
+    hasServerSeq = true;
+  }
   if (typeof ev.ts === "number" && ev.ts > lastTs) lastTs = ev.ts;
   if (markDeliveredAndShouldSkip(ev)) return;
 
@@ -138,18 +171,20 @@ function ensurePollTimer() {
     pollTickCount++;
     if (sseHealthy && pollTickCount % 2 !== 0) return;
     try {
-      const res = await fetch(`/api/realtime/poll?since=${lastSeq}&sinceTs=${lastTs}`, {
+      const qs = new URLSearchParams({
+        since: String(hasServerSeq ? lastSeq : 0),
+        sinceTs: String(lastTs || 0),
+      });
+      if (knownBootId) qs.set("bootId", knownBootId);
+      const res = await fetch(`/api/realtime/poll?${qs.toString()}`, {
         cache: "no-store",
       });
       if (!res.ok) return;
       const data = await res.json();
-      if (typeof data?.latestSeq === "number" && data.latestSeq > lastSeq && (!Array.isArray(data?.events) || data.events.length === 0)) {
-        lastSeq = data.latestSeq;
-      }
-      if (Array.isArray(data?.events)) {
-        for (const ev of data.events) {
-          dispatchIncomingEvent(ev as OracleRealtimeEvent, false);
-        }
+      const events = Array.isArray(data?.events) ? data.events : [];
+      syncServerCursor(data, events.length > 0);
+      for (const ev of events) {
+        dispatchIncomingEvent(ev as OracleRealtimeEvent, false);
       }
     } catch {}
   }, 4000);
@@ -174,7 +209,12 @@ function ensureConnected() {
 
   cleanupSource();
   try {
-    const es = new EventSource(`/api/realtime/stream?since=${lastSeq}&sinceTs=${lastTs}`);
+    const qs = new URLSearchParams({
+      since: String(hasServerSeq ? lastSeq : 0),
+      sinceTs: String(lastTs || 0),
+    });
+    if (knownBootId) qs.set("bootId", knownBootId);
+    const es = new EventSource(`/api/realtime/stream?${qs.toString()}`);
     eventSource = es;
 
     es.onopen = () => {
@@ -189,15 +229,16 @@ function ensureConnected() {
       resetWatchdog();
       try {
         const meta = JSON.parse(evt.data);
-        if (typeof meta?.seq === "number" && lastSeq === 0 && meta.seq > 0) {
-          lastSeq = meta.seq;
-        }
+        syncServerCursor(meta, false);
       } catch {}
     });
 
-    es.addEventListener("ping", () => {
+    es.addEventListener("ping", (evt: MessageEvent) => {
       sseHealthy = true;
       resetWatchdog();
+      try {
+        if (evt.data) syncServerCursor(JSON.parse(evt.data), false);
+      } catch {}
     });
 
     es.onmessage = (msg) => {

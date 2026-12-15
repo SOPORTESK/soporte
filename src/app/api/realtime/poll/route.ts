@@ -20,10 +20,15 @@ export async function GET(req: NextRequest) {
 
   const sinceSeq = Number(req.nextUrl.searchParams.get("since") || "0") || 0;
   const sinceTs = Number(req.nextUrl.searchParams.get("sinceTs") || "0") || 0;
-  const { events, latestSeq } = getOracleEventsSince(sinceSeq, sinceTs);
+  const clientBootId = req.nextUrl.searchParams.get("bootId") || undefined;
+  const { events, latestSeq, bootId, serverTs } = getOracleEventsSince(
+    sinceSeq,
+    sinceTs,
+    clientBootId
+  );
 
   return NextResponse.json(
-    { ok: true, events, latestSeq, ts: Date.now() },
+    { ok: true, events, latestSeq, bootId, ts: serverTs },
     {
       headers: {
         "Cache-Control": "no-store, no-cache, must-revalidate",

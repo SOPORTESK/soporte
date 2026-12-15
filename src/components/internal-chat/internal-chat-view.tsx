@@ -539,11 +539,12 @@ export function InternalChatView({
   const launchStickerWink = useCallback((msg: InternalMessage, forceReplay = false) => {
     const rawType = (msg?.mediaType || "").toLowerCase();
     if (!msg?.mediaUrl || !rawType.includes("+sticker")) return;
-    if (!forceReplay && seenWinkIdsRef.current.has(msg.id)) return;
+    const globalViewed = getGlobalViewedWinksSet();
+    if (!forceReplay && (seenWinkIdsRef.current.has(msg.id) || globalViewed.has(msg.id))) return;
     seenWinkIdsRef.current.add(msg.id);
 
     if (!forceReplay && msg.id) {
-      getGlobalViewedWinksSet().add(msg.id);
+      globalViewed.add(msg.id);
     }
 
     const item = {

@@ -24,6 +24,7 @@ export async function GET(req: NextRequest) {
 
   const sinceSeq = Number(req.nextUrl.searchParams.get("since") || "0") || 0;
   const sinceTs = Number(req.nextUrl.searchParams.get("sinceTs") || "0") || 0;
+  const clientBootId = req.nextUrl.searchParams.get("bootId") || undefined;
 
   const encoder = new TextEncoder();
   let unsubscribe: (() => void) | null = null;
@@ -48,12 +49,16 @@ export async function GET(req: NextRequest) {
         } catch {}
       };
 
-      const { events: missed, latestSeq } = getOracleEventsSince(sinceSeq, sinceTs);
+      const { events: missed, latestSeq, bootId, serverTs } = getOracleEventsSince(
+        sinceSeq,
+        sinceTs,
+        clientBootId
+      );
 
       try {
         controller.enqueue(
           encoder.encode(
-            `${OPEN_PAD}event: ready\ndata: ${JSON.stringify({ ok: true, seq: latestSeq, ts: Date.now() })}\n\n`
+            `${OPEN_PAD}event: ready\ndata: ${JSON.stringify({ ok: true, seq: latestSeq, bootId, ts: serverTs })}\n\n`
           )
         );
         for (const ev of missed) {
@@ -80,9 +85,11 @@ export async function GET(req: NextRequest) {
       pingTimer = setInterval(() => {
         if (closed) return;
         try {
-          const { latestSeq: curSeq } = getOracleEventsSince();
+          const { latestSeq: curSeq, bootId: curBootId, serverTs: curTs } = getOracleEventsSince();
           controller.enqueue(
-            encoder.encode(`event: ping\ndata: ${JSON.stringify({ ts: Date.now(), seq: curSeq })}\n\n${PING_PAD}`)
+            encoder.encode(
+              `event: ping\ndata: ${JSON.stringify({ ts: curTs, seq: curSeq, bootId: curBootId })}\n\n${PING_PAD}`
+            )
           );
         } catch {
           cleanup();
