@@ -32,40 +32,52 @@ export function UnattendedModeToggle({ initialValue }: { initialValue: boolean }
   };
 
   return (
-    <div className={`rounded-2xl border-2 p-5 transition-all ${unattended ? "border-amber-500/40 bg-amber-500/8" : "border-border/60 bg-card"}`}>
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex items-center gap-3">
-          <div className={`h-10 w-10 rounded-xl grid place-items-center shrink-0 ${unattended ? "bg-amber-500/15 text-amber-500" : "bg-muted text-muted-foreground"}`}>
-            {unattended ? <EyeOff className="h-5 w-5" /> : <MessageSquare className="h-5 w-5" />}
-          </div>
-          <div>
-            <p className={`text-sm font-black ${unattended ? "text-amber-500" : ""}`}>
-              {unattended ? "⚠️ MODO NO ATENDIDO ACTIVO" : "Modo No Atendido"}
-            </p>
-            <p className="text-[11px] text-muted-foreground mt-0.5">
-              {unattended
-                ? "Solo bienvenida y registro de mensajes. Sin IA, sin auto-close, sin encuestas, sin escalado."
-                : "Desactiva todas las funcionalidades automáticas. WhatsApp queda solo como buzón de mensajes."}
-            </p>
-          </div>
-        </div>
-        <button
-          type="button"
-          role="switch"
-          aria-checked={unattended}
-          onClick={toggle}
-          disabled={loading}
-          className={`relative inline-flex h-7 w-12 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none disabled:opacity-50 ${
-            unattended ? "bg-amber-500" : "bg-muted-foreground/30"
+    <div
+      className={`rounded-xl border p-3.5 transition-all flex items-center justify-between gap-3 ${
+        unattended
+          ? "border-amber-500/40 bg-amber-500/[0.06]"
+          : "border-border/60 bg-card"
+      }`}
+    >
+      <div className="flex items-center gap-2.5 min-w-0">
+        <div
+          className={`h-8 w-8 rounded-lg grid place-items-center shrink-0 ${
+            unattended ? "bg-amber-500/15 text-amber-600 dark:text-amber-400" : "bg-muted text-muted-foreground"
           }`}
         >
-          <span
-            className={`pointer-events-none inline-block h-6 w-6 transform rounded-full bg-white shadow-md ring-0 transition duration-200 ease-in-out ${
-              unattended ? "translate-x-5" : "translate-x-0"
-            }`}
-          />
-        </button>
+          {unattended ? <EyeOff className="h-4 w-4" /> : <MessageSquare className="h-4 w-4" />}
+        </div>
+        <div className="min-w-0">
+          <div className="flex items-center gap-1.5">
+            <span className={`text-xs font-bold truncate ${unattended ? "text-amber-600 dark:text-amber-400" : "text-foreground"}`}>
+              {unattended ? "Modo No Atendido Activo" : "Modo No Atendido"}
+            </span>
+            {unattended && <span className="h-1.5 w-1.5 rounded-full bg-amber-500 shrink-0 animate-pulse" />}
+          </div>
+          <p className="text-[11px] text-muted-foreground truncate mt-0.5" title={unattended ? "Solo bienvenida y registro de mensajes. Sin IA, sin auto-close, sin encuestas, sin escalado." : "Desactiva todas las funcionalidades automáticas. WhatsApp queda solo como buzón."}>
+            {unattended
+              ? "Solo bienvenida y buzón (sin IA ni cierres)"
+              : "Desactiva reglas y deja WhatsApp como buzón"}
+          </p>
+        </div>
       </div>
+
+      <button
+        type="button"
+        role="switch"
+        aria-checked={unattended}
+        onClick={toggle}
+        disabled={loading}
+        className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors duration-200 focus:outline-none disabled:opacity-50 ${
+          unattended ? "bg-amber-500" : "bg-muted-foreground/30"
+        }`}
+      >
+        <span
+          className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
+            unattended ? "translate-x-4" : "translate-x-0"
+          }`}
+        />
+      </button>
     </div>
   );
 }

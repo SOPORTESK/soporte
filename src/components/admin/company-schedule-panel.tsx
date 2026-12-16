@@ -1,7 +1,18 @@
 "use client";
 
 import React, { useState, useEffect } from "react";
-import { Clock, CheckCircle2, Calendar, CalendarOff, ChevronDown, ShieldCheck, Sparkles, Briefcase, SlidersHorizontal, Plus, Trash2 } from "lucide-react";
+import {
+  Clock,
+  CheckCircle2,
+  Calendar,
+  CalendarOff,
+  Sparkles,
+  Briefcase,
+  SlidersHorizontal,
+  Plus,
+  Trash2,
+  Save,
+} from "lucide-react";
 import { toast } from "sonner";
 import {
   HolidayItem,
@@ -29,7 +40,6 @@ export function CompanySchedulePanel() {
   const [targetDailyHours, setTargetDailyHours] = useState<number>(10);
   const [toleranceMinutes, setToleranceMinutes] = useState<number>(3);
   const [holidays, setHolidays] = useState<HolidayItem[]>(() => getCostaRicaHolidays(getCurrentYearCR()));
-  const [holidaysOpen, setHolidaysOpen] = useState<boolean>(false);
   const [addingHoliday, setAddingHoliday] = useState<boolean>(false);
   const [newHolidayDate, setNewHolidayDate] = useState<string>("");
   const [newHolidayName, setNewHolidayName] = useState<string>("");
@@ -60,9 +70,8 @@ export function CompanySchedulePanel() {
       if (prev.includes(id)) {
         if (prev.length <= 1) return prev;
         return prev.filter((d) => d !== id);
-      } else {
-        return [...prev, id].sort((a, b) => a - b);
       }
+      return [...prev, id].sort((a, b) => a - b);
     });
   };
 
@@ -83,9 +92,8 @@ export function CompanySchedulePanel() {
       return (parseInt(parts[0], 10) || 0) * 60 + (parseInt(parts[1], 10) || 0);
     };
     const diffMin = Math.max(0, parseMin(scheduleEnd) - parseMin(scheduleStart));
-    // Si la jornada supera 5 horas, se asume 1 hora de descanso/almuerzo por defecto
     const effectiveMin = diffMin > 300 ? diffMin - 60 : diffMin;
-    const hours = Math.round((effectiveMin / 60) * 2) / 2; // redondear a 0.5h
+    const hours = Math.round((effectiveMin / 60) * 2) / 2;
     setTargetDailyHours(Math.max(1, Math.min(16, hours)));
   };
 
@@ -178,564 +186,445 @@ export function CompanySchedulePanel() {
     }
   };
 
+  const currentYearCR = getCurrentYearCR();
+  const todayCR = getDateStrCR();
+  const activeHolidaysCount = holidays.filter((h) => h.enabled).length;
+  const todayHoliday = holidays.find((h) => h.enabled && h.date === todayCR);
+
   return (
-    <section className="rounded-2xl border border-border/60 bg-card p-5 lg:p-6 shadow-sm h-full flex flex-col justify-between space-y-5">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
-        <div className="flex items-start gap-3 min-w-0 flex-1">
-          <div className="h-9 w-9 rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-400 grid place-items-center shrink-0">
-            <Clock className="h-4.5 w-4.5" />
+    <section className="rounded-2xl border border-border/60 bg-card shadow-sm overflow-hidden">
+      {/* ── HEADER TOOLBAR FIJA CON BOTÓN GUARDAR SIEMPRE VISIBLE ── */}
+      <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-border/60 bg-muted/20">
+        <div className="flex items-center gap-2.5">
+          <div className="h-8 w-8 rounded-lg bg-violet-500/15 border border-violet-500/30 text-violet-500 grid place-items-center shrink-0">
+            <Clock className="h-4 w-4" />
           </div>
-          <div className="min-w-0">
-            <div className="flex items-center gap-2 flex-wrap">
-              <h2 className="text-base font-black text-foreground whitespace-nowrap">Rango de Horario Operativo</h2>
-              <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-400 border border-violet-500/30 shrink-0 whitespace-nowrap">
+          <div>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-black text-foreground">Horario Operativo & Feriados</h2>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-500 border border-violet-500/25">
                 Activity Tracker
               </span>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5 leading-relaxed">
-              Delimita la ventana de captura del Activity Tracker para evitar conteos de tiempo fantasma.
+            <p className="text-[11px] text-muted-foreground">
+              Ventana laboral para cálculo de metas, captura de actividad y calendario oficial de Costa Rica.
             </p>
           </div>
         </div>
 
-        <div className="shrink-0 self-start sm:self-center">
+        <div className="flex items-center gap-2.5 ml-auto flex-wrap">
           <button
             type="button"
             onClick={() => setScheduleEnabled(!scheduleEnabled)}
-            className={`px-3 py-1.5 rounded-xl border text-xs font-bold transition-all flex items-center gap-2 shrink-0 whitespace-nowrap cursor-pointer ${
+            className={`px-2.5 py-1.5 rounded-xl border text-xs font-bold transition-all flex items-center gap-1.5 cursor-pointer ${
               scheduleEnabled
-                ? "bg-emerald-500/15 text-emerald-400 border-emerald-500/30"
+                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-400 border-emerald-500/30"
                 : "bg-muted text-muted-foreground border-border/60"
             }`}
           >
-            <span className={`h-2 w-2 rounded-full shrink-0 ${scheduleEnabled ? "bg-emerald-400 animate-pulse" : "bg-muted-foreground"}`} />
-            {scheduleEnabled ? "Filtro Operativo Activo" : "Filtro Desactivado (24h)"}
+            <span className={`h-2 w-2 rounded-full ${scheduleEnabled ? "bg-emerald-500 animate-pulse" : "bg-muted-foreground"}`} />
+            {scheduleEnabled ? "Filtro Activo" : "Filtro 24h (Off)"}
+          </button>
+
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || loading}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-violet-600 hover:bg-violet-500 text-white text-xs font-bold shadow-sm shadow-violet-500/20 transition-all cursor-pointer disabled:opacity-50"
+          >
+            {savedSuccess ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Save className="h-3.5 w-3.5" />}
+            {saving ? "Guardando..." : savedSuccess ? "Guardado" : "Guardar Horario"}
           </button>
         </div>
       </div>
 
       {loading ? (
-        <div className="py-6 text-center text-xs text-muted-foreground">Cargando configuración oficial...</div>
+        <div className="py-10 text-center text-xs text-muted-foreground">Cargando configuración de jornada y feriados...</div>
       ) : (
-        <div className="space-y-5 flex-1 flex flex-col justify-between">
-          {/* DÍAS LABORALES */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                <Calendar className="h-3.5 w-3.5 text-violet-400" />
-                Días de la Semana Laborables:
-              </label>
-              <div className="flex items-center gap-1 text-[11px]">
-                <span className="text-muted-foreground text-[10px] mr-1">Rápido:</span>
-                <button
-                  type="button"
-                  onClick={() => handlePresetDays("lv")}
-                  className="px-1.5 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-[10px] text-muted-foreground transition-colors"
-                >
-                  L-V
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePresetDays("ls")}
-                  className="px-1.5 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-[10px] text-muted-foreground transition-colors"
-                >
-                  L-S
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePresetDays("all")}
-                  className="px-1.5 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-[10px] text-muted-foreground transition-colors"
-                >
-                  Todos
-                </button>
-              </div>
-            </div>
-
-            <div className="grid grid-cols-7 gap-1 sm:gap-2">
-              {DAYS_LIST.map((day) => {
-                const active = workDays.includes(day.id);
-                return (
-                  <button
-                    key={day.id}
-                    type="button"
-                    onClick={() => handleToggleDay(day.id)}
-                    className={`py-2 px-0.5 sm:px-1 rounded-xl border text-center transition-all flex flex-col items-center justify-center gap-0.5 ${
-                      active
-                        ? "bg-violet-600 text-white border-violet-500 shadow-sm"
-                        : "bg-muted/30 text-muted-foreground border-border/50 hover:bg-muted/60"
-                    }`}
-                  >
-                    <span className="text-[11px] sm:text-xs font-black">{day.label}</span>
-                    <span className="text-[9px] opacity-80 hidden sm:inline">{day.full}</span>
-                  </button>
-                );
-              })}
-            </div>
-
-            {/* DÍAS FERIADOS DE LEY (COSTA RICA) */}
-            {(() => {
-              const currentYearCR = getCurrentYearCR();
-              const todayCR = getDateStrCR();
-              const activeHolidaysCount = holidays.filter((h) => h.enabled).length;
-              const todayHoliday = holidays.find((h) => h.enabled && h.date === todayCR);
-
-              return (
-                <div className="rounded-xl border border-border/60 bg-muted/20 overflow-hidden mt-2">
-                  <button
-                    type="button"
-                    onClick={() => setHolidaysOpen((v) => !v)}
-                    className="w-full flex items-center justify-between gap-3 px-3.5 py-2.5 text-left hover:bg-muted/35 transition-colors cursor-pointer"
-                  >
-                    <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
-                      <div className="h-7 w-7 rounded-lg bg-violet-500/15 border border-violet-500/30 text-violet-400 grid place-items-center shrink-0">
-                        <CalendarOff className="h-3.5 w-3.5" />
-                      </div>
-                      <span className="text-xs font-bold text-foreground whitespace-nowrap">
-                        Feriados de Ley (Costa Rica)
-                      </span>
-                      <span className="text-[10px] font-mono font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-400 border border-violet-500/30 whitespace-nowrap">
-                        {activeHolidaysCount}/{holidays.length} activos · {currentYearCR}
-                      </span>
-                      {todayHoliday && (
-                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 whitespace-nowrap">
-                          Hoy: {todayHoliday.name}
-                        </span>
-                      )}
-                    </div>
-
-                    <div className="flex items-center gap-1.5 text-[11px] font-semibold text-muted-foreground shrink-0">
-                      <span className="hidden sm:inline">{holidaysOpen ? "Ocultar" : "Configurar"}</span>
-                      <ChevronDown className={`h-3.5 w-3.5 transition-transform duration-200 ${holidaysOpen ? "rotate-180 text-foreground" : ""}`} />
-                    </div>
-                  </button>
-
-                  {holidaysOpen && (
-                    <div className="border-t border-border/50 bg-background/40">
-                      <div className="flex items-center justify-between gap-2 px-3.5 py-2 border-b border-border/40 bg-muted/15 flex-wrap">
-                        <span className="text-[11px] text-muted-foreground">
-                          Desactivá si se trabaja normal. Los ESPECIAL se eliminan solos al completarse y usan Temporada festiva.
-                        </span>
-                        <div className="flex items-center gap-1 text-[10px]">
-                          <span className="text-muted-foreground mr-1">Rápido:</span>
-                          <button
-                            type="button"
-                            onClick={() => handleHolidayPreset("all")}
-                            className="px-1.5 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-muted-foreground transition-colors cursor-pointer"
-                          >
-                            Todos ({holidays.length})
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleHolidayPreset("mandatory")}
-                            className="px-1.5 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-muted-foreground transition-colors cursor-pointer"
-                          >
-                            Solo obligatorios
-                          </button>
-                        </div>
-                      </div>
-
-                      <div className="max-h-[290px] overflow-y-auto divide-y divide-border/40">
-                        {holidays.map((h) => {
-                          const isTodayRow = h.date === todayCR;
-                          return (
-                            <div
-                              key={h.id}
-                              className={`flex items-center justify-between gap-3 px-3.5 py-2 transition-colors ${
-                                h.enabled ? "hover:bg-muted/20" : "bg-muted/10 opacity-75"
-                              }`}
-                            >
-                              <div className="flex items-center gap-2.5 min-w-0 flex-1">
-                                <input
-                                  type="date"
-                                  value={h.date}
-                                  onChange={(e) => handleUpdateHolidayDate(h.id, e.target.value)}
-                                  className="bg-card px-2 py-1 rounded-lg border border-border text-foreground font-mono font-bold text-[11px] focus:outline-none focus:border-violet-500 shrink-0"
-                                  title="Fecha del feriado (editable si se traslada de día)"
-                                />
-
-                                <div className="min-w-0 flex items-center gap-2 flex-wrap">
-                                  <span
-                                    className={`text-xs font-bold truncate ${
-                                      h.enabled ? "text-foreground" : "text-muted-foreground line-through"
-                                    }`}
-                                  >
-                                    {h.name}
-                                  </span>
-                                  {h.isCustom ? (
-                                    <span
-                                      title="Sincronizado automáticamente con la plantilla de Temporada festiva"
-                                      className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-sky-500/15 text-sky-400 border border-sky-500/25 shrink-0"
-                                    >
-                                      Especial
-                                    </span>
-                                  ) : (
-                                    <span
-                                      className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full border shrink-0 ${
-                                        h.mandatory
-                                          ? "bg-violet-500/10 text-violet-400 border-violet-500/25"
-                                          : "bg-muted text-muted-foreground border-border/60"
-                                      }`}
-                                    >
-                                      {h.mandatory ? "Obligatorio" : "No oblig."}
-                                    </span>
-                                  )}
-                                  {isTodayRow && h.enabled && (
-                                    <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30 shrink-0">
-                                      Hoy
-                                    </span>
-                                  )}
-                                </div>
-                              </div>
-
-                              <div className="flex items-center gap-2 shrink-0">
-                                {!h.enabled && (
-                                  <span className="text-[10px] font-bold text-amber-500 hidden sm:inline">
-                                    Se trabaja
-                                  </span>
-                                )}
-                                {h.isCustom && (
-                                  <button
-                                    type="button"
-                                    onClick={() => handleRemoveCustomHoliday(h.id)}
-                                    className="h-6 w-6 rounded-md text-muted-foreground hover:text-rose-400 hover:bg-rose-500/10 grid place-items-center transition-colors cursor-pointer"
-                                    title="Eliminar fecha especial"
-                                  >
-                                    <Trash2 className="h-3.5 w-3.5" />
-                                  </button>
-                                )}
-                                <button
-                                  type="button"
-                                  role="switch"
-                                  aria-checked={h.enabled}
-                                  aria-label={`${h.enabled ? "Desactivar" : "Activar"} feriado ${h.name}`}
-                                  onClick={() => handleToggleHoliday(h.id)}
-                                  className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500 ${
-                                    h.enabled ? "bg-violet-600" : "bg-muted-foreground/30"
-                                  }`}
-                                >
-                                  <span
-                                    className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow-sm ring-0 transition duration-200 ease-in-out ${
-                                      h.enabled ? "translate-x-4" : "translate-x-0"
-                                    }`}
-                                  />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-
-                      <div className="px-3.5 py-2 border-t border-border/40 bg-muted/15">
-                        {!addingHoliday ? (
-                          <button
-                            type="button"
-                            onClick={() => setAddingHoliday(true)}
-                            className="inline-flex items-center gap-1.5 text-[11px] font-bold text-violet-400 hover:text-violet-300 transition-colors cursor-pointer"
-                          >
-                            <Plus className="h-3.5 w-3.5" />
-                            <span>Agregar fecha especial o asueto</span>
-                          </button>
-                        ) : (
-                          <div className="flex items-center gap-2 flex-wrap">
-                            <input
-                              type="date"
-                              min={todayCR}
-                              value={newHolidayDate}
-                              onChange={(e) => setNewHolidayDate(e.target.value)}
-                              className="bg-card px-2 py-1 rounded-lg border border-border text-foreground font-mono font-bold text-[11px] focus:outline-none focus:border-violet-500"
-                            />
-                            <input
-                              type="text"
-                              value={newHolidayName}
-                              onChange={(e) => setNewHolidayName(e.target.value)}
-                              placeholder="Ej: Cierre por inventario"
-                              className="flex-1 min-w-[160px] bg-card px-2.5 py-1 rounded-lg border border-border text-foreground text-xs focus:outline-none focus:border-violet-500"
-                            />
-                            <button
-                              type="button"
-                              onClick={handleAddCustomHoliday}
-                              className="px-2.5 py-1 rounded-lg bg-violet-600 hover:bg-violet-500 text-white text-[11px] font-bold transition-colors cursor-pointer"
-                            >
-                              Agregar
-                            </button>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setAddingHoliday(false);
-                                setNewHolidayDate("");
-                                setNewHolidayName("");
-                              }}
-                              className="px-2 py-1 rounded-lg bg-muted text-muted-foreground hover:text-foreground text-[11px] font-semibold transition-colors cursor-pointer"
-                            >
-                              Cancelar
-                            </button>
-                          </div>
-                        )}
-                      </div>
-                    </div>
-                  )}
-                </div>
-              );
-            })()}
-          </div>
-
-          {/* RANGO HORARIO */}
-          <div className="space-y-2">
-            <div className="flex items-center justify-between">
-              <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                <Clock className="h-3.5 w-3.5 text-violet-400" />
-                Ventana Horaria de Operación:
-              </label>
-              <div className="flex items-center gap-1 text-[11px]">
-                <span className="text-muted-foreground text-[10px] mr-1">Rápido:</span>
-                <button
-                  type="button"
-                  onClick={() => handlePresetHours("06:00", "18:00")}
-                  className="px-1.5 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-[10px] text-muted-foreground transition-colors"
-                >
-                  6a-6p
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePresetHours("08:00", "17:00")}
-                  className="px-1.5 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-[10px] text-muted-foreground transition-colors"
-                >
-                  8a-5p
-                </button>
-                <button
-                  type="button"
-                  onClick={() => handlePresetHours("07:30", "16:30")}
-                  className="px-1.5 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-[10px] text-muted-foreground transition-colors"
-                >
-                  7:30a-4:30p
-                </button>
-              </div>
-            </div>
-
-            <div className="flex items-center gap-3 p-3 rounded-xl bg-muted/20 border border-border/60">
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground font-semibold">Desde:</span>
-                <input
-                  type="time"
-                  value={scheduleStart}
-                  onChange={(e) => setScheduleStart(e.target.value)}
-                  className="bg-card px-3 py-1.5 rounded-lg border border-border text-foreground font-mono font-bold text-xs focus:outline-none focus:border-violet-500"
-                />
-              </div>
-
-              <span className="text-xs text-muted-foreground font-bold">hasta</span>
-
-              <div className="flex items-center gap-2">
-                <span className="text-xs text-muted-foreground font-semibold">Hasta:</span>
-                <input
-                  type="time"
-                  value={scheduleEnd}
-                  onChange={(e) => setScheduleEnd(e.target.value)}
-                  className="bg-card px-3 py-1.5 rounded-lg border border-border text-foreground font-mono font-bold text-xs focus:outline-none focus:border-violet-500"
-                />
-              </div>
-            </div>
-          </div>
-
-          {/* JORNADA LABORAL (META DE HORAS HÁBILES / EFECTIVAS) */}
-          <div className="space-y-3 pt-3 border-t border-border/40">
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-              <div>
+        <div className="grid grid-cols-1 lg:grid-cols-12">
+          {/* ── COLUMNA IZQUIERDA: JORNADA, HORAS Y TOLERANCIA ── */}
+          <div className="lg:col-span-6 p-4 sm:p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-border/60">
+            {/* Días laborables */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
                 <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
-                  <Briefcase className="h-3.5 w-3.5 text-violet-400" />
-                  Límite Diario de Medición (Horas Operativas Meta):
+                  <Calendar className="h-3.5 w-3.5 text-violet-500" />
+                  Días Laborables
                 </label>
-                <p className="text-[11px] text-muted-foreground mt-0.5">
-                  Base matemática para medir productividad y cortar el registro automático fuera de la ventana operativa.
-                </p>
+                <div className="flex items-center gap-1">
+                  {(
+                    [
+                      { k: "lv", label: "L-V" },
+                      { k: "ls", label: "L-S" },
+                      { k: "all", label: "Todos" },
+                    ] as const
+                  ).map((p) => (
+                    <button
+                      key={p.k}
+                      type="button"
+                      onClick={() => handlePresetDays(p.k)}
+                      className="px-2 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-[10px] font-bold text-muted-foreground transition-colors cursor-pointer"
+                    >
+                      {p.label}
+                    </button>
+                  ))}
+                </div>
               </div>
 
-              {/* Presets rápidos */}
-              <div className="flex items-center gap-1 text-[11px] flex-wrap">
-                <span className="text-muted-foreground text-[10px] mr-1">Rápido:</span>
-                {[
-                  { label: "8h", val: 8 },
-                  { label: "8.5h", val: 8.5 },
-                  { label: "9h", val: 9 },
-                  { label: "10h", val: 10 },
-                ].map((p) => (
-                  <button
-                    key={p.val}
-                    type="button"
-                    onClick={() => setTargetDailyHours(p.val)}
-                    className={`px-2 py-0.5 rounded font-mono text-[10px] transition-colors ${
-                      targetDailyHours === p.val
-                        ? "bg-violet-600 text-white font-bold shadow-xs"
-                        : "bg-muted/60 hover:bg-muted text-muted-foreground"
-                    }`}
-                  >
-                    {p.label}
-                  </button>
-                ))}
-                <button
-                  type="button"
-                  onClick={handleCalculateDailyFromSchedule}
-                  className="px-2 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/25 text-violet-400 font-mono text-[10px] transition-colors flex items-center gap-1 border border-violet-500/30"
-                  title="Calcular horas efectivas según hora de inicio y fin (descontando 1h de descanso si aplica)"
-                >
-                  <Sparkles className="h-2.5 w-2.5" />
-                  Auto
-                </button>
+              <div className="grid grid-cols-7 gap-1.5">
+                {DAYS_LIST.map((day) => {
+                  const active = workDays.includes(day.id);
+                  return (
+                    <button
+                      key={day.id}
+                      type="button"
+                      onClick={() => handleToggleDay(day.id)}
+                      className={`py-2 px-1 rounded-xl border text-center transition-all cursor-pointer ${
+                        active
+                          ? "bg-violet-600 text-white border-violet-500 shadow-xs"
+                          : "bg-muted/30 text-muted-foreground border-border/50 hover:bg-muted/60"
+                      }`}
+                    >
+                      <span className="text-xs font-black block">{day.label}</span>
+                    </button>
+                  );
+                })}
               </div>
             </div>
 
-            {/* Stepper numérico y Resumen de Proyección */}
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              {/* Selector interactivo con Stepper */}
-              <div className="flex items-center justify-between p-3.5 rounded-xl bg-muted/20 border border-border/60">
-                <div className="space-y-0.5">
-                  <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">
-                    Meta Diaria Asignada
-                  </span>
-                  <div className="flex items-baseline gap-1.5">
-                    <span className="text-2xl font-black text-foreground font-mono">
-                      {targetDailyHours.toFixed(1)}
-                    </span>
-                    <span className="text-xs font-bold text-violet-400">horas / día</span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1.5 bg-background p-1 rounded-xl border border-border shadow-xs">
-                  <button
-                    type="button"
-                    onClick={() => setTargetDailyHours((prev) => Math.max(1, prev - 0.5))}
-                    className="h-8 w-8 rounded-lg hover:bg-muted text-foreground font-bold text-base flex items-center justify-center transition-colors"
-                    title="Reducir 30 minutos"
-                  >
-                    -
-                  </button>
-                  <span className="w-12 text-center font-mono font-bold text-xs text-foreground">
-                    {targetDailyHours}h
-                  </span>
-                  <button
-                    type="button"
-                    onClick={() => setTargetDailyHours((prev) => Math.min(16, prev + 0.5))}
-                    className="h-8 w-8 rounded-lg hover:bg-muted text-foreground font-bold text-base flex items-center justify-center transition-colors"
-                    title="Aumentar 30 minutos"
-                  >
-                    +
-                  </button>
-                </div>
-              </div>
-
-              {/* Tarjeta de Proyección Semanal */}
-              <div className="p-3.5 rounded-xl bg-gradient-to-br from-violet-500/10 via-card to-card border border-violet-500/25 flex items-center justify-between">
-                <div>
-                  <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider">
-                    Proyección Semanal Total
-                  </span>
-                  <div className="flex items-baseline gap-1.5 mt-0.5">
-                    <span className="text-2xl font-black text-violet-400 font-mono">
-                      {(targetDailyHours * workDays.length).toFixed(1)}
-                    </span>
-                    <span className="text-xs font-bold text-muted-foreground">horas / semana</span>
-                  </div>
-                  <p className="text-[10px] text-muted-foreground/80 mt-1">
-                    {workDays.length} días laborales ({workDays.length === 5 ? "Lunes a Viernes" : workDays.length === 6 ? "Lunes a Sábado" : `${workDays.length} días`})
-                  </p>
-                </div>
-                <div className="h-10 w-10 rounded-2xl bg-violet-500/15 border border-violet-500/30 text-violet-400 grid place-items-center shrink-0">
-                  <Sparkles className="h-5 w-5" />
-                </div>
-              </div>
-
-              {/* ── GESTIÓN DE TOLERANCIA OFICIAL (ACTIVITY TRACKER) ── */}
-              <div className="p-4 rounded-xl bg-muted/20 border border-border/60 flex flex-col md:flex-row md:items-center justify-between gap-4 text-xs sm:col-span-2 shadow-xs">
-                <div className="flex items-start sm:items-center gap-3 min-w-0">
-                  <div className="h-9 w-9 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-500 flex items-center justify-center shrink-0">
-                    <SlidersHorizontal className="h-4.5 w-4.5" />
-                  </div>
-                  <div className="min-w-0">
-                    <div className="flex items-center gap-2 flex-wrap">
-                      <span className="font-bold text-foreground text-xs whitespace-nowrap">Tolerancia de Inactividad:</span>
-                      <span className="text-[10px] font-mono font-black text-amber-500 bg-amber-500/15 border border-amber-500/30 px-2 py-0.5 rounded-full shrink-0">
-                        {toleranceMinutes} min
-                      </span>
-                    </div>
-                    <p className="text-muted-foreground text-[11px] mt-0.5 leading-relaxed">
-                      Pausas menores a este límite cuentan como trabajo activo dentro de la jornada laboral.
-                    </p>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-2.5 self-start sm:self-center shrink-0">
-                  <div className="flex items-center rounded-xl border border-border bg-background p-0.5 shadow-xs">
+            {/* Horario Desde / Hasta */}
+            <div className="space-y-2 pt-3 border-t border-border/50">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-xs font-bold text-foreground">Ventana Horaria (CR UTC-6)</label>
+                <div className="flex items-center gap-1">
+                  {[
+                    { label: "6a-6p", s: "06:00", e: "18:00" },
+                    { label: "8a-5p", s: "08:00", e: "17:00" },
+                    { label: "7:30a-4:30p", s: "07:30", e: "16:30" },
+                  ].map((h) => (
                     <button
+                      key={h.label}
                       type="button"
-                      onClick={() => setToleranceMinutes((prev) => Math.max(1, prev - 1))}
-                      className="h-7 w-7 rounded-lg hover:bg-muted active:bg-muted/80 flex items-center justify-center font-black text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                      title="Bajar tolerancia en 1 minuto"
+                      onClick={() => handlePresetHours(h.s, h.e)}
+                      className="px-2 py-0.5 rounded bg-muted/60 hover:bg-violet-600 hover:text-white font-mono text-[10px] font-bold text-muted-foreground transition-colors cursor-pointer"
                     >
-                      −
+                      {h.label}
                     </button>
-                    <div className="px-3 font-mono font-black text-xs text-amber-500 min-w-[55px] text-center select-none">
-                      {toleranceMinutes} min
-                    </div>
+                  ))}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-muted/20 border border-border/60">
+                  <span className="text-[11px] font-semibold text-muted-foreground">Desde</span>
+                  <input
+                    type="time"
+                    value={scheduleStart}
+                    onChange={(e) => setScheduleStart(e.target.value)}
+                    className="bg-background px-2 py-1 rounded-lg border border-border text-foreground font-mono font-bold text-xs focus:outline-none focus:border-violet-500"
+                  />
+                </div>
+                <div className="flex items-center justify-between gap-2 px-3 py-2 rounded-xl bg-muted/20 border border-border/60">
+                  <span className="text-[11px] font-semibold text-muted-foreground">Hasta</span>
+                  <input
+                    type="time"
+                    value={scheduleEnd}
+                    onChange={(e) => setScheduleEnd(e.target.value)}
+                    className="bg-background px-2 py-1 rounded-lg border border-border text-foreground font-mono font-bold text-xs focus:outline-none focus:border-violet-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Meta Diaria y Proyección */}
+            <div className="space-y-2.5 pt-3 border-t border-border/50">
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <label className="text-xs font-bold text-foreground flex items-center gap-1.5">
+                  <Briefcase className="h-3.5 w-3.5 text-violet-500" />
+                  Meta Diaria & Proyección
+                </label>
+                <div className="flex items-center gap-1">
+                  {[8, 8.5, 9, 10].map((val) => (
+                    <button
+                      key={val}
+                      type="button"
+                      onClick={() => setTargetDailyHours(val)}
+                      className={`px-2 py-0.5 rounded font-mono text-[10px] transition-colors cursor-pointer ${
+                        targetDailyHours === val
+                          ? "bg-violet-600 text-white font-bold"
+                          : "bg-muted/60 hover:bg-muted text-muted-foreground"
+                      }`}
+                    >
+                      {val}h
+                    </button>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={handleCalculateDailyFromSchedule}
+                    className="px-2 py-0.5 rounded bg-violet-500/15 hover:bg-violet-500/25 text-violet-500 font-mono text-[10px] font-bold flex items-center gap-1 border border-violet-500/30 cursor-pointer"
+                    title="Calcular según ventana horaria descontando 1h de almuerzo si supera 5h"
+                  >
+                    <Sparkles className="h-2.5 w-2.5" /> Auto
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                <div className="flex items-center justify-between p-3 rounded-xl bg-muted/20 border border-border/60">
+                  <div>
+                    <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider block">
+                      Meta Diaria
+                    </span>
+                    <span className="text-lg font-black text-foreground font-mono">
+                      {targetDailyHours.toFixed(1)}h
+                    </span>
+                  </div>
+                  <div className="flex items-center gap-1 bg-background p-1 rounded-lg border border-border">
                     <button
                       type="button"
-                      onClick={() => setToleranceMinutes((prev) => Math.min(60, prev + 1))}
-                      className="h-7 w-7 rounded-lg hover:bg-muted active:bg-muted/80 flex items-center justify-center font-black text-sm text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
-                      title="Subir tolerancia en 1 minuto"
+                      onClick={() => setTargetDailyHours((prev) => Math.max(1, prev - 0.5))}
+                      className="h-6 w-6 rounded hover:bg-muted font-bold text-sm cursor-pointer"
+                    >
+                      -
+                    </button>
+                    <span className="w-9 text-center font-mono font-bold text-[11px]">{targetDailyHours}h</span>
+                    <button
+                      type="button"
+                      onClick={() => setTargetDailyHours((prev) => Math.min(16, prev + 0.5))}
+                      className="h-6 w-6 rounded hover:bg-muted font-bold text-sm cursor-pointer"
                     >
                       +
                     </button>
                   </div>
+                </div>
 
-                  <div className="flex items-center gap-1">
-                    {[3, 5, 10, 15].map((preset) => (
-                      <button
-                        key={preset}
-                        type="button"
-                        onClick={() => setToleranceMinutes(preset)}
-                        className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-all cursor-pointer ${
-                          toleranceMinutes === preset
-                            ? "bg-amber-500 text-white shadow-xs font-black ring-1 ring-amber-400"
-                            : "bg-card border border-border text-muted-foreground hover:text-foreground hover:bg-muted"
-                        }`}
-                      >
-                        {preset}m
-                      </button>
-                    ))}
+                <div className="p-3 rounded-xl bg-violet-500/[0.06] border border-violet-500/25 flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] text-muted-foreground uppercase font-bold tracking-wider block">
+                      Semanal ({workDays.length}d)
+                    </span>
+                    <span className="text-lg font-black text-violet-500 font-mono">
+                      {(targetDailyHours * workDays.length).toFixed(1)}h
+                    </span>
                   </div>
+                  <Sparkles className="h-4 w-4 text-violet-500/70" />
+                </div>
+              </div>
+            </div>
+
+            {/* Tolerancia de Inactividad */}
+            <div className="p-3 rounded-xl bg-muted/20 border border-border/60 flex flex-wrap items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-8 w-8 rounded-lg bg-amber-500/15 text-amber-500 grid place-items-center shrink-0">
+                  <SlidersHorizontal className="h-4 w-4" />
+                </div>
+                <div>
+                  <p className="text-xs font-bold text-foreground">Tolerancia de Inactividad</p>
+                  <p className="text-[10px] text-muted-foreground">Pausas menores cuentan como activas</p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2 ml-auto">
+                <div className="flex items-center rounded-lg border border-border bg-background p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setToleranceMinutes((prev) => Math.max(1, prev - 1))}
+                    className="h-6 w-6 rounded hover:bg-muted font-black text-xs text-muted-foreground cursor-pointer"
+                  >
+                    −
+                  </button>
+                  <span className="px-2 font-mono font-black text-xs text-amber-500 min-w-[46px] text-center">
+                    {toleranceMinutes}m
+                  </span>
+                  <button
+                    type="button"
+                    onClick={() => setToleranceMinutes((prev) => Math.min(60, prev + 1))}
+                    className="h-6 w-6 rounded hover:bg-muted font-black text-xs text-muted-foreground cursor-pointer"
+                  >
+                    +
+                  </button>
+                </div>
+                <div className="hidden sm:flex items-center gap-1">
+                  {[3, 5, 10, 15].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setToleranceMinutes(preset)}
+                      className={`px-2 py-1 rounded text-[10px] font-bold cursor-pointer ${
+                        toleranceMinutes === preset
+                          ? "bg-amber-500 text-white"
+                          : "bg-card border border-border text-muted-foreground hover:text-foreground"
+                      }`}
+                    >
+                      {preset}m
+                    </button>
+                  ))}
                 </div>
               </div>
             </div>
           </div>
 
-          {/* BOTÓN DE GUARDADO */}
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-border/60 mt-auto">
-            <p className="text-[11px] text-muted-foreground">
-              Esta delimitación horaria aplica a toda la telemetría del sistema y al Activity Tracker.
-            </p>
-            <button
-              type="button"
-              onClick={handleSave}
-              disabled={saving}
-              className={`px-5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 shadow-md ${
-                savedSuccess
-                  ? "bg-emerald-600 text-white shadow-emerald-600/20"
-                  : "bg-violet-600 hover:bg-violet-500 text-white shadow-violet-600/20"
-              }`}
-            >
-              {saving ? (
-                <span>Guardando cambios...</span>
-              ) : savedSuccess ? (
-                <>
-                  <CheckCircle2 className="h-4 w-4" />
-                  <span>Guardado en Servidor</span>
-                </>
-              ) : (
-                <>
-                  <ShieldCheck className="h-4 w-4" />
-                  <span>Guardar Rango Operativo</span>
-                </>
-              )}
-            </button>
+          {/* ── COLUMNA DERECHA: FERIADOS DE LEY COSTA RICA (SIEMPRE VISIBLE) ── */}
+          <div className="lg:col-span-6 p-4 sm:p-5 bg-muted/[0.06] flex flex-col justify-between space-y-3">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <div className="flex items-center gap-2">
+                <CalendarOff className="h-4 w-4 text-violet-500" />
+                <span className="text-xs font-black text-foreground">
+                  Feriados de Costa Rica ({currentYearCR})
+                </span>
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-500">
+                  {activeHolidaysCount}/{holidays.length} activos
+                </span>
+              </div>
+
+              <div className="flex items-center gap-1">
+                <button
+                  type="button"
+                  onClick={() => handleHolidayPreset("all")}
+                  className="px-2 py-0.5 rounded bg-muted hover:bg-violet-600 hover:text-white font-mono text-[10px] font-bold text-muted-foreground transition-colors cursor-pointer"
+                >
+                  Todos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleHolidayPreset("mandatory")}
+                  className="px-2 py-0.5 rounded bg-muted hover:bg-violet-600 hover:text-white font-mono text-[10px] font-bold text-muted-foreground transition-colors cursor-pointer"
+                >
+                  Obligatorios
+                </button>
+              </div>
+            </div>
+
+            {todayHoliday && (
+              <div className="px-3 py-1.5 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 text-[11px] font-bold flex items-center gap-2">
+                <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+                Hoy es feriado activo: {todayHoliday.name}
+              </div>
+            )}
+
+            <div className="rounded-xl border border-border/60 bg-card overflow-hidden flex-1 flex flex-col">
+              <div className="max-h-[340px] overflow-y-auto divide-y divide-border/40">
+                {holidays.map((h) => {
+                  const isTodayRow = h.date === todayCR;
+                  return (
+                    <div
+                      key={h.id}
+                      className={`flex items-center justify-between gap-2.5 px-3 py-2 transition-colors ${
+                        h.enabled ? "hover:bg-muted/20" : "bg-muted/15 opacity-65"
+                      }`}
+                    >
+                      <div className="flex items-center gap-2 min-w-0 flex-1">
+                        <input
+                          type="date"
+                          value={h.date}
+                          onChange={(e) => handleUpdateHolidayDate(h.id, e.target.value)}
+                          className="bg-background px-1.5 py-0.5 rounded border border-border text-foreground font-mono font-bold text-[10px] shrink-0"
+                          title="Fecha editable por traslado legal"
+                        />
+                        <div className="min-w-0 flex items-center gap-1.5 flex-wrap">
+                          <span className={`text-[11px] font-bold truncate ${h.enabled ? "text-foreground" : "text-muted-foreground line-through"}`}>
+                            {h.name}
+                          </span>
+                          {h.isCustom ? (
+                            <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-sky-500/15 text-sky-500 border border-sky-500/25">
+                              Especial
+                            </span>
+                          ) : (
+                            <span
+                              className={`text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full border ${
+                                h.mandatory
+                                  ? "bg-violet-500/10 text-violet-500 border-violet-500/25"
+                                  : "bg-muted text-muted-foreground border-border/60"
+                              }`}
+                            >
+                              {h.mandatory ? "Oblig." : "Opc."}
+                            </span>
+                          )}
+                          {isTodayRow && h.enabled && (
+                            <span className="text-[9px] font-bold uppercase px-1.5 py-0.5 rounded-full bg-emerald-500/15 text-emerald-500">
+                              Hoy
+                            </span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="flex items-center gap-1.5 shrink-0">
+                        {h.isCustom && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveCustomHoliday(h.id)}
+                            className="h-6 w-6 rounded text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 grid place-items-center cursor-pointer"
+                            title="Eliminar fecha especial"
+                          >
+                            <Trash2 className="h-3 w-3" />
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          role="switch"
+                          aria-checked={h.enabled}
+                          aria-label={`${h.enabled ? "Desactivar" : "Activar"} feriado ${h.name}`}
+                          onClick={() => handleToggleHoliday(h.id)}
+                          className={`relative inline-flex h-4.5 w-8 shrink-0 cursor-pointer items-center rounded-full border-2 border-transparent transition-colors ${
+                            h.enabled ? "bg-violet-600" : "bg-muted-foreground/30"
+                          }`}
+                        >
+                          <span
+                            className={`pointer-events-none inline-block h-3.5 w-3.5 transform rounded-full bg-white shadow transition ${
+                              h.enabled ? "translate-x-3.5" : "translate-x-0"
+                            }`}
+                          />
+                        </button>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+
+              <div className="px-3 py-2 border-t border-border/50 bg-muted/15">
+                {!addingHoliday ? (
+                  <button
+                    type="button"
+                    onClick={() => setAddingHoliday(true)}
+                    className="w-full py-1 text-[11px] font-bold text-violet-500 hover:text-violet-400 flex items-center justify-center gap-1 cursor-pointer"
+                  >
+                    <Plus className="h-3.5 w-3.5" />
+                    Agregar fecha especial o asueto
+                  </button>
+                ) : (
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <input
+                      type="date"
+                      min={todayCR}
+                      value={newHolidayDate}
+                      onChange={(e) => setNewHolidayDate(e.target.value)}
+                      className="bg-background px-2 py-1 rounded border border-border font-mono text-[11px]"
+                    />
+                    <input
+                      type="text"
+                      placeholder="Nombre (ej. Cierre anual)"
+                      value={newHolidayName}
+                      onChange={(e) => setNewHolidayName(e.target.value)}
+                      className="flex-1 min-w-[130px] bg-background px-2 py-1 rounded border border-border text-[11px]"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleAddCustomHoliday}
+                      className="px-2.5 py-1 rounded bg-violet-600 text-white text-[11px] font-bold cursor-pointer"
+                    >
+                      Agregar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => setAddingHoliday(false)}
+                      className="px-2 py-1 rounded bg-muted text-muted-foreground text-[11px] font-bold cursor-pointer"
+                    >
+                      Cancelar
+                    </button>
+                  </div>
+                )}
+              </div>
+            </div>
           </div>
         </div>
       )}
