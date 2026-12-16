@@ -157,37 +157,33 @@ export default async function AgentProfilePage({
   };
 
   return (
-    <div className="max-w-7xl mx-auto w-full p-4 sm:p-6 space-y-5">
-      {/* Barra superior compacta */}
-      <header className="flex items-center justify-between gap-3 flex-wrap">
-        <Link
-          href="/admin/equipo"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Volver a Equipo
-        </Link>
-      </header>
-
-      {/* Cabecera Ejecutiva Compacta */}
-      <section className="rounded-2xl border border-border bg-card p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div className="flex items-center gap-4 min-w-0">
-          <div className="h-14 w-14 rounded-2xl bg-gradient-to-br from-brand-500 to-brand-700 text-white grid place-items-center text-lg font-black shrink-0 shadow-sm">
+    <div className="max-w-[1440px] mx-auto w-full p-4 md:p-5 xl:p-6 space-y-4">
+      {/* Cabecera Ejecutiva Compacta con retorno integrado */}
+      <section className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href="/admin/equipo"
+            className="h-8 w-8 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground grid place-items-center shrink-0 transition-colors"
+            title="Volver a Equipo"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div className="h-11 w-11 rounded-xl bg-gradient-to-br from-brand-500 to-brand-700 text-white grid place-items-center text-sm font-black shrink-0 shadow-xs">
             {initials}
           </div>
-          <div className="min-w-0 space-y-1">
-            <div className="flex items-center gap-2.5 flex-wrap">
-              <h1 className="text-xl sm:text-2xl font-black tracking-tight text-foreground truncate">
+          <div className="min-w-0 space-y-0.5">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground truncate">
                 {fullName}
               </h1>
               <span
-                className={`inline-flex items-center gap-1 ${rol.bg} ${rol.color} border ${rol.border} text-[10px] font-black uppercase px-2 py-0.5 rounded-md`}
+                className={`inline-flex items-center gap-1 ${rol.bg} ${rol.color} border ${rol.border} text-[10px] font-black uppercase px-2 py-0.5 rounded-full`}
               >
                 <RolIcon className="h-3 w-3" />
                 {rol.label}
               </span>
             </div>
-            <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs text-muted-foreground">
+            <div className="flex flex-wrap items-center gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
               <span className="inline-flex items-center gap-1">
                 <Mail className="h-3 w-3" />
                 {agent.email}
@@ -211,7 +207,7 @@ export default async function AgentProfilePage({
               {agent.last_login && (
                 <span className="inline-flex items-center gap-1">
                   <Clock className="h-3 w-3" />
-                  Último acceso:{" "}
+                  Acceso:{" "}
                   {new Date(agent.last_login).toLocaleDateString("es-CR", {
                     day: "numeric",
                     month: "short",

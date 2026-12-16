@@ -292,42 +292,42 @@ export function MessageVolumeTabs({
   };
 
   return (
-    <div className="space-y-6">
-      {/* Selector de Pestañas Superior */}
-      <div className="flex items-center justify-between border-b border-border/60 pb-3 flex-wrap gap-3">
-        <div className="inline-flex p-1 rounded-2xl bg-muted/50 border border-border/60 gap-1">
+    <div className="space-y-4">
+      {/* Selector de Pestañas Compacto */}
+      <div className="flex items-center justify-between gap-2.5 flex-wrap">
+        <div className="inline-flex p-1 rounded-xl bg-muted/40 border border-border/60 gap-1">
           <button
             onClick={() => setActiveTab("rendimiento")}
             className={cn(
-              "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all",
+              "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer",
               activeTab === "rendimiento"
-                ? "bg-brand-600 text-white shadow-md shadow-brand-600/20"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                ? "bg-card text-foreground shadow-xs border border-border/70"
+                : "text-muted-foreground hover:text-foreground"
             )}
           >
-            <BarChart3 className="h-4 w-4" />
+            <BarChart3 className={cn("h-3.5 w-3.5", activeTab === "rendimiento" ? "text-brand-600 dark:text-brand-400" : "")} />
             <span>Rendimiento y SLA</span>
           </button>
 
           <button
             onClick={() => setActiveTab("mensajeria")}
             className={cn(
-              "flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all relative",
+              "flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all cursor-pointer",
               activeTab === "mensajeria"
-                ? "bg-brand-600 text-white shadow-md shadow-brand-600/20"
-                : "text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                ? "bg-card text-foreground shadow-xs border border-border/70"
+                : "text-muted-foreground hover:text-foreground"
             )}
           >
-            <MessageSquare className="h-4 w-4" />
+            <MessageSquare className={cn("h-3.5 w-3.5", activeTab === "mensajeria" ? "text-brand-600 dark:text-brand-400" : "")} />
             <span>Volumen de Mensajes</span>
-            <span className="ml-1 px-1.5 py-0.5 rounded-full text-[10px] bg-sky-500/20 text-sky-400 font-black">
+            <span className="px-1.5 py-0.5 rounded-full text-[9px] bg-sky-500/15 text-sky-600 dark:text-sky-400 font-black">
               Nuevo
             </span>
           </button>
         </div>
 
         {/* Acciones y detalle según pestaña */}
-        <div className="flex items-center gap-2.5">
+        <div className="flex items-center gap-2 ml-auto">
           {activeTab === "mensajeria" ? (
             <div className="flex items-center gap-2">
               <button

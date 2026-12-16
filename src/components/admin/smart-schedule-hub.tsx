@@ -203,64 +203,61 @@ export function SmartScheduleHub({
   const kpis = data?.teamKpis;
 
   return (
-    <div className="p-3 sm:p-6 lg:p-8 max-w-7xl mx-auto w-full space-y-5 sm:space-y-6">
-      <div>
-        <Link
-          href="/admin/equipo"
-          className="inline-flex items-center gap-1.5 text-xs font-bold text-muted-foreground hover:text-foreground transition-colors"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          Volver a Equipo
-        </Link>
-      </div>
-
-      {/* Encabezado Unificado */}
-      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4 border-b border-border/60 pb-5">
-        <div className="flex items-start gap-3.5">
-          <div className="h-11 w-11 rounded-2xl bg-brand-500/15 border border-brand-500/30 text-brand-400 grid place-items-center shrink-0">
-            <Clock className="h-5 w-5" />
+    <div className="p-4 md:p-5 xl:p-6 max-w-[1440px] mx-auto w-full space-y-4">
+      {/* Encabezado Ejecutivo Compacto */}
+      <div className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <Link
+            href="/admin/equipo"
+            className="h-8 w-8 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground grid place-items-center shrink-0 transition-colors"
+            title="Volver a Equipo"
+          >
+            <ArrowLeft className="h-4 w-4" />
+          </Link>
+          <div className="h-9 w-9 rounded-xl bg-brand-500/12 border border-brand-500/25 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+            <Clock className="h-4.5 w-4.5" />
           </div>
-          <div>
+          <div className="min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h1 className="text-2xl font-black tracking-tight text-foreground">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">
                 Control de Horario y Jornada
               </h1>
-              <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/12 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25">
-                <Sparkles className="h-3 w-3" /> Motor Único Inteligente
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold uppercase bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20">
+                <Sparkles className="h-3 w-3" /> Motor Inteligente
               </span>
               {data?.hrIntegrationEnabled && (
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/12 text-teal-700 dark:text-teal-300 border border-teal-500/25">
-                  <CheckCircle2 className="h-3 w-3" /> Acción de Personal HR
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
+                  <CheckCircle2 className="h-3 w-3" /> Acción HR
                 </span>
               )}
             </div>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">
-              Detecta cambios de entrada, compensa tardías con ahorro en almuerzo o extensión de salida y calcula el cumplimiento de horas diarias apoyado en el Activity Tracker.
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+              Compensación de jornada, asistencia, turnos por técnico y calendario oficial CR.
             </p>
           </div>
         </div>
 
-        <div className="flex items-center gap-2 flex-wrap">
+        <div className="flex items-center gap-2 flex-wrap shrink-0">
           {data?.globalSchedule.todayHoliday && (
-            <div className="px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 text-xs font-bold flex items-center gap-1.5">
+            <div className="px-2.5 py-1 rounded-xl bg-amber-500/12 border border-amber-500/30 text-amber-700 dark:text-amber-300 text-[11px] font-bold flex items-center gap-1.5">
               <Calendar className="h-3.5 w-3.5" />
-              Feriado hoy: {data.globalSchedule.todayHoliday.name}
+              Feriado: {data.globalSchedule.todayHoliday.name}
             </div>
           )}
 
-          <div className="flex items-center rounded-xl border border-border bg-card p-1">
+          <div className="flex items-center rounded-xl border border-border bg-background p-0.5">
             {([7, 15, 30] as const).map((d) => (
               <button
                 key={d}
                 type="button"
                 onClick={() => setDaysWindow(d)}
-                className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-colors cursor-pointer ${
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-bold transition-colors cursor-pointer ${
                   daysWindow === d
-                    ? "bg-brand-600 text-white"
+                    ? "bg-brand-600 text-white shadow-xs"
                     : "text-muted-foreground hover:text-foreground"
                 }`}
               >
-                {d} días
+                {d}d
               </button>
             ))}
           </div>
@@ -269,7 +266,7 @@ export function SmartScheduleHub({
             type="button"
             onClick={() => loadOverview(true)}
             disabled={refreshing}
-            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-border bg-card hover:bg-muted/60 text-xs font-bold text-foreground transition-colors cursor-pointer disabled:opacity-60"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors cursor-pointer disabled:opacity-60"
           >
             <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin" : ""}`} />
             Actualizar
@@ -277,63 +274,59 @@ export function SmartScheduleHub({
         </div>
       </div>
 
-      {/* Barra de Navegación Arquitectónica de Pestañas */}
-      <div className="border-b border-border/80 flex items-center gap-6 overflow-x-auto scrollbar-none">
+      {/* Pestañas estilo Pill */}
+      <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-border/60 bg-muted/30 overflow-x-auto max-w-full scrollbar-none">
         <button
           type="button"
           onClick={() => setActiveTab("radar")}
-          className={`relative py-3 text-xs font-bold whitespace-nowrap inline-flex items-center gap-2 transition-colors cursor-pointer focus:outline-none ${
-            activeTab === "radar" ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+            activeTab === "radar"
+              ? "bg-card text-foreground border border-border/70 shadow-xs"
+              : "text-muted-foreground hover:text-foreground border border-transparent"
           }`}
         >
           <TrendingUp className={`h-3.5 w-3.5 ${activeTab === "radar" ? "text-brand-600 dark:text-brand-400" : ""}`} />
-          <span>Radar del Equipo ({kpis?.totalCollaborators || agents.length})</span>
-          {activeTab === "radar" && (
-            <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-600 dark:bg-brand-400" />
-          )}
+          <span>Radar ({kpis?.totalCollaborators || agents.length})</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("asistencia")}
-          className={`relative py-3 text-xs font-bold whitespace-nowrap inline-flex items-center gap-2 transition-colors cursor-pointer focus:outline-none ${
-            activeTab === "asistencia" ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+            activeTab === "asistencia"
+              ? "bg-card text-foreground border border-border/70 shadow-xs"
+              : "text-muted-foreground hover:text-foreground border border-transparent"
           }`}
         >
           <ShieldCheck className={`h-3.5 w-3.5 ${activeTab === "asistencia" ? "text-brand-600 dark:text-brand-400" : ""}`} />
-          <span>Asistencia, Compensación y Horas Extras</span>
-          {activeTab === "asistencia" && (
-            <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-600 dark:bg-brand-400" />
-          )}
+          <span>Asistencia &amp; Extras</span>
         </button>
 
         <button
           type="button"
           onClick={() => setActiveTab("turnos")}
-          className={`relative py-3 text-xs font-bold whitespace-nowrap inline-flex items-center gap-2 transition-colors cursor-pointer focus:outline-none ${
-            activeTab === "turnos" ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+          className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+            activeTab === "turnos"
+              ? "bg-card text-foreground border border-border/70 shadow-xs"
+              : "text-muted-foreground hover:text-foreground border border-transparent"
           }`}
         >
           <Sliders className={`h-3.5 w-3.5 ${activeTab === "turnos" ? "text-brand-600 dark:text-brand-400" : ""}`} />
           <span>Turnos por Técnico</span>
-          {activeTab === "turnos" && (
-            <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-600 dark:bg-brand-400" />
-          )}
         </button>
 
         {canEditGlobal && (
           <button
             type="button"
             onClick={() => setActiveTab("global")}
-            className={`relative py-3 text-xs font-bold whitespace-nowrap inline-flex items-center gap-2 transition-colors cursor-pointer focus:outline-none ${
-              activeTab === "global" ? "text-foreground" : "text-muted-foreground hover:text-foreground"
+            className={`px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap inline-flex items-center gap-1.5 transition-all cursor-pointer ${
+              activeTab === "global"
+                ? "bg-card text-foreground border border-border/70 shadow-xs"
+                : "text-muted-foreground hover:text-foreground border border-transparent"
             }`}
           >
             <Building2 className={`h-3.5 w-3.5 ${activeTab === "global" ? "text-brand-600 dark:text-brand-400" : ""}`} />
-            <span>Horario Global y Feriados CR</span>
-            {activeTab === "global" && (
-              <span className="absolute inset-x-0 bottom-0 h-0.5 rounded-full bg-brand-600 dark:bg-brand-400" />
-            )}
+            <span>Horario Global &amp; Feriados CR</span>
           </button>
         )}
       </div>

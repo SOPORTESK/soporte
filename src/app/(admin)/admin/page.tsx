@@ -278,25 +278,35 @@ export default async function AdminDashboardPage() {
   const iaActiva = agentConfig?.ia_activa ?? true;
   const modoNoAtendido = agentConfig?.modo_no_atendido ?? false;
 
-  const now = new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "long", timeStyle: "short" });
+  const now = new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "medium", timeStyle: "short" });
 
   return (
-    <div className="p-6 lg:p-8 max-w-[1400px] mx-auto space-y-8">
+    <div className="p-4 md:p-5 xl:p-6 max-w-[1440px] mx-auto space-y-4">
 
-      {/* ── HEADER ─────────────────────────────────────────────────────────── */}
-      <header className="flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-        <div>
-          <div className="flex items-center gap-2 mb-1">
-            <Shield className="h-4 w-4 text-brand-500" />
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-600 dark:text-brand-400">{isSuperadmin ? "Superadmin" : "Admin"} · Panel de Control</p>
+      {/* ── HEADER EJECUTIVO COMPACTO ──────────────────────────────────────── */}
+      <header className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-brand-500/12 border border-brand-500/25 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+            <Shield className="h-4.5 w-4.5" />
           </div>
-          <h1 className="text-4xl font-black tracking-tight">Centro de Operaciones</h1>
-          <p className="text-muted-foreground mt-1 text-sm">{now} · Sekunet Soporte</p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">Centro de Operaciones</h1>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-brand-500/10 text-brand-600 dark:text-brand-400 border border-brand-500/20">
+                {isSuperadmin ? "Superadmin" : "Admin"}
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">{now} · Sekunet Soporte</p>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <Link href="/admin/equipo"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors">
+            <Users className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" /> Equipo
+          </Link>
           <Link href="/admin/estadisticas/atencion"
-            className="flex items-center gap-2 px-4 py-2 rounded-xl bg-brand-600 text-white text-sm font-semibold hover:bg-brand-700 transition-colors shadow-lg shadow-brand-600/25">
-            <BarChart3 className="h-4 w-4" /> Reporte completo
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-600 text-white text-xs font-bold hover:bg-brand-500 transition-colors shadow-xs">
+            <BarChart3 className="h-3.5 w-3.5" /> Reporte completo
           </Link>
         </div>
       </header>
@@ -325,36 +335,32 @@ export default async function AdminDashboardPage() {
         allCasos: allCasos ?? [],
       }} />
 
-      {/* ── FILA 2.5: Cerrar casos abiertos prolongados ──────────────── */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-1">
+      {/* ── ACCESOS RÁPIDOS ─────────────────────────────────────────────────── */}
+      <section className="rounded-2xl border border-border/60 bg-card p-4 space-y-3 shadow-xs">
+        <div className="flex items-center justify-between gap-3 flex-wrap">
+          <h2 className="text-[11px] font-bold uppercase tracking-wider text-muted-foreground">Accesos rápidos</h2>
           <CloseStaleCases hoursThreshold={0.5} />
         </div>
-      </div>
-
-      {/* ── ACCESOS RÁPIDOS ─────────────────────────────────────────────────── */}
-      <section>
-        <h2 className="text-xs font-bold uppercase tracking-widest text-muted-foreground mb-4">Accesos rápidos</h2>
-        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-2.5 sm:grid-cols-2 lg:grid-cols-4">
           {[
-            { title: "Equipo", desc: "Agentes y permisos", href: "/admin/equipo", icon: Users, color: "text-brand-500", bg: "bg-brand-500/10" },
-            { title: "Inventario", desc: "Equipos y marcas", href: "/admin/inventario", icon: Package, color: "text-teal-500", bg: "bg-teal-500/10" },
-            { title: "Manuales", desc: "Base RAG del agente IA", href: "/admin/manuales", icon: BookOpen, color: "text-sky-500", bg: "bg-sky-500/10" },
-            { title: "Canales", desc: "WhatsApp, Messenger", href: "/admin/canales", icon: MessageCircle, color: "text-rose-500", bg: "bg-rose-500/10" },
-            { title: "Estadísticas", desc: "Analítica detallada", href: "/admin/estadisticas", icon: TrendingUp, color: "text-emerald-500", bg: "bg-emerald-500/10" },
-            { title: "Agente IA", desc: "Entrenamiento del Asistente Virtual", href: "/admin/agente-ia", icon: Bot, color: "text-violet-500", bg: "bg-violet-500/10" },
-            { title: "Configuración", desc: "Ajustes del sistema", href: "/admin/settings", icon: Settings, color: "text-zinc-500", bg: "bg-zinc-500/10" },
+            { title: "Equipo", desc: "Agentes y permisos", href: "/admin/equipo", icon: Users, color: "text-brand-600 dark:text-brand-400", bg: "bg-brand-500/10" },
+            { title: "Inventario", desc: "Equipos y marcas", href: "/admin/inventario", icon: Package, color: "text-teal-600 dark:text-teal-400", bg: "bg-teal-500/10" },
+            { title: "Manuales", desc: "Base RAG del agente IA", href: "/admin/manuales", icon: BookOpen, color: "text-sky-600 dark:text-sky-400", bg: "bg-sky-500/10" },
+            { title: "Canales", desc: "WhatsApp, Messenger", href: "/admin/canales", icon: MessageCircle, color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10" },
+            { title: "Estadísticas", desc: "Analítica detallada", href: "/admin/estadisticas", icon: TrendingUp, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10" },
+            { title: "Agente IA", desc: "Entrenamiento del bot", href: "/admin/agente-ia", icon: Bot, color: "text-violet-600 dark:text-violet-400", bg: "bg-violet-500/10" },
+            { title: "Configuración", desc: "Ajustes del sistema", href: "/admin/settings", icon: Settings, color: "text-zinc-600 dark:text-zinc-400", bg: "bg-zinc-500/10" },
           ].map(q => (
             <Link key={q.title} href={q.href}
-              className="group flex items-center gap-3 rounded-xl border border-border bg-card p-4 hover:border-brand-300 dark:hover:border-brand-800 hover:shadow-lg hover:-translate-y-0.5 transition-all">
-              <div className={`h-9 w-9 rounded-xl ${q.bg} ${q.color} grid place-items-center shrink-0`}>
+              className="group flex items-center gap-2.5 rounded-xl border border-border/60 bg-background/70 p-3 hover:border-brand-500/40 hover:bg-muted/40 transition-all">
+              <div className={`h-8 w-8 rounded-lg ${q.bg} ${q.color} grid place-items-center shrink-0`}>
                 <q.icon className="h-4 w-4" />
               </div>
               <div className="flex-1 min-w-0">
-                <p className="font-semibold text-sm">{q.title}</p>
-                <p className="text-xs text-muted-foreground truncate">{q.desc}</p>
+                <p className="font-bold text-xs text-foreground">{q.title}</p>
+                <p className="text-[11px] text-muted-foreground truncate">{q.desc}</p>
               </div>
-              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-muted-foreground group-hover:translate-x-0.5 transition-all" />
+              <ChevronRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-foreground transition-colors" />
             </Link>
           ))}
         </div>

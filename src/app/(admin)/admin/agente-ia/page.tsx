@@ -7,6 +7,7 @@ import {
 import nextDynamic from "next/dynamic";
 import { AiConfigPanel } from "@/components/admin/ai-config-panel";
 import { UnattendedModeToggle } from "@/components/admin/unattended-mode-toggle";
+import { AgenteIaTabsShell } from "@/components/admin/agente-ia-tabs-shell";
 
 const MetaAgentChat = nextDynamic(
   () => import("@/components/admin/meta-agent-chat").then(m => m.MetaAgentChat),
@@ -148,70 +149,17 @@ export default async function AdminAgenteIAPage() {
     indigo: "bg-indigo-500/10 text-indigo-500 border-indigo-500/20",
   };
 
-  return (
-    <div className="max-w-7xl mx-auto p-6 lg:p-8 space-y-8">
-
-      {/* ── HEADER ──────────────────────────────────────────────────────────── */}
-      <header className="relative overflow-hidden rounded-3xl border border-border bg-card p-6 lg:p-8">
-        <div className="absolute -top-24 -right-24 h-64 w-64 rounded-full bg-violet-500/10 blur-3xl" />
-        <div className="absolute -bottom-32 -left-32 h-64 w-64 rounded-full bg-indigo-500/5 blur-3xl" />
-        <div className="relative flex flex-col lg:flex-row lg:items-end justify-between gap-5">
-          <div>
-            <p className="text-xs font-bold uppercase tracking-[0.2em] text-violet-500 mb-2">Plataforma · Inteligencia Artificial</p>
-            <h1 className="text-3xl lg:text-4xl font-black tracking-tight flex items-center gap-3">
-              <span className="inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-gradient-to-br from-violet-500 to-indigo-600 shadow-lg shadow-violet-500/30">
-                <Bot className="h-6 w-6 text-white" />
-              </span>
-              Asistente Virtual
-            </h1>
-            <p className="text-muted-foreground mt-2 text-sm max-w-2xl">
-              Sistema experto de conocimiento y atención con RAG sobre manuales, visión multimodal y escalación automática a N2.
-            </p>
-          </div>
-          <div className="flex flex-col items-start lg:items-end gap-3 shrink-0">
-            <div className={`flex items-center gap-2 px-3.5 py-2 rounded-full border text-xs font-bold ${estado.cls}`}>
-              <span className={`h-1.5 w-1.5 rounded-full ${estado.dot} ${estado.pulse ? "animate-pulse" : ""}`} />
-              {estado.label}
-            </div>
-          </div>
-        </div>
-      </header>
-
-      {/* ── KPIs ────────────────────────────────────────────────────────────── */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        {kpis.map(k => {
-          const c = kpiColor[k.color];
-          return (
-            <div key={k.label}
-              className={`group relative overflow-hidden rounded-2xl border border-border bg-card p-5 ${c.border} transition-all duration-300`}>
-              <div className={`absolute inset-0 bg-gradient-to-br ${c.grad} to-transparent opacity-0 group-hover:opacity-100 transition-opacity`} />
-              <div className="relative flex items-start justify-between">
-                <div>
-                  <p className="text-[11px] font-semibold uppercase tracking-widest text-muted-foreground">{k.label}</p>
-                  <p className="text-4xl font-black mt-2 tabular-nums">{k.value}</p>
-                  <p className="text-xs text-muted-foreground mt-1.5 flex items-center gap-1">
-                    <k.subIcon className={`h-3 w-3 ${c.text}`} /> {k.sub}
-                  </p>
-                </div>
-                <div className={`h-11 w-11 rounded-2xl border grid place-items-center shrink-0 ${c.bg}`}>
-                  <k.icon className="h-5 w-5" />
-                </div>
-              </div>
-            </div>
-          );
-        })}
-      </section>
-
-      {/* ── MODO NO ATENDIDO ────────────────────────────────────────────────── */}
+  const modelsSection = (
+    <>
       <UnattendedModeToggle initialValue={modoNoAtendido} />
-
-      {/* ── PROVEEDORES Y MODELOS ───────────────────────────────────────────── */}
       <AiConfigPanel />
+    </>
+  );
 
-      {/* ── CHAT DE ENTRENAMIENTO ───────────────────────────────────────────── */}
-      <MetaAgentChat
-        isSuperadmin={isSuperadmin}
-        initialPrompt={agentConfig?.system_prompt || `Usted es el Asistente Virtual, agente de soporte técnico especializado de Sekunet.
+  const trainingSection = (
+    <MetaAgentChat
+      isSuperadmin={isSuperadmin}
+      initialPrompt={agentConfig?.system_prompt || `Usted es el Asistente Virtual, agente de soporte técnico especializado de Sekunet.
 Atienda al cliente de forma profesional, breve y sin emojis.
 Trate siempre de usted. No invente información técnica.
 
@@ -225,51 +173,109 @@ FLUJO:
 3. Si se encuentra: continúe con diagnóstico
 4. Si NO se encuentra: "Lamentablemente [marca/modelo] no se encuentra entre los equipos a los que brindamos soporte técnico."
 5. Cierre con: "Que tenga un excelente día."`}
-      />
+    />
+  );
 
-      {/* ── CAPACIDADES + EDGE FUNCTIONS ────────────────────────────────────── */}
-      <div className="grid gap-6 lg:grid-cols-2">
-        <section className="rounded-2xl border border-border bg-card p-6">
-          <h2 className="text-sm font-bold uppercase tracking-widest text-muted-foreground mb-5 flex items-center gap-2">
-            <Brain className="h-4 w-4" /> Capacidades del Asistente
-          </h2>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            {capabilities.map((cap, i) => (
-              <div key={i} className={`flex items-start gap-3 p-3.5 rounded-xl border ${colorMap[cap.color]}`}>
-                <cap.icon className="h-4 w-4 mt-0.5 shrink-0" />
+  const capabilitiesSection = (
+    <div className="grid gap-4 lg:grid-cols-2">
+      <section className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 shadow-xs">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3.5 flex items-center gap-2">
+          <Brain className="h-3.5 w-3.5" /> Capacidades del Asistente
+        </h2>
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          {capabilities.map((cap, i) => (
+            <div key={i} className={`flex items-start gap-2.5 p-3 rounded-xl border ${colorMap[cap.color]}`}>
+              <cap.icon className="h-4 w-4 mt-0.5 shrink-0" />
+              <div className="min-w-0">
+                <p className="text-xs font-bold leading-tight">{cap.title}</p>
+                <p className="text-[11px] opacity-80 mt-0.5 leading-tight">{cap.desc}</p>
+              </div>
+            </div>
+          ))}
+        </div>
+      </section>
+
+      <section className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 shadow-xs">
+        <h2 className="text-xs font-bold uppercase tracking-wider text-muted-foreground mb-3.5 flex items-center gap-2">
+          <Zap className="h-3.5 w-3.5" /> Edge Functions
+        </h2>
+        <div className="space-y-2">
+          {edgeFunctions.map((fn, i) => (
+            <div key={i} className="flex items-center justify-between p-3 rounded-xl bg-muted/30 border border-border/60">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-7 w-7 rounded-lg bg-emerald-500/10 border border-emerald-500/20 grid place-items-center shrink-0">
+                  <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
+                </div>
                 <div className="min-w-0">
-                  <p className="text-xs font-semibold leading-tight">{cap.title}</p>
-                  <p className="text-[11px] opacity-70 mt-0.5 leading-tight">{cap.desc}</p>
+                  <p className="text-xs font-bold font-mono truncate">{fn.name}</p>
+                  <p className="text-[11px] text-muted-foreground truncate">{fn.desc}</p>
                 </div>
               </div>
-            ))}
-          </div>
-        </section>
+              <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
+                Activa
+              </span>
+            </div>
+          ))}
+        </div>
+      </section>
+    </div>
+  );
 
-        <section className="rounded-2xl border border-border bg-card p-6">
-          <h2 className="text-sm font-bold uppercase tracking-widest text-muted-foreground mb-5 flex items-center gap-2">
-            <Zap className="h-4 w-4" /> Edge Functions
-          </h2>
-          <div className="space-y-2.5">
-            {edgeFunctions.map((fn, i) => (
-              <div key={i} className="flex items-center justify-between p-3.5 rounded-xl bg-muted/40 border border-border hover:bg-muted/70 transition-colors">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-8 w-8 rounded-lg bg-emerald-500/10 border border-emerald-500/20 grid place-items-center shrink-0">
-                    <CheckCircle2 className="h-4 w-4 text-emerald-500" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-sm font-semibold font-mono truncate">{fn.name}</p>
-                    <p className="text-[11px] text-muted-foreground truncate">{fn.desc}</p>
-                  </div>
-                </div>
-                <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-500/10 text-emerald-500 border border-emerald-500/20 shrink-0">
-                  Activa
-                </span>
-              </div>
-            ))}
+  return (
+    <div className="max-w-[1440px] mx-auto p-4 md:p-5 xl:p-6 space-y-4">
+
+      {/* ── HEADER EJECUTIVO COMPACTO ──────────────────────────────────────── */}
+      <header className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-gradient-to-br from-violet-500 to-indigo-600 text-white grid place-items-center shadow-sm shadow-violet-500/20 shrink-0">
+            <Bot className="h-4.5 w-4.5" />
           </div>
-        </section>
-      </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">Asistente Virtual IA</h1>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-400 border border-violet-500/25">
+                RAG &amp; Visión
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+              Proveedores, modelos activos, entrenamiento del prompt y funciones en la nube.
+            </p>
+          </div>
+        </div>
+        <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-full border text-xs font-bold shrink-0 self-start sm:self-center ${estado.cls}`}>
+          <span className={`h-2 w-2 rounded-full ${estado.dot} ${estado.pulse ? "animate-pulse" : ""}`} />
+          {estado.label}
+        </div>
+      </header>
+
+      {/* ── KPIs COMPACTOS ──────────────────────────────────────────────────── */}
+      <section className="grid gap-2.5 grid-cols-2 lg:grid-cols-4">
+        {kpis.map(k => {
+          const c = kpiColor[k.color];
+          return (
+            <div key={k.label}
+              className={`rounded-xl border border-border/60 bg-card px-3.5 py-3 flex items-center justify-between gap-2 shadow-xs ${c.border} transition-colors`}>
+              <div className="min-w-0">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{k.label}</p>
+                <p className="text-xl font-black mt-0.5 tabular-nums">{k.value}</p>
+                <p className="text-[11px] text-muted-foreground truncate flex items-center gap-1 mt-0.5">
+                  <k.subIcon className={`h-3 w-3 shrink-0 ${c.text}`} /> {k.sub}
+                </p>
+              </div>
+              <div className={`h-8 w-8 rounded-lg border grid place-items-center shrink-0 ${c.bg}`}>
+                <k.icon className="h-4 w-4" />
+              </div>
+            </div>
+          );
+        })}
+      </section>
+
+      {/* ── PESTAÑAS MODULARES ──────────────────────────────────────────────── */}
+      <AgenteIaTabsShell
+        modelsSlot={modelsSection}
+        trainingSlot={trainingSection}
+        capabilitiesSlot={capabilitiesSection}
+      />
     </div>
   );
 }

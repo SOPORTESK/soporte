@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { createClient } from "@/lib/supabase/client";
-import { ShieldBan, ShieldCheck, AlertTriangle, User } from "lucide-react";
+import { ShieldBan, ShieldCheck, AlertTriangle, User, Search } from "lucide-react";
 import { toast } from "sonner";
 
 interface ClienteBloqueado {
@@ -22,6 +22,8 @@ export default function ClientesBloqueadosPage() {
   const [loading, setLoading] = React.useState(true);
   const [rol, setRol] = React.useState<string | null>(null);
   const [desbloqueando, setDesbloqueando] = React.useState<string | null>(null);
+  const [searchTerm, setSearchTerm] = React.useState("");
+  const [filterType, setFilterType] = React.useState<"todos" | "auto" | "manual">("todos");
 
   React.useEffect(() => {
     (async () => {
@@ -103,58 +105,127 @@ export default function ClientesBloqueadosPage() {
     }
   }
 
+  const filteredClientes = React.useMemo(() => {
+    return clientes.filter((c) => {
+      if (filterType === "auto" && c.bloqueo_contador <= 0) return false;
+      if (filterType === "manual" && c.bloqueo_contador > 0) return false;
+      if (!searchTerm.trim()) return true;
+      const q = searchTerm.toLowerCase();
+      return (
+        (c.nombre || "").toLowerCase().includes(q) ||
+        (c.cedula || "").toLowerCase().includes(q) ||
+        (c.telefono || "").toLowerCase().includes(q) ||
+        (c.correo || "").toLowerCase().includes(q)
+      );
+    });
+  }, [clientes, filterType, searchTerm]);
+
   return (
-    <div className="p-4 sm:p-6 max-w-4xl mx-auto space-y-6">
-      <div className="flex items-center gap-3">
-        <div className="h-10 w-10 rounded-xl bg-red-500/10 flex items-center justify-center">
-          <ShieldBan className="h-5 w-5 text-red-500" />
+    <div className="p-4 md:p-5 xl:p-6 max-w-[1440px] mx-auto space-y-4">
+      <header className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-rose-500/12 border border-rose-500/25 text-rose-600 dark:text-rose-400 grid place-items-center shrink-0">
+            <ShieldBan className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">Clientes Bloqueados</h1>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20">
+                {clientes.length} registros
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+              Bloqueo automático por 5 calificaciones menores a 2 estrellas o restricción manual.
+            </p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-xl font-bold">Clientes Bloqueados</h1>
-          <p className="text-sm text-muted-foreground">Bloqueo automático por 5 calificaciones menores a 2 estrellas</p>
-        </div>
-      </div>
+      </header>
 
       {!puedeDesbloquear && (
-        <div className="flex items-center gap-2 rounded-lg bg-amber-500/10 border border-amber-500/20 px-4 py-3 text-sm text-amber-700 dark:text-amber-400">
+        <div className="flex items-center gap-2 rounded-xl bg-amber-500/10 border border-amber-500/20 px-4 py-2.5 text-xs font-medium text-amber-700 dark:text-amber-400">
           <AlertTriangle className="h-4 w-4 shrink-0" />
           Solo administradores pueden desbloquear clientes.
         </div>
       )}
 
+      {/* Filtros + Buscador */}
+      {clientes.length > 0 && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5">
+          <div className="inline-flex items-center gap-1 p-1 rounded-xl border border-border/60 bg-muted/30">
+            {(
+              [
+                { id: "todos", label: `Todos (${clientes.length})` },
+                { id: "auto", label: `Automático (${clientes.filter(c => c.bloqueo_contador > 0).length})` },
+                { id: "manual", label: `Manual (${clientes.filter(c => c.bloqueo_contador <= 0).length})` },
+              ] as const
+            ).map((t) => (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setFilterType(t.id)}
+                className={`px-3 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                  filterType === t.id
+                    ? "bg-card text-foreground border border-border/70 shadow-xs"
+                    : "text-muted-foreground hover:text-foreground border border-transparent"
+                }`}
+              >
+                {t.label}
+              </button>
+            ))}
+          </div>
+
+          <div className="relative w-full sm:w-72">
+            <Search className="h-3.5 w-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground" />
+            <input
+              type="text"
+              value={searchTerm}
+              onChange={(e) => setSearchTerm(e.target.value)}
+              placeholder="Buscar nombre, cédula o teléfono..."
+              className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-border bg-card text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+            />
+          </div>
+        </div>
+      )}
+
       {loading ? (
-        <div className="text-sm text-muted-foreground py-8 text-center">Cargando...</div>
+        <div className="text-xs text-muted-foreground py-10 text-center">Cargando...</div>
       ) : clientes.length === 0 ? (
-        <div className="flex flex-col items-center gap-3 py-16 text-center">
-          <ShieldCheck className="h-10 w-10 text-emerald-500" />
-          <p className="font-semibold">No hay clientes bloqueados</p>
-          <p className="text-sm text-muted-foreground">Todos los clientes tienen acceso activo al soporte.</p>
+        <div className="rounded-2xl border border-border/60 bg-card flex flex-col items-center gap-2 py-14 text-center">
+          <ShieldCheck className="h-9 w-9 text-emerald-500" />
+          <p className="text-sm font-bold">No hay clientes bloqueados</p>
+          <p className="text-xs text-muted-foreground">Todos los clientes tienen acceso activo al soporte.</p>
+        </div>
+      ) : filteredClientes.length === 0 ? (
+        <div className="rounded-2xl border border-border/60 bg-card py-10 text-center text-xs text-muted-foreground">
+          No hay coincidencias con el filtro actual.
         </div>
       ) : (
-        <div className="space-y-3">
-          {clientes.map(c => (
-            <div key={c.id} className="rounded-xl border border-border bg-card p-4 flex flex-col sm:flex-row sm:items-start gap-3 sm:gap-4">
-              <div className="flex items-start gap-3 flex-1 min-w-0">
-                <div className="h-10 w-10 rounded-full bg-red-500/10 flex items-center justify-center shrink-0">
-                  <User className="h-5 w-5 text-red-500" />
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
+          {filteredClientes.map(c => (
+            <div key={c.id} className="rounded-xl border border-border/60 bg-card p-3.5 flex flex-col sm:flex-row sm:items-start gap-3 shadow-xs">
+              <div className="flex items-start gap-2.5 flex-1 min-w-0">
+                <div className="h-9 w-9 rounded-lg bg-rose-500/10 text-rose-600 dark:text-rose-400 grid place-items-center shrink-0">
+                  <User className="h-4 w-4" />
                 </div>
-                <div className="flex-1 min-w-0 space-y-1">
-                  <p className="font-semibold truncate">{c.nombre}</p>
-                  {c.cedula && <p className="text-xs text-muted-foreground">Cédula: {c.cedula}</p>}
-                  {c.correo && <p className="text-xs text-muted-foreground truncate">Correo: {c.correo}</p>}
-                  {c.telefono && <p className="text-xs text-muted-foreground">Teléfono: {c.telefono}</p>}
-                  <div className="flex flex-wrap gap-2 pt-1">
-                    <span className="inline-flex items-center gap-1 rounded-full bg-red-500/10 px-2 py-0.5 text-[11px] font-medium text-red-600 dark:text-red-400">
+                <div className="flex-1 min-w-0 space-y-0.5">
+                  <p className="font-bold text-xs sm:text-sm truncate text-foreground">{c.nombre}</p>
+                  <div className="flex flex-wrap gap-x-3 gap-y-0.5 text-[11px] text-muted-foreground">
+                    {c.cedula && <span>Cédula: {c.cedula}</span>}
+                    {c.telefono && <span>Tel: {c.telefono}</span>}
+                    {c.correo && <span className="truncate">{c.correo}</span>}
+                  </div>
+                  <div className="flex flex-wrap gap-1.5 pt-1">
+                    <span className="inline-flex items-center gap-1 rounded-full bg-rose-500/10 px-2 py-0.5 text-[10px] font-bold text-rose-600 dark:text-rose-400">
                       <ShieldBan className="h-3 w-3" /> {c.bloqueo_contador > 0 ? `${c.bloqueo_contador} calif. negativas` : "Bloqueo manual"}
                     </span>
                     {c.fecha_bloqueo && (
-                      <span className="rounded-full bg-muted px-2 py-0.5 text-[11px] text-muted-foreground">
+                      <span className="rounded-full bg-muted px-2 py-0.5 text-[10px] text-muted-foreground">
                         {new Date(c.fecha_bloqueo).toLocaleDateString("es-CR", { day: "2-digit", month: "short", year: "numeric" })}
                       </span>
                     )}
                   </div>
                   {c.motivo_bloqueo && (
-                    <p className="text-xs text-muted-foreground italic mt-1">{c.motivo_bloqueo}</p>
+                    <p className="text-[11px] text-muted-foreground italic mt-1 line-clamp-2">{c.motivo_bloqueo}</p>
                   )}
                 </div>
               </div>
@@ -162,7 +233,7 @@ export default function ClientesBloqueadosPage() {
                 <button
                   onClick={() => desbloquear(c)}
                   disabled={desbloqueando === c.id}
-                  className="shrink-0 w-full sm:w-auto flex items-center justify-center gap-1.5 rounded-lg bg-emerald-500/10 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 px-3 py-2 sm:py-1.5 text-xs font-semibold transition-colors disabled:opacity-50"
+                  className="shrink-0 w-full sm:w-auto inline-flex items-center justify-center gap-1.5 rounded-xl bg-emerald-500/12 hover:bg-emerald-500/20 text-emerald-700 dark:text-emerald-400 border border-emerald-500/25 px-3 py-1.5 text-xs font-bold transition-colors disabled:opacity-50 cursor-pointer"
                 >
                   <ShieldCheck className="h-3.5 w-3.5" />
                   {desbloqueando === c.id ? "Desbloqueando..." : "Desbloquear"}

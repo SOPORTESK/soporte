@@ -3,6 +3,7 @@ import { queryWithFallback } from "@/lib/supabase/resilient";
 import { BookOpen, FileText, Brain, Database, Layers, Search } from "lucide-react";
 import { Badge } from "@/components/ui/avatar";
 import { ManualesClient } from "@/components/admin/manuales-client";
+import { ManualesTabsShell } from "@/components/admin/manuales-tabs-shell";
 
 export const dynamic = "force-dynamic";
 
@@ -42,136 +43,135 @@ export default async function AdminManualesPage() {
   const totalDocs = docs.length;
   const totalChunks = chunksRes.data?.count || 0;
 
-  return (
-    <div className="max-w-7xl mx-auto p-6 lg:p-8 space-y-8">
-      <header>
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700 dark:text-brand-300">Gestión</p>
-        <h1 className="text-3xl font-bold mt-1 flex items-center gap-3">
-          <BookOpen className="h-7 w-7" /> Manuales — Sistema RAG
-        </h1>
-        <p className="text-muted-foreground mt-1">
-          Base documental con embeddings vectoriales. El Asistente Virtual busca aquí para respuestas contextuales.
-        </p>
-      </header>
-
-      <ManualesClient docs={docs as any[]} />
-
-      {/* Stats RAG */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Documentos</p>
-              <p className="text-3xl font-bold mt-2">{totalDocs}</p>
-            </div>
-            <div className="h-10 w-10 rounded-xl bg-sky-100 dark:bg-sky-900/40 text-sky-700 dark:text-sky-300 grid place-items-center">
-              <FileText className="h-5 w-5" />
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Chunks</p>
-              <p className="text-3xl font-bold mt-2">{totalChunks}</p>
-            </div>
-            <div className="h-10 w-10 rounded-xl bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300 grid place-items-center">
-              <Layers className="h-5 w-5" />
-            </div>
-          </div>
-          <p className="text-xs text-muted-foreground mt-2">Fragmentos con embeddings</p>
-        </div>
-
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Base Vectorial</p>
-              <p className="text-3xl font-bold mt-2">pgvector</p>
-            </div>
-            <div className="h-10 w-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 grid place-items-center">
-              <Database className="h-5 w-5" />
-            </div>
-          </div>
-        </div>
-
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Búsqueda</p>
-              <p className="text-3xl font-bold mt-2">textSearch</p>
-            </div>
-            <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 grid place-items-center">
-              <Search className="h-5 w-5" />
-            </div>
-          </div>
-        </div>
-      </section>
-
-      {/* Cómo funciona RAG */}
-      <section className="rounded-2xl border border-border bg-card p-6">
-        <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-          <Brain className="h-5 w-5 text-brand-700" /> Sistema RAG — Cómo funciona
+  const ragArchitectureSlot = (
+    <div className="space-y-4">
+      <section className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 shadow-xs space-y-4">
+        <h2 className="text-sm font-black flex items-center gap-2">
+          <Brain className="h-4 w-4 text-brand-600 dark:text-brand-400" /> Sistema RAG — Cómo funciona
         </h2>
-        <div className="grid gap-4 sm:grid-cols-3">
-          <div className="p-4 rounded-xl bg-muted/50">
-            <p className="font-semibold text-sm mb-2">1. Indexación</p>
-            <p className="text-xs text-muted-foreground">
-              Los PDFs se dividen en chunks (fragmentos) de ~1000 caracteres y se generan embeddings vectoriales.
+        <div className="grid gap-3 sm:grid-cols-3">
+          <div className="p-3.5 rounded-xl bg-muted/40 border border-border/50">
+            <p className="font-bold text-xs mb-1">1. Indexación</p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              Los PDFs se dividen en fragmentos de ~1000 caracteres y generan embeddings vectoriales.
             </p>
           </div>
-          <div className="p-4 rounded-xl bg-muted/50">
-            <p className="font-semibold text-sm mb-2">2. Búsqueda</p>
-            <p className="text-xs text-muted-foreground">
-              El Asistente Virtual usa textSearch en <code>sek_doc_chunks</code> para encontrar contenido relevante por palabras clave.
+          <div className="p-3.5 rounded-xl bg-muted/40 border border-border/50">
+            <p className="font-bold text-xs mb-1">2. Búsqueda</p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              El Asistente Virtual usa textSearch en <code>sek_doc_chunks</code> para hallar el contenido exacto.
             </p>
           </div>
-          <div className="p-4 rounded-xl bg-muted/50">
-            <p className="font-semibold text-sm mb-2">3. Contexto</p>
-            <p className="text-xs text-muted-foreground">
-              Los chunks encontrados se inyectan en el prompt del Asistente Virtual como contexto para respuestas precisas.
+          <div className="p-3.5 rounded-xl bg-muted/40 border border-border/50">
+            <p className="font-bold text-xs mb-1">3. Contexto</p>
+            <p className="text-[11px] text-muted-foreground leading-relaxed">
+              Los fragmentos recuperados se inyectan en el prompt para respuestas técnicas precisas.
             </p>
           </div>
         </div>
-        
-        <div className="mt-4 bg-zinc-950 text-zinc-100 p-4 rounded-xl font-mono text-xs overflow-x-auto">
+
+        <div className="bg-zinc-950 text-zinc-100 p-3.5 rounded-xl font-mono text-[11px] overflow-x-auto">
           <pre>{`// Código RAG en la Edge Function ia-agent
 const words = manualQuery.split(" ").filter(w => w.length > 3).slice(0, 6).join(" | ");
 const { data: chunks } = await db
   .from("sek_doc_chunks")
   .select("content, doc_name")
   .textSearch("content", words, { type: "websearch" })
-  .limit(4);
-
-if (chunks?.length > 0) {
-  const context = chunks.map(c => \`[\${c.doc_name}]: \${c.content}\`).join("\\n\\n");
-  chatMessages.push({
-    role: "system",
-    content: \`Información de manuales:\\n\${context}\`
-  });
-}`}</pre>
+  .limit(4);`}</pre>
         </div>
       </section>
 
-      {/* Chunks de ejemplo */}
       {chunks && chunks.length > 0 && (
-        <section className="rounded-2xl border border-border bg-card p-6">
-          <h3 className="font-semibold mb-4 flex items-center gap-2">
-            <Layers className="h-4 w-4" /> Chunks Recientes (Fragmentos con Embeddings)
+        <section className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 shadow-xs space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-muted-foreground flex items-center gap-2">
+            <Layers className="h-3.5 w-3.5" /> Chunks Recientes (Muestra)
           </h3>
-          <div className="space-y-3">
+          <div className="space-y-2">
             {chunks.map((chunk: any, idx: number) => (
-              <div key={idx} className="p-4 rounded-xl bg-muted/30 border border-border">
-                <div className="flex items-center gap-2 mb-2">
+              <div key={idx} className="p-3 rounded-xl bg-muted/25 border border-border/60">
+                <div className="flex items-center gap-2 mb-1">
                   <Badge variant="muted" className="text-[10px]">{chunk.doc_name}</Badge>
-                  <span className="text-xs text-muted-foreground">chunk {idx + 1}</span>
+                  <span className="text-[10px] font-mono text-muted-foreground">chunk {idx + 1}</span>
                 </div>
-                <p className="text-sm text-muted-foreground line-clamp-3">{chunk.content}</p>
+                <p className="text-xs text-muted-foreground line-clamp-2">{chunk.content}</p>
               </div>
             ))}
           </div>
         </section>
       )}
+    </div>
+  );
+
+  return (
+    <div className="max-w-[1440px] mx-auto p-4 md:p-5 xl:p-6 space-y-4">
+      <header className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-sky-500/12 border border-sky-500/25 text-sky-600 dark:text-sky-400 grid place-items-center shrink-0">
+            <BookOpen className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">
+                Manuales — Sistema RAG
+              </h1>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20">
+                pgvector
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+              Base documental vectorial consultada en vivo por el Asistente Virtual.
+            </p>
+          </div>
+        </div>
+      </header>
+
+      {/* Stats RAG Compactos */}
+      <section className="grid gap-2.5 grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 flex items-center justify-between gap-2 shadow-xs">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Documentos</p>
+            <p className="text-xl font-black tabular-nums mt-0.5">{totalDocs}</p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-sky-500/12 text-sky-600 dark:text-sky-400 grid place-items-center shrink-0">
+            <FileText className="h-4 w-4" />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 flex items-center justify-between gap-2 shadow-xs">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Chunks</p>
+            <p className="text-xl font-black tabular-nums mt-0.5 text-violet-600 dark:text-violet-400">{totalChunks}</p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-violet-500/12 text-violet-600 dark:text-violet-400 grid place-items-center shrink-0">
+            <Layers className="h-4 w-4" />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 flex items-center justify-between gap-2 shadow-xs">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Vector DB</p>
+            <p className="text-lg font-black font-mono mt-0.5 text-emerald-600 dark:text-emerald-400">pgvector</p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 grid place-items-center shrink-0">
+            <Database className="h-4 w-4" />
+          </div>
+        </div>
+
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 flex items-center justify-between gap-2 shadow-xs">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Motor</p>
+            <p className="text-lg font-black font-mono mt-0.5 text-amber-600 dark:text-amber-400">textSearch</p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 grid place-items-center shrink-0">
+            <Search className="h-4 w-4" />
+          </div>
+        </div>
+      </section>
+
+      <ManualesTabsShell
+        librarySlot={<ManualesClient docs={docs as any[]} />}
+        ragSlot={ragArchitectureSlot}
+      />
     </div>
   );
 }

@@ -491,7 +491,7 @@ export default async function EstadisticasClientePage() {
   });
   const heatmapMax = Math.max(...heatmap.flat(), 1);
 
-  const nowStr = new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "long", timeStyle: "short" });
+  const nowStr = new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "medium", timeStyle: "short" });
 
   const canalBadge: Record<string, string> = {
     widget: "bg-brand-500/10 text-brand-500",
@@ -512,48 +512,38 @@ export default async function EstadisticasClientePage() {
   };
 
   return (
-    <div className="max-w-[1600px] mx-auto p-4 md:p-6 xl:p-8 space-y-6">
+    <div className="max-w-[1440px] mx-auto p-4 md:p-5 xl:p-6 space-y-4">
 
-      {/* ══════════════════════════════════════════════════════════════════
-          HEADER — Ultra-premium glassmorphism
-      ══════════════════════════════════════════════════════════════════ */}
-      <header className="relative overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-card via-card to-muted/20 p-6 lg:p-8">
-        <div className="absolute -top-24 -right-24 w-80 h-80 bg-brand-500/8 rounded-full blur-[100px] pointer-events-none" />
-        <div className="absolute -bottom-20 -left-20 w-60 h-60 bg-violet-500/5 rounded-full blur-[80px] pointer-events-none" />
-        <div className="relative flex flex-col lg:flex-row lg:items-end lg:justify-between gap-6">
-          <div>
-            <div className="flex items-center gap-2.5 mb-3">
-              <div className="h-7 w-7 rounded-lg bg-gradient-to-br from-brand-500 to-brand-600 text-white grid place-items-center shadow-lg shadow-brand-500/25">
-                <Activity className="h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-black uppercase tracking-[0.3em] text-brand-500">Centro de Analítica</p>
-            </div>
-            <h1 className="text-3xl lg:text-4xl font-black tracking-tight bg-gradient-to-r from-foreground to-foreground/70 bg-clip-text">
-              Analítica de Clientes
-            </h1>
-            <div className="flex flex-wrap items-center gap-3 mt-3">
-              <span className="text-xs text-muted-foreground">{nowStr}</span>
-              <span className="h-1 w-1 rounded-full bg-muted-foreground/30" />
-              <span className="text-xs font-bold text-brand-500">{totalClientes} clientes</span>
-              <span className="h-1 w-1 rounded-full bg-muted-foreground/30" />
-              <span className="text-xs font-bold text-violet-500">{totalCasos} casos</span>
-              <span className="h-1 w-1 rounded-full bg-muted-foreground/30" />
-              <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-500 text-[11px] font-bold shadow-sm">
-                <ShieldCheck className="h-3.5 w-3.5" />
-                <span>Integridad 100% Auditada</span>
+      {/* ── HEADER EJECUTIVO COMPACTO ── */}
+      <header className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-brand-500/12 border border-brand-500/25 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+            <Activity className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">
+                Analítica de Clientes
+              </h1>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-[10px] font-bold">
+                <ShieldCheck className="h-3 w-3" />
+                Auditada
               </span>
             </div>
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+              {nowStr} · {totalClientes.toLocaleString("es-CR")} clientes · {totalCasos.toLocaleString("es-CR")} casos
+            </p>
           </div>
-          <div className="flex items-center gap-2.5 shrink-0">
-            <Link href="/admin/estadisticas/atencion"
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl bg-gradient-to-r from-brand-600 to-brand-500 hover:from-brand-700 hover:to-brand-600 text-white text-xs font-black transition-all shadow-lg shadow-brand-600/30 hover:shadow-xl hover:shadow-brand-600/40 hover:-translate-y-0.5">
-              Desempeño Agentes <ArrowUpRight className="h-3.5 w-3.5" />
-            </Link>
-            <Link href="/admin"
-              className="flex items-center gap-2 px-5 py-2.5 rounded-xl border border-border/80 bg-card/80 backdrop-blur-sm text-xs font-black hover:bg-muted/80 transition-all hover:-translate-y-0.5">
-              Panel <ArrowUpRight className="h-3.5 w-3.5 opacity-40" />
-            </Link>
-          </div>
+        </div>
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <Link href="/admin/estadisticas/atencion"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-xs transition-colors">
+            Desempeño Agentes <ArrowUpRight className="h-3.5 w-3.5 opacity-80" />
+          </Link>
+          <Link href="/admin"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors">
+            Resumen <ArrowUpRight className="h-3.5 w-3.5 opacity-60" />
+          </Link>
         </div>
       </header>
 

@@ -107,44 +107,31 @@ export function ChannelsClient({ channels, stats }: ChannelsClientProps) {
   ];
 
   return (
-    <div className="max-w-[1400px] mx-auto p-4 md:p-6 xl:p-8 space-y-6">
-      {/* ── HEADER PREMIUM ── */}
-      <header className="relative overflow-hidden rounded-3xl border border-border/60 bg-gradient-to-br from-card via-card to-muted/20 p-6 lg:p-8">
-        <div className="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4">
-          <div className="space-y-1.5 max-w-3xl">
-            <div className="flex items-center gap-2">
-              <span className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700 dark:text-brand-300">
-                Comunicaciones Multicanal
-              </span>
-              <span className="inline-flex items-center gap-1.5 text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2.5 py-0.5 rounded-full font-semibold border border-emerald-500/20">
-                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Hub Central Operativo
-              </span>
-            </div>
-            <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight">
-              Canales de Atención
-            </h1>
-            <p className="text-sm text-muted-foreground leading-relaxed">
-              Configuración técnica, sincronización omnicanal con Chatwoot y analíticas de desempeño en tiempo real.
-            </p>
+    <div className="max-w-[1440px] mx-auto p-4 md:p-5 xl:p-6 space-y-4">
+      {/* ── HEADER EJECUTIVO COMPACTO ── */}
+      <header className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-emerald-500/12 border border-emerald-500/25 text-emerald-600 dark:text-emerald-400 grid place-items-center shrink-0">
+            <Radio className="h-4.5 w-4.5 animate-pulse" />
           </div>
-
-          {/* Estado general del motor */}
-          <div className="flex items-center gap-3 shrink-0 self-start lg:self-center">
-            <div className="rounded-2xl border border-border/60 bg-card/80 backdrop-blur-xs px-4 py-2.5 flex items-center gap-3">
-              <div className="h-9 w-9 rounded-xl bg-emerald-500/10 text-emerald-500 grid place-items-center">
-                <Radio className="h-4 w-4 animate-pulse" />
-              </div>
-              <div>
-                <p className="text-[11px] font-bold text-foreground">Motor de Mensajería</p>
-                <p className="text-[10px] text-emerald-500 font-semibold">Enrutamiento Activo</p>
-              </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">
+                Canales de Atención
+              </h1>
+              <span className="inline-flex items-center gap-1 text-[10px] bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 px-2 py-0.5 rounded-full font-bold border border-emerald-500/20">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> Enrutamiento Activo
+              </span>
             </div>
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+              Configuración técnica, sincronización omnicanal con Chatwoot y métricas por canal.
+            </p>
           </div>
         </div>
       </header>
 
-      {/* ── PESTAÑAS PRINCIPALES (TIRA DESLIZABLE MÓVIL + 5 COLUMNAS DESKTOP) ── */}
-      <nav className="flex sm:grid sm:grid-cols-3 lg:grid-cols-5 gap-2.5 sm:gap-3 overflow-x-auto snap-x pb-1 sm:pb-0 scrollbar-none">
+      {/* ── PESTAÑAS ESTILO PILL ── */}
+      <nav className="inline-flex items-center gap-1 p-1 rounded-xl border border-border/60 bg-muted/30 overflow-x-auto max-w-full scrollbar-none">
         {tabs.map(tab => {
           const Icon = tab.icon;
           const isSelected = activeTab === tab.id;
@@ -152,28 +139,17 @@ export function ChannelsClient({ channels, stats }: ChannelsClientProps) {
             <button
               key={tab.id}
               onClick={() => setActiveTab(tab.id)}
-              className={`min-w-[210px] sm:min-w-0 snap-start p-3 sm:p-4 rounded-2xl border transition-all text-left flex items-start gap-3 relative overflow-hidden shrink-0 sm:shrink ${
+              className={`inline-flex items-center gap-2 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap cursor-pointer ${
                 isSelected
-                  ? `bg-gradient-to-br ${tab.activeColor} border-2`
-                  : "bg-card border-border/60 hover:border-border hover:bg-muted/30"
+                  ? "bg-card text-foreground border border-border/70 shadow-xs"
+                  : "text-muted-foreground hover:text-foreground border border-transparent"
               }`}
             >
-              <div className={`h-9 w-9 rounded-xl grid place-items-center shrink-0 ${tab.iconBg}`}>
-                <Icon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0 flex-1">
-                <div className="flex items-center justify-between gap-1.5">
-                  <span className="font-bold text-xs sm:text-sm text-foreground truncate">{tab.label}</span>
-                  <Badge variant={tab.badgeVariant} className="text-[9px] px-1.5 py-0 shrink-0">
-                    {tab.badge}
-                  </Badge>
-                </div>
-                <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{tab.subtitle}</p>
-                <div className="mt-2 pt-1.5 border-t border-border/40 flex items-center justify-between text-[10px] text-muted-foreground">
-                  <span>Registrados:</span>
-                  <span className="font-semibold text-foreground">{tab.stats.total}</span>
-                </div>
-              </div>
+              <Icon className="h-3.5 w-3.5 shrink-0" />
+              <span>{tab.label}</span>
+              <span className="text-[10px] font-mono px-1.5 py-0.2 rounded-full bg-muted text-muted-foreground">
+                {tab.stats.total}
+              </span>
             </button>
           );
         })}
@@ -351,87 +327,71 @@ function ChannelAnalyticsHeader({
   };
 
   return (
-    <div className="space-y-4">
-      {/* Overview Banner */}
-      <div className="rounded-2xl border border-border/60 bg-card p-5 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4 shadow-xs">
-        <div className="flex items-start sm:items-center gap-3.5">
-          <div className={`h-12 w-12 rounded-2xl ${iconBg} grid place-items-center shrink-0 shadow-inner`}>
-            <Icon className="h-6 w-6" />
+    <div className="space-y-3">
+      {/* Banner Slim del Canal */}
+      <div className="rounded-xl border border-border/60 bg-card px-4 py-2.5 flex flex-wrap items-center justify-between gap-2 shadow-xs">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className={`h-8 w-8 rounded-lg ${iconBg} grid place-items-center shrink-0`}>
+            <Icon className="h-4 w-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2.5">
-              <h2 className="text-lg sm:text-xl font-bold">{title}</h2>
-              <Badge variant={badgeVariant} className="text-[10px] px-2 py-0.5">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-black text-foreground">{title}</h2>
+              <Badge variant={badgeVariant} className="text-[10px] px-2 py-0">
                 {badge}
               </Badge>
             </div>
-            <p className="text-xs sm:text-sm text-muted-foreground mt-0.5">{description}</p>
+            <p className="text-[11px] text-muted-foreground truncate">{description}</p>
           </div>
         </div>
       </div>
 
-      {/* 4 Analytics KPI Cards */}
-      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-        {/* Total Casos */}
-        <div className="rounded-2xl border border-border/60 bg-card p-5 flex flex-col justify-between shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-3">
-            <span className="text-xs font-semibold uppercase tracking-wider">Total Casos</span>
-            <Activity className="h-4 w-4 text-brand-600 dark:text-brand-400" />
+      {/* 4 Analytics KPI Cards Compactas */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 shadow-xs">
+          <div className="flex items-center justify-between text-muted-foreground mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Total Casos</span>
+            <Activity className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
           </div>
-          <div>
-            <div className="text-2xl sm:text-3xl font-black">{stats.total}</div>
-            <p className="text-xs text-muted-foreground mt-1">
-              +{stats.today} hoy · {stats.last7Days} en 7 días
-            </p>
-          </div>
+          <div className="text-xl font-black tabular-nums">{stats.total}</div>
+          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+            +{stats.today} hoy · {stats.last7Days} en 7 días
+          </p>
         </div>
 
-        {/* Casos Activos */}
-        <div className="rounded-2xl border border-border/60 bg-card p-5 flex flex-col justify-between shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-3">
-            <span className="text-xs font-semibold uppercase tracking-wider">En Atención</span>
-            <Clock className="h-4 w-4 text-amber-500" />
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 shadow-xs">
+          <div className="flex items-center justify-between text-muted-foreground mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">En Atención</span>
+            <Clock className="h-3.5 w-3.5 text-amber-500" />
           </div>
-          <div>
-            <div className="text-2xl sm:text-3xl font-black text-amber-600 dark:text-amber-400">
-              {stats.active}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Casos en cola o abiertos
-            </p>
+          <div className="text-xl font-black text-amber-600 dark:text-amber-400 tabular-nums">
+            {stats.active}
           </div>
+          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">Casos en cola o abiertos</p>
         </div>
 
-        {/* Resueltos & Tasa */}
-        <div className="rounded-2xl border border-border/60 bg-card p-5 flex flex-col justify-between shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-3">
-            <span className="text-xs font-semibold uppercase tracking-wider">Resueltos</span>
-            <CheckCircle2 className="h-4 w-4 text-emerald-500" />
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 shadow-xs">
+          <div className="flex items-center justify-between text-muted-foreground mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Resueltos</span>
+            <CheckCircle2 className="h-3.5 w-3.5 text-emerald-500" />
           </div>
-          <div>
-            <div className="text-2xl sm:text-3xl font-black text-emerald-600 dark:text-emerald-400">
-              {stats.resolved}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              {stats.resolutionRate}% de efectividad
-            </p>
+          <div className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums">
+            {stats.resolved}
           </div>
+          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">
+            {stats.resolutionRate}% efectividad
+          </p>
         </div>
 
-        {/* Promedio Resolución */}
-        <div className="rounded-2xl border border-border/60 bg-card p-5 flex flex-col justify-between shadow-xs">
-          <div className="flex items-center justify-between text-muted-foreground mb-3">
-            <span className="text-xs font-semibold uppercase tracking-wider">Tiempo Promedio</span>
-            <Zap className="h-4 w-4 text-sky-500" />
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 shadow-xs">
+          <div className="flex items-center justify-between text-muted-foreground mb-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider">Tiempo Promedio</span>
+            <Zap className="h-3.5 w-3.5 text-sky-500" />
           </div>
-          <div>
-            <div className="text-2xl sm:text-3xl font-black text-sky-600 dark:text-sky-400">
-              {formatTime(stats.avgResolutionMinutes)}
-            </div>
-            <p className="text-xs text-muted-foreground mt-1">
-              Duración media de cierre
-            </p>
+          <div className="text-xl font-black text-sky-600 dark:text-sky-400 tabular-nums">
+            {formatTime(stats.avgResolutionMinutes)}
           </div>
+          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">Duración media de cierre</p>
         </div>
       </div>
     </div>

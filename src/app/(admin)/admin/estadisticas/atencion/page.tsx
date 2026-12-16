@@ -1213,45 +1213,42 @@ export default async function EstadisticasAtencionPage({
     promedioDiarioMsgs,
   };
 
-  const nowStr = new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "long", timeStyle: "short" });
+  const nowStr = new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "medium", timeStyle: "short" });
 
   return (
-    <div className="max-w-[1400px] mx-auto p-6 lg:p-8 space-y-8">
+    <div className="max-w-[1440px] mx-auto p-4 md:p-5 xl:p-6 space-y-4">
 
-      {/* ── HEADER ── */}
-      <header className="relative">
-        <div className="absolute -top-16 -left-16 w-72 h-72 bg-brand-500/5 rounded-full blur-3xl pointer-events-none" />
-        <div className="relative flex flex-col sm:flex-row sm:items-end sm:justify-between gap-4">
-          <div>
-            <div className="flex items-center gap-2 mb-2">
-              <div className="h-6 w-6 rounded-lg bg-brand-500/10 text-brand-500 grid place-items-center">
-                <TrendingUp className="h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-black uppercase tracking-[0.25em] text-brand-600 dark:text-brand-400">Rendimiento · Estadísticas de Atención</p>
-            </div>
-            <div className="flex items-center gap-3 flex-wrap">
-              <h1 className="text-4xl lg:text-5xl font-black tracking-tight">Estadísticas de Atención</h1>
+      {/* ── HEADER EJECUTIVO COMPACTO ── */}
+      <header className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-brand-500/12 border border-brand-500/25 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+            <TrendingUp className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">Estadísticas de Atención</h1>
               <DataAuditBadge
-                label="Base de Datos 100% Auditada"
+                label="Auditado"
                 totalEsperado={totalCasos}
                 totalCalculado={totalResueltos + totalActivos}
                 detalle="Comprobación matemática cruzada en tiempo real: Resueltos + Activos coincide exactamente con el conteo de la base de datos."
-                size="md"
+                size="xs"
               />
             </div>
-            <p className="text-muted-foreground mt-2 text-sm">
-              {nowStr} · {casosFiltrados.length} casos · {rankingAgentes.length} agentes · <span className="font-bold text-foreground">{filtroLabel}</span>
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+              {nowStr} · {casosFiltrados.length.toLocaleString("es-CR")} casos · {rankingAgentes.length} agentes · <span className="font-bold text-foreground">{filtroLabel}</span>
             </p>
           </div>
-          <div className="flex items-center gap-3 shrink-0 flex-wrap">
-            <MonthSelector availableMonths={mesesDisponibles} />
-            <Link href="/admin/estadisticas" className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-sm font-bold hover:bg-muted transition-all group">
-              Analítica Clientes <ArrowUpRight className="h-3.5 w-3.5 opacity-40 group-hover:opacity-100" />
-            </Link>
-            <Link href="/admin/equipo" className="flex items-center gap-2 px-4 py-2.5 rounded-xl border border-border bg-card text-sm font-bold hover:bg-muted transition-all group">
-              Equipo <ArrowUpRight className="h-3.5 w-3.5 opacity-40 group-hover:opacity-100" />
-            </Link>
-          </div>
+        </div>
+
+        <div className="flex items-center gap-2 shrink-0 flex-wrap">
+          <MonthSelector availableMonths={mesesDisponibles} />
+          <Link href="/admin/estadisticas" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors">
+            Analítica Clientes <ArrowUpRight className="h-3.5 w-3.5 opacity-60" />
+          </Link>
+          <Link href="/admin/equipo" className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors">
+            Equipo <ArrowUpRight className="h-3.5 w-3.5 opacity-60" />
+          </Link>
         </div>
       </header>
 
@@ -1288,140 +1285,112 @@ export default async function EstadisticasAtencionPage({
       </div>
 
       {/* ── KPIs FILA 1: Operacionales ── */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
         {[
-          { label: "Total Casos",      value: totalCasos.toString(),  icon: Users,        color: "text-brand-500",   bg: "bg-brand-500/10",   sub: `${totalActivos} activos · ${casosConAsig.length} asignados${casosSinAsig.length > 0 ? ` · ${casosSinAsig.length} sin asignar` : ""}${hasExplicitFilter ? ` (${filtroLabel})` : ""}`, badge: <DataAuditBadge label="Casos" totalEsperado={totalCasos} totalCalculado={totalResueltos + totalActivos} detalle="Comprobación: Resueltos + Activos = Total casos" size="xs" /> },
-          { label: "Tasa Resolución",  value: `${tasaResolucion}%`,   icon: CheckCircle,  color: "text-emerald-500", bg: "bg-emerald-500/10", sub: `${totalResueltos} de ${totalCasos} resueltos`, badge: <DataAuditBadge label="Cierres" totalEsperado={totalCasos} totalCalculado={totalResueltos + totalActivos} detalle="Comprobación: 100% de casos auditados" size="xs" /> },
-          { label: "AHT",              value: formatSLA(avgAHTGlobal),    icon: Clock,    color: "text-violet-500",  bg: "bg-violet-500/10",  sub: `Tiempo activo por caso · ${ahtTodos.length} casos`, badge: <DataAuditBadge label="AHT" totalEsperado={tiemposResolucionGlobal.length} totalCalculado={ahtTodos.length} detalle="Comprobación: AHT y Tiempo de Resolución evaluados sobre la misma muestra de casos resueltos." size="xs" /> },
-          { label: "SLA Promedio",     value: formatSLA(avgSlaGlobal),icon: Clock,        color: "text-sky-500",     bg: "bg-sky-500/10",     sub: `Espera IA → humano`   },
-          { label: "Concurrentes",     value: avgConcurrentes, icon: Layers,    color: "text-amber-400",   bg: "bg-amber-400/10",   sub: `Promedio casos activos simultáneos · pico ${maxConcurrentes}` },
+          { label: "Total Casos",      value: totalCasos.toString(),  icon: Users,        color: "text-brand-600 dark:text-brand-400",   bg: "bg-brand-500/10",   sub: `${totalActivos} activos · ${casosConAsig.length} asignados${casosSinAsig.length > 0 ? ` · ${casosSinAsig.length} sin asignar` : ""}${hasExplicitFilter ? ` (${filtroLabel})` : ""}`, badge: <DataAuditBadge label="Casos" totalEsperado={totalCasos} totalCalculado={totalResueltos + totalActivos} detalle="Comprobación: Resueltos + Activos = Total casos" size="xs" /> },
+          { label: "Tasa Resolución",  value: `${tasaResolucion}%`,   icon: CheckCircle,  color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10", sub: `${totalResueltos} de ${totalCasos} resueltos`, badge: <DataAuditBadge label="Cierres" totalEsperado={totalCasos} totalCalculado={totalResueltos + totalActivos} detalle="Comprobación: 100% de casos auditados" size="xs" /> },
+          { label: "AHT",              value: formatSLA(avgAHTGlobal),    icon: Clock,    color: "text-violet-600 dark:text-violet-400",  bg: "bg-violet-500/10",  sub: `Tiempo activo · ${ahtTodos.length} casos`, badge: <DataAuditBadge label="AHT" totalEsperado={tiemposResolucionGlobal.length} totalCalculado={ahtTodos.length} detalle="Comprobación: AHT y Tiempo de Resolución evaluados sobre la misma muestra de casos resueltos." size="xs" /> },
+          { label: "SLA Promedio",     value: formatSLA(avgSlaGlobal),icon: Clock,        color: "text-sky-600 dark:text-sky-400",     bg: "bg-sky-500/10",     sub: `Espera IA → humano`   },
+          { label: "Concurrentes",     value: avgConcurrentes, icon: Layers,    color: "text-amber-600 dark:text-amber-400",   bg: "bg-amber-500/10",   sub: `Promedio simultáneos · pico ${maxConcurrentes}` },
         ].map((k, i) => (
-
-          <div key={i} className="relative rounded-2xl border border-border bg-card p-5 overflow-hidden hover:shadow-xl hover:-translate-y-0.5 transition-all ring-1 ring-border/50">
-            <div className={`absolute -top-8 -right-8 h-28 w-28 rounded-full ${k.bg} blur-2xl`} />
-            <div className="relative">
-              <div className="flex items-center justify-between mb-3">
-                <div className={`inline-flex items-center justify-center h-10 w-10 rounded-xl ${k.bg} ${k.color}`}>
-                  <k.icon className="h-5 w-5" />
+          <div key={i} className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs hover:border-brand-500/30 transition-colors">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className={`inline-flex items-center justify-center h-7 w-7 rounded-lg shrink-0 ${k.bg} ${k.color}`}>
+                  <k.icon className="h-3.5 w-3.5" />
                 </div>
-                {k.badge}
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">{k.label}</p>
               </div>
-              <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{k.label}</p>
-              <p className={`text-4xl font-black mt-1 tracking-tight tabular-nums ${k.color}`}>{k.value}</p>
-              <p className="text-[11px] text-muted-foreground mt-1.5">{k.sub}</p>
+              {k.badge}
             </div>
+            <p className={`text-2xl font-black tracking-tight tabular-nums ${k.color}`}>{k.value}</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{k.sub}</p>
           </div>
         ))}
       </section>
 
       {/* ── KPIs FILA 2: Estratégicos ── */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
         {/* Volumen con toggle 7 días / Mes */}
-        <div className="relative rounded-2xl border border-border bg-card p-5 overflow-hidden ring-1 ring-border/50">
-          <div className="absolute -top-8 -right-8 h-28 w-28 rounded-full bg-violet-500/10 blur-2xl" />
-          <div className="relative">
-            <div className="flex items-center justify-between mb-3">
-              <div className="inline-flex items-center justify-center h-10 w-10 rounded-xl bg-violet-500/10 text-violet-500">
-                <Activity className="h-5 w-5" />
+        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+          <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center gap-2">
+              <div className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400">
+                <Activity className="h-3.5 w-3.5" />
               </div>
-              <PeriodToggle />
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{periodoModo === "mes" ? "Volumen mes" : "Volumen 7d"}</p>
             </div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">{periodoModo === "mes" ? "Volumen del mes" : "Volumen 7 días"}</p>
-            <div className="flex items-baseline gap-2 mt-1">
-              <p className="text-4xl font-black tracking-tight tabular-nums text-violet-500">{periodoModo === "mes" ? casosMesActual : casos7d}</p>
-              {(() => {
-                const tend = periodoModo === "mes" ? tendenciaMes : tendencia7d;
-                return (
-                  <span className={`text-xs font-black flex items-center gap-0.5 ${tend === null ? "text-muted-foreground" : tend > 0 ? "text-rose-400" : tend < 0 ? "text-emerald-400" : "text-muted-foreground"}`}>
-                    {tend === null ? <Minus className="h-3 w-3" /> : tend > 0 ? <TrendingUp className="h-3 w-3" /> : tend < 0 ? <TrendingDown className="h-3 w-3" /> : <Minus className="h-3 w-3" />}
-                    {tend === null ? "N/A" : `${tend > 0 ? "+" : ""}${tend}%`}
-                  </span>
-                );
-              })()}
-            </div>
-            <p className="text-[10px] text-muted-foreground mt-1">{periodoModo === "mes" ? "este mes vs mes anterior" : "últimos 7 días vs semana anterior"}</p>
-            {/* Barra comparativa: actual vs anterior */}
-            <div className="flex items-end gap-3 mt-3 h-10">
-              {(() => {
-                const actual = periodoModo === "mes" ? casosMesActual : casos7d;
-                const anterior = periodoModo === "mes" ? casosMesAnterior : casosAntes7d;
-                const max = Math.max(actual, anterior, 1);
-                const labelActual = periodoModo === "mes" ? "Este mes" : "7 días";
-                const labelAnterior = periodoModo === "mes" ? "Mes ant." : "Sem. ant.";
-                return (
-                  <>
-                    <div className="flex-1 flex flex-col items-center gap-1">
-                      <span className="text-[10px] font-black tabular-nums text-violet-500">{actual}</span>
-                      <div className="w-full bg-violet-500 rounded-sm transition-all" style={{ height: `${Math.max(8, Math.round((actual / max) * 100))}%` }} />
-                      <span className="text-[9px] text-muted-foreground font-bold">{labelActual}</span>
-                    </div>
-                    <div className="flex-1 flex flex-col items-center gap-1">
-                      <span className="text-[10px] font-black tabular-nums text-muted-foreground">{anterior}</span>
-                      <div className="w-full bg-muted-foreground/30 rounded-sm transition-all" style={{ height: `${Math.max(8, Math.round((anterior / max) * 100))}%` }} />
-                      <span className="text-[9px] text-muted-foreground font-bold">{labelAnterior}</span>
-                    </div>
-                  </>
-                );
-              })()}
-            </div>
+            <PeriodToggle />
+          </div>
+          <div className="flex items-baseline gap-2">
+            <p className="text-2xl font-black tracking-tight tabular-nums text-violet-600 dark:text-violet-400">{periodoModo === "mes" ? casosMesActual : casos7d}</p>
+            {(() => {
+              const tend = periodoModo === "mes" ? tendenciaMes : tendencia7d;
+              return (
+                <span className={`text-[11px] font-bold flex items-center gap-0.5 ${tend === null ? "text-muted-foreground" : tend > 0 ? "text-rose-500" : tend < 0 ? "text-emerald-500" : "text-muted-foreground"}`}>
+                  {tend === null ? <Minus className="h-3 w-3" /> : tend > 0 ? <TrendingUp className="h-3 w-3" /> : tend < 0 ? <TrendingDown className="h-3 w-3" /> : <Minus className="h-3 w-3" />}
+                  {tend === null ? "N/A" : `${tend > 0 ? "+" : ""}${tend}%`}
+                </span>
+              );
+            })()}
+          </div>
+          <div className="flex items-center gap-2 mt-2 text-[10px] text-muted-foreground">
+            <span>{periodoModo === "mes" ? `Este mes: ${casosMesActual} · Ant: ${casosMesAnterior}` : `7d: ${casos7d} · Ant: ${casosAntes7d}`}</span>
           </div>
         </div>
 
         {/* Tiempo de resolución promedio */}
-        <div className="relative rounded-2xl border border-border bg-card p-5 overflow-hidden ring-1 ring-border/50">
-          <div className="absolute -top-8 -right-8 h-28 w-28 rounded-full bg-emerald-500/10 blur-2xl" />
-          <div className="relative">
-            <div className="flex items-center justify-between mb-3">
-              <div className="inline-flex items-center justify-center h-10 w-10 rounded-xl bg-emerald-500/10 text-emerald-500">
-                <CheckCircle className="h-5 w-5" />
+        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+          <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center gap-2">
+              <div className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
+                <CheckCircle className="h-3.5 w-3.5" />
               </div>
-              <DataAuditBadge
-                label="Resueltos"
-                totalEsperado={totalCasosResolucion}
-                totalCalculado={tiemposResolucionGlobal.length + casosExcluidosResolucion}
-                detalle="Casos resueltos por agentes humanos analizados."
-                size="xs"
-              />
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Resolución Avg</p>
             </div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Tiempo de Resolución</p>
-            <p className="text-4xl font-black mt-1 tracking-tight tabular-nums text-emerald-500">{avgTiempoResolucionGlobal > 0 ? formatSLA(avgTiempoResolucionGlobal) : "—"}</p>
-            <p className="text-[11px] text-muted-foreground mt-1.5">promedio atención → fin conversación · {tiemposResolucionGlobal.length} casos{casosExcluidosResolucion > 0 ? ` · ${casosExcluidosResolucion} excluidos (+7d)` : ""}</p>
+            <DataAuditBadge
+              label="Resueltos"
+              totalEsperado={totalCasosResolucion}
+              totalCalculado={tiemposResolucionGlobal.length + casosExcluidosResolucion}
+              detalle="Casos resueltos por agentes humanos analizados."
+              size="xs"
+            />
           </div>
+          <p className="text-2xl font-black tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400">{avgTiempoResolucionGlobal > 0 ? formatSLA(avgTiempoResolucionGlobal) : "—"}</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{tiemposResolucionGlobal.length} casos{casosExcluidosResolucion > 0 ? ` · ${casosExcluidosResolucion} excluidos (+7d)` : ""}</p>
         </div>
 
         {/* Volumen promedio de atención */}
-        <div className="relative rounded-2xl border border-border bg-card p-5 overflow-hidden ring-1 ring-border/50">
-          <div className="absolute -top-8 -right-8 h-28 w-28 rounded-full bg-cyan-500/10 blur-2xl" />
-          <div className="relative">
-            <div className="flex items-center justify-between mb-3">
-              <div className="inline-flex items-center justify-center h-10 w-10 rounded-xl bg-cyan-500/10 text-cyan-500">
-                <BarChart3 className="h-5 w-5" />
+        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+          <div className="flex items-center justify-between mb-1.5">
+            <div className="flex items-center gap-2">
+              <div className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
+                <BarChart3 className="h-3.5 w-3.5" />
               </div>
-              <DataAuditBadge
-                label="Actividad"
-                totalEsperado={tieneMesFiltro ? casosMesActual : casos30d}
-                totalCalculado={tieneMesFiltro ? sparkMes.reduce((a, b) => a + b, 0) : casos30d}
-                detalle="Coherencia entre volumen mensual y desglose diario."
-                size="xs"
-              />
+              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Ritmo Diario</p>
             </div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">Volumen Promedio</p>
-            <p className="text-4xl font-black mt-1 tracking-tight tabular-nums text-cyan-500">{promedioDiario > 0 ? `${promedioDiario.toFixed(1)}/día` : "—"}</p>
-            <p className="text-[11px] text-muted-foreground mt-1.5">{casos7d} esta semana · {casos30d} este mes</p>
+            <DataAuditBadge
+              label="Actividad"
+              totalEsperado={tieneMesFiltro ? casosMesActual : casos30d}
+              totalCalculado={tieneMesFiltro ? sparkMes.reduce((a, b) => a + b, 0) : casos30d}
+              detalle="Coherencia entre volumen mensual y desglose diario."
+              size="xs"
+            />
           </div>
+          <p className="text-2xl font-black tracking-tight tabular-nums text-cyan-600 dark:text-cyan-400">{promedioDiario > 0 ? `${promedioDiario.toFixed(1)}/día` : "—"}</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{casos7d} semana · {casos30d} mes</p>
         </div>
 
         {/* CSAT promedio */}
-        <div className="relative rounded-2xl border border-border bg-card p-5 overflow-hidden ring-1 ring-border/50">
-          <div className="absolute -top-8 -right-8 h-28 w-28 rounded-full bg-amber-400/10 blur-2xl" />
-          <div className="relative">
-            <div className="inline-flex items-center justify-center h-10 w-10 rounded-xl bg-amber-400/10 text-amber-400 mb-3">
-              <Star className="h-5 w-5" />
+        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
+          <div className="flex items-center gap-2 mb-1.5">
+            <div className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
+              <Star className="h-3.5 w-3.5" />
             </div>
-            <p className="text-[10px] font-black uppercase tracking-widest text-muted-foreground">CSAT Promedio</p>
-            <p className="text-4xl font-black mt-1 tracking-tight tabular-nums text-amber-400">{avgCalificacionClienteGlobal !== "N/A" ? `${avgCalificacionClienteGlobal}/5` : "—"}</p>
-            <p className="text-[11px] text-muted-foreground mt-1.5">{todasCals.length >= MIN_CALIFICACIONES ? `${todasCals.length} calificaciones del cliente` : `Muestra insuficiente (${todasCals.length}/${MIN_CALIFICACIONES})`}</p>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">CSAT Promedio</p>
           </div>
+          <p className="text-2xl font-black tracking-tight tabular-nums text-amber-600 dark:text-amber-400">{avgCalificacionClienteGlobal !== "N/A" ? `${avgCalificacionClienteGlobal}/5` : "—"}</p>
+          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{todasCals.length >= MIN_CALIFICACIONES ? `${todasCals.length} calificaciones` : `Muestra ${todasCals.length}/${MIN_CALIFICACIONES}`}</p>
         </div>
       </section>
 

@@ -182,41 +182,42 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
   ];
 
   return (
-    <>
+    <div className="space-y-4">
       {/* Indicador de tiempo real */}
-      <div className="flex items-center justify-end gap-2 -mb-2">
-        <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-600">
+      <div className="flex items-center justify-end gap-2">
+        <span className="inline-flex items-center gap-1.5 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 border border-emerald-500/20 px-2.5 py-0.5 rounded-full">
           <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" />
-          EN TIEMPO REAL{mounted && lastUpdate ? ` · actualizado ${lastUpdate.toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : ""}
+          EN TIEMPO REAL{mounted && lastUpdate ? ` · ${lastUpdate.toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit", second: "2-digit" })}` : ""}
         </span>
       </div>
 
-      {/* KPIs PRINCIPALES */}
-      <section className="grid gap-3 sm:gap-4 grid-cols-2 lg:grid-cols-4">
+      {/* KPIs PRINCIPALES COMPACTOS */}
+      <section className="grid gap-3 grid-cols-2 lg:grid-cols-4">
         {kpis.map((k) => (
           <Link key={k.label} href={k.href}
-            className={`group relative rounded-2xl border border-border bg-card p-3.5 sm:p-5 hover:shadow-2xl hover:-translate-y-1 transition-all ring-1 ${k.ring} overflow-hidden`}>
-            <div className={`absolute -top-6 -right-6 h-24 w-24 rounded-full ${k.bg} blur-2xl`} />
-            <div className="relative">
-              <div className={`inline-flex items-center justify-center h-8 w-8 sm:h-9 sm:w-9 rounded-xl ${k.bg} ${k.color} mb-2 sm:mb-3`}>
-                <k.icon className="h-4 w-4" />
+            className="group relative rounded-xl border border-border/60 bg-card p-3.5 hover:border-brand-500/40 hover:bg-muted/15 transition-all shadow-xs">
+            <div className="flex items-center justify-between gap-2 mb-1.5">
+              <div className="flex items-center gap-2 min-w-0">
+                <div className={`inline-flex items-center justify-center h-7 w-7 rounded-lg shrink-0 ${k.bg} ${k.color}`}>
+                  <k.icon className="h-3.5 w-3.5" />
+                </div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">{k.label}</p>
               </div>
-              <p className="text-[10px] sm:text-[11px] font-bold uppercase tracking-wider sm:tracking-widest text-muted-foreground">{k.label}</p>
-              <p className={`text-2xl sm:text-3xl font-black mt-0.5 sm:mt-1 tracking-tight ${k.color} transition-all`}>{k.value}</p>
-              <p className="text-[11px] sm:text-xs text-muted-foreground mt-1 leading-snug">{k.sub}</p>
-              <ArrowUpRight className="absolute top-0 right-0 h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-muted-foreground transition-colors" />
+              <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-foreground transition-colors shrink-0" />
             </div>
+            <p className={`text-2xl font-black tracking-tight tabular-nums ${k.color}`}>{k.value}</p>
+            <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{k.sub}</p>
           </Link>
         ))}
       </section>
 
       {/* FILA 2: Volumen + Actividad reciente */}
-      <div className="grid gap-4 sm:gap-6 lg:grid-cols-3">
+      <div className="grid gap-4 lg:grid-cols-3">
         {/* Volumen del sistema */}
-        <div className="rounded-2xl border border-border bg-card p-4 sm:p-6 space-y-4">
+        <div className="rounded-2xl border border-border/60 bg-card p-4 space-y-3 shadow-xs">
           <div className="flex items-center justify-between">
-            <h2 className="font-bold text-sm uppercase tracking-wider text-muted-foreground">Volumen del sistema</h2>
-            <Activity className="h-4 w-4 text-muted-foreground" />
+            <h2 className="font-bold text-xs uppercase tracking-wider text-muted-foreground">Volumen del sistema</h2>
+            <Activity className="h-3.5 w-3.5 text-muted-foreground" />
           </div>
           {[
             { label: "Total casos", value: stats.totalCasos, max: Math.max(stats.totalCasos, 1), color: "bg-brand-500" },
@@ -224,8 +225,8 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
             { label: "Equipos en inventario", value: initial.totalInventario, max: Math.max(initial.totalInventario, 1), color: "bg-teal-500" },
             { label: "Manuales cargados", value: initial.totalDocs, max: Math.max(initial.totalDocs, 1), color: "bg-sky-500" },
           ].map(item => (
-            <div key={item.label} className="space-y-1.5">
-              <div className="flex justify-between text-sm">
+            <div key={item.label} className="space-y-1">
+              <div className="flex justify-between text-xs">
                 <span className="text-muted-foreground">{item.label}</span>
                 <span suppressHydrationWarning className="font-bold tabular-nums">{item.value.toLocaleString()}</span>
               </div>
@@ -235,17 +236,17 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
               </div>
             </div>
           ))}
-          <div className="pt-2 border-t border-border grid grid-cols-2 gap-3">
+          <div className="pt-2 border-t border-border/60 grid grid-cols-2 gap-2.5">
             {[
               { label: "Agentes", value: initial.totalAgentes, icon: AlertCircle, href: "/admin/equipo" },
               { label: "Canales", value: initial.totalCanales, icon: Activity, href: "/admin/canales" },
             ].map(s => (
               <Link key={s.label} href={s.href}
-                className="flex items-center gap-2 p-3 rounded-xl bg-muted/50 hover:bg-muted transition-colors group">
-                <s.icon className="h-4 w-4 text-muted-foreground group-hover:text-brand-500 transition-colors" />
+                className="flex items-center gap-2 p-2.5 rounded-xl bg-muted/40 hover:bg-muted transition-colors group">
+                <s.icon className="h-3.5 w-3.5 text-muted-foreground group-hover:text-brand-500 transition-colors" />
                 <div>
-                  <p className="text-xs text-muted-foreground">{s.label}</p>
-                  <p className="text-lg font-bold">{s.value}</p>
+                  <p className="text-[10px] text-muted-foreground">{s.label}</p>
+                  <p className="text-sm font-black leading-tight">{s.value}</p>
                 </div>
               </Link>
             ))}
@@ -253,33 +254,33 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
         </div>
 
         {/* Actividad reciente */}
-        <div className="lg:col-span-2 rounded-2xl border border-border bg-card overflow-hidden">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border">
+        <div className="lg:col-span-2 rounded-2xl border border-border/60 bg-card overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-border/60 bg-muted/15">
             <div>
-              <h2 className="font-bold text-sm uppercase tracking-wider text-muted-foreground">Actividad reciente</h2>
-              <p className="text-xs text-muted-foreground mt-0.5">{initial.casosUltSemana} casos en los últimos 7 días</p>
+              <h2 className="font-bold text-xs uppercase tracking-wider text-muted-foreground">Actividad reciente</h2>
+              <p className="text-[11px] text-muted-foreground">{initial.casosUltSemana} casos en los últimos 7 días</p>
             </div>
-            <Link href="/inbox" className="text-xs text-brand-600 hover:text-brand-700 font-semibold flex items-center gap-1">
+            <Link href="/inbox" className="text-xs text-brand-600 dark:text-brand-400 hover:underline font-bold flex items-center gap-1">
               Ver todos <ChevronRight className="h-3 w-3" />
             </Link>
           </div>
-          <div className="divide-y divide-border">
+          <div className="divide-y divide-border/50">
             {stats.casosRecientes && stats.casosRecientes.length > 0 ? stats.casosRecientes.map((c) => (
-              <div key={c.id} className="flex items-center gap-3 px-6 py-3 hover:bg-muted/30 transition-colors">
+              <div key={c.id} className="flex items-center gap-3 px-4 py-2.5 hover:bg-muted/20 transition-colors">
                 <Circle className={`h-2 w-2 shrink-0 ${estadoColor(c.estado)} rounded-full`} />
                 <div className="flex-1 min-w-0">
-                  <p className="text-sm font-medium truncate">{c.title || "Caso sin título"}</p>
-                  <p className="text-xs text-muted-foreground">
+                  <p className="text-xs font-semibold truncate text-foreground">{c.title || "Caso sin título"}</p>
+                  <p className="text-[11px] text-muted-foreground truncate">
                     {c.canal && <span className="uppercase">{c.canal} · </span>}
                     {c.assigned_to ? agenteMap[c.assigned_to] || c.assigned_to : "Sin asignar"}
                   </p>
                 </div>
                 <div className="flex items-center gap-2 shrink-0">
                   <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                    c.estado === "resuelto" || c.estado === "cerrado" ? "bg-emerald-500/10 text-emerald-600" :
-                    c.estado === "escalado" ? "bg-amber-500/10 text-amber-600" :
-                    c.estado === "ia_atendiendo" ? "bg-violet-500/10 text-violet-600" :
-                    "bg-sky-500/10 text-sky-600"
+                    c.estado === "resuelto" || c.estado === "cerrado" ? "bg-emerald-500/10 text-emerald-600 dark:text-emerald-400" :
+                    c.estado === "escalado" ? "bg-amber-500/10 text-amber-600 dark:text-amber-400" :
+                    c.estado === "ia_atendiendo" ? "bg-violet-500/10 text-violet-600 dark:text-violet-400" :
+                    "bg-sky-500/10 text-sky-600 dark:text-sky-400"
                   }`}>{estadoLabel(c.estado)}</span>
                   <span suppressHydrationWarning className="text-[10px] text-muted-foreground tabular-nums">
                     {new Date(c.created_at).toLocaleDateString("es-CR", { day: "2-digit", month: "short" })}
@@ -287,66 +288,65 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
                 </div>
               </div>
             )) : (
-              <div className="p-12 text-center text-sm text-muted-foreground">Sin actividad registrada</div>
+              <div className="p-8 text-center text-xs text-muted-foreground">Sin actividad registrada</div>
             )}
           </div>
         </div>
       </div>
 
-      {/* Estado IA */}
-      <div className="grid gap-6 lg:grid-cols-3">
-        <div className="rounded-2xl border border-border bg-card p-6 relative overflow-hidden">
-          <div className="absolute -bottom-8 -right-8 h-32 w-32 rounded-full bg-violet-500/5 blur-3xl" />
-          <div className="relative">
-            <div className="flex items-center justify-between mb-4">
-              <h2 className="font-bold text-sm uppercase tracking-wider text-muted-foreground">Estado Asistente Virtual</h2>
+      {/* Estado IA + Ranking compacto */}
+      <div className="grid gap-4 lg:grid-cols-3">
+        <div className="rounded-2xl border border-border/60 bg-card p-4 shadow-xs flex flex-col justify-between space-y-3">
+          <div>
+            <div className="flex items-center justify-between mb-3">
+              <h2 className="font-bold text-xs uppercase tracking-wider text-muted-foreground">Asistente Virtual</h2>
               {initial.modoNoAtendido ? (
-                <span className="flex items-center gap-1.5 text-[10px] font-bold text-amber-600 bg-amber-500/10 px-2 py-1 rounded-full">
+                <span className="flex items-center gap-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-500/10 px-2 py-0.5 rounded-full">
                   <span className="h-1.5 w-1.5 rounded-full bg-amber-500" /> NO ATENDIDO
                 </span>
               ) : initial.iaActiva ? (
-                <span className="flex items-center gap-1.5 text-[10px] font-bold text-emerald-600 bg-emerald-500/10 px-2 py-1 rounded-full">
+                <span className="flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/10 px-2 py-0.5 rounded-full">
                   <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> EN LÍNEA
                 </span>
               ) : (
-                <span className="flex items-center gap-1.5 text-[10px] font-bold text-rose-600 bg-rose-500/10 px-2 py-1 rounded-full">
+                <span className="flex items-center gap-1 text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-500/10 px-2 py-0.5 rounded-full">
                   <span className="h-1.5 w-1.5 rounded-full bg-rose-500" /> PAUSADO
                 </span>
               )}
             </div>
-            <div className="flex items-center gap-3 mb-6">
-              <div className="h-12 w-12 rounded-2xl bg-violet-500/10 text-violet-500 grid place-items-center">
-                <Brain className="h-6 w-6" />
+            <div className="flex items-center gap-2.5 mb-3">
+              <div className="h-9 w-9 rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-400 grid place-items-center shrink-0">
+                <Brain className="h-4.5 w-4.5" />
               </div>
               <div>
-                <p className="font-bold">Gemini 3.1 Flash Lite</p>
-                <p className="text-xs text-muted-foreground">Google AI Studio</p>
+                <p className="font-bold text-xs text-foreground">Gemini 3.1 Flash Lite</p>
+                <p className="text-[11px] text-muted-foreground">Google AI Studio</p>
               </div>
             </div>
-            <div className="space-y-3">
+            <div className="space-y-1.5">
               {[
-                { label: "Casos activos IA", value: stats.casosIa.toString(), color: "text-violet-500" },
-                { label: "Escalados a N2", value: stats.casosEscalados.toString(), color: "text-amber-500" },
-                { label: "Prompt (chars)", value: initial.promptLen.toLocaleString(), color: "text-brand-500" },
+                { label: "Casos activos IA", value: stats.casosIa.toString(), color: "text-violet-600 dark:text-violet-400" },
+                { label: "Escalados a N2", value: stats.casosEscalados.toString(), color: "text-amber-600 dark:text-amber-400" },
+                { label: "Prompt (chars)", value: initial.promptLen.toLocaleString(), color: "text-brand-600 dark:text-brand-400" },
               ].map(item => (
-                <div key={item.label} className="flex items-center justify-between py-2 border-b border-border last:border-0">
+                <div key={item.label} className="flex items-center justify-between py-1.5 border-b border-border/50 last:border-0">
                   <span className="text-xs text-muted-foreground">{item.label}</span>
-                  <span suppressHydrationWarning className={`text-sm font-bold tabular-nums ${item.color} transition-all`}>{item.value}</span>
+                  <span suppressHydrationWarning className={`text-xs font-black tabular-nums ${item.color}`}>{item.value}</span>
                 </div>
               ))}
             </div>
-            <Link href="/admin/agente-ia"
-              className="mt-4 w-full flex items-center justify-center gap-2 py-2.5 rounded-xl bg-violet-500/10 text-violet-600 text-sm font-semibold hover:bg-violet-500/20 transition-colors">
-              <Zap className="h-4 w-4" /> Gestionar Asistente Virtual
-            </Link>
           </div>
+          <Link href="/admin/agente-ia"
+            className="w-full flex items-center justify-center gap-1.5 py-2 rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 text-xs font-bold hover:bg-violet-500/20 transition-colors">
+            <Zap className="h-3.5 w-3.5" /> Gestionar Asistente Virtual
+          </Link>
         </div>
 
         {/* Ranking de agentes */}
-        <div className="lg:col-span-2 rounded-2xl border border-border bg-card overflow-hidden">
-          <div className="flex items-center justify-between px-6 py-4 border-b border-border">
-            <h2 className="font-bold text-sm uppercase tracking-wider text-muted-foreground">Equipo & Rendimiento</h2>
-            <Link href="/admin/estadisticas/atencion" className="text-xs text-brand-600 hover:text-brand-700 font-semibold flex items-center gap-1">
+        <div className="lg:col-span-2 rounded-2xl border border-border/60 bg-card overflow-hidden shadow-xs">
+          <div className="flex items-center justify-between px-4 py-3 border-b border-border/60 bg-muted/15">
+            <h2 className="font-bold text-xs uppercase tracking-wider text-muted-foreground">Equipo &amp; Rendimiento</h2>
+            <Link href="/admin/estadisticas/atencion" className="text-xs text-brand-600 dark:text-brand-400 hover:underline font-bold flex items-center gap-1">
               Detalle <ChevronRight className="h-3 w-3" />
             </Link>
           </div>
@@ -435,6 +435,6 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
           </div>
         </div>
       </div>
-    </>
+    </div>
   );
 }

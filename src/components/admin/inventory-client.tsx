@@ -184,18 +184,18 @@ export function InventoryClient({ items, statsPorMarca, totalModelos, isAdmin, i
 
   return (
     <>
-    {/* Estadísticas por Marca - Grid interactivo */}
-      <div className="mb-4 p-4 rounded-xl border border-border bg-muted/30 space-y-3">
-        <div className="flex items-center justify-between">
+    {/* Estadísticas por Marca - Grid interactivo compacto */}
+      <div className="mb-3 p-3 rounded-xl border border-border/60 bg-muted/20 space-y-2">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
           <div className="flex items-center gap-2">
-            <p className="text-xs font-bold text-muted-foreground uppercase tracking-wide">Modelos por Marca</p>
+            <p className="text-[10px] font-bold text-muted-foreground uppercase tracking-wider">Marcas</p>
             {selectedBrand !== "all" && (
-              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded text-[11px] font-bold bg-violet-600 text-white shadow-sm">
-                Filtrando: {selectedBrand}
+              <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-600 text-white">
+                {selectedBrand}
                 <button
                   type="button"
                   onClick={() => { setSelectedBrand("all"); setCurrentPage(1); }}
-                  className="hover:opacity-75 font-bold"
+                  className="hover:opacity-75 font-bold cursor-pointer"
                   title="Quitar filtro de marca"
                 >
                   ✕
@@ -203,22 +203,22 @@ export function InventoryClient({ items, statsPorMarca, totalModelos, isAdmin, i
               </span>
             )}
           </div>
-          <div className="flex items-center gap-3">
-            <span className="text-xs text-muted-foreground font-medium">
+          <div className="flex items-center gap-2.5">
+            <span className="text-[11px] text-muted-foreground font-medium">
               {statsPorMarca.length} marcas · {new Intl.NumberFormat('en-US').format(totalModelos)} modelos
             </span>
             {(selectedBrand !== "all" || selectedCategory !== "all") && (
               <button
                 type="button"
                 onClick={() => { setSelectedBrand("all"); setSelectedCategory("all"); setCurrentPage(1); }}
-                className="text-xs text-violet-400 hover:underline font-semibold"
+                className="text-[11px] text-violet-600 dark:text-violet-400 hover:underline font-bold cursor-pointer"
               >
                 Limpiar filtros
               </button>
             )}
           </div>
         </div>
-        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-2 max-h-40 overflow-y-auto pr-1">
+        <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-6 lg:grid-cols-8 gap-1.5 max-h-28 overflow-y-auto pr-1">
           {statsPorMarca.map(([marca, count]) => {
             const isSelected = selectedBrand.toUpperCase() === marca.toUpperCase();
             return (
@@ -229,14 +229,14 @@ export function InventoryClient({ items, statsPorMarca, totalModelos, isAdmin, i
                   setSelectedBrand(isSelected ? "all" : marca);
                   setCurrentPage(1);
                 }}
-                className={`flex items-center justify-between px-2.5 py-1.5 rounded-lg border text-xs text-left transition-all cursor-pointer ${
+                className={`flex items-center justify-between px-2 py-1 rounded-lg border text-[11px] text-left transition-all cursor-pointer ${
                   isSelected
-                    ? "bg-violet-600 text-white border-violet-500 shadow-md ring-2 ring-violet-400/50 font-bold"
-                    : "bg-card border-border hover:bg-muted text-foreground"
+                    ? "bg-violet-600 text-white border-violet-600 font-bold shadow-xs"
+                    : "bg-card border-border/60 hover:bg-muted text-foreground"
                 }`}
               >
                 <span className="truncate" title={marca}>{marca}</span>
-                <span className={`px-1.5 py-0.5 rounded text-[10px] font-bold ${
+                <span className={`px-1 py-0.2 rounded text-[10px] font-bold font-mono ${
                   isSelected ? "bg-white/20 text-white" : "bg-muted text-muted-foreground"
                 }`}>{count}</span>
               </button>
@@ -247,12 +247,12 @@ export function InventoryClient({ items, statsPorMarca, totalModelos, isAdmin, i
 
       {/* Selector de Categorías (Pills) */}
       {categorias.length > 0 && (
-        <div className="mb-4 flex items-center gap-1.5 overflow-x-auto pb-1 text-xs">
+        <div className="mb-3 flex items-center gap-1 overflow-x-auto pb-1 text-xs scrollbar-none">
           <button
             onClick={() => setSelectedCategory("all")}
-            className={`px-3 py-1.5 rounded-lg font-bold shrink-0 transition-colors ${
+            className={`px-3 py-1 rounded-full text-[11px] font-bold shrink-0 transition-colors cursor-pointer ${
               selectedCategory === "all"
-                ? "bg-violet-600 text-white shadow-sm"
+                ? "bg-violet-600 text-white shadow-xs"
                 : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
             }`}
           >
@@ -265,9 +265,9 @@ export function InventoryClient({ items, statsPorMarca, totalModelos, isAdmin, i
               <button
                 key={cat}
                 onClick={() => setSelectedCategory(isSel ? "all" : cat)}
-                className={`px-3 py-1.5 rounded-lg font-medium shrink-0 transition-colors ${
+                className={`px-3 py-1 rounded-full text-[11px] font-medium shrink-0 transition-colors cursor-pointer ${
                   isSel
-                    ? "bg-violet-600 text-white shadow-sm font-bold"
+                    ? "bg-violet-600 text-white shadow-xs font-bold"
                     : "bg-muted/60 text-muted-foreground hover:bg-muted hover:text-foreground"
                 }`}
               >
@@ -279,21 +279,21 @@ export function InventoryClient({ items, statsPorMarca, totalModelos, isAdmin, i
       )}
 
       {/* Controles: Búsqueda + Upload + Agregar */}
-      <div className="flex flex-col sm:flex-row gap-3 mb-4">
+      <div className="flex flex-col sm:flex-row gap-2 mb-3">
         <div className="relative flex-1">
-          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+          <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-muted-foreground" />
           <input
             type="text"
             placeholder="Buscar por marca, modelo, categoría o descripción..."
             value={searchTerm}
             onChange={(e) => setSearchTerm(e.target.value)}
-            className="w-full pl-9 pr-4 py-2.5 sm:py-2 rounded-lg border border-border bg-background text-base sm:text-sm"
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30"
           />
         </div>
         {(isAdmin || isSuperadmin) && (
-          <div className="grid grid-cols-2 sm:flex gap-2">
-            <label className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-lg bg-emerald-700 text-white text-sm font-medium hover:bg-emerald-800 transition-colors cursor-pointer">
-              <Upload className="h-4 w-4" />
+          <div className="flex items-center gap-2 shrink-0">
+            <label className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 text-white text-xs font-bold hover:bg-emerald-500 transition-colors cursor-pointer shadow-xs">
+              <Upload className="h-3.5 w-3.5" />
               {isUploading ? "Subiendo..." : "Subir Excel"}
               <input
                 type="file"
@@ -304,9 +304,9 @@ export function InventoryClient({ items, statsPorMarca, totalModelos, isAdmin, i
             </label>
             <button 
               onClick={handleCreate}
-              className="inline-flex items-center justify-center gap-2 px-4 py-2.5 sm:py-2 rounded-lg bg-brand-700 text-white text-sm font-medium hover:bg-brand-800 transition-colors"
+              className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-brand-600 text-white text-xs font-bold hover:bg-brand-500 transition-colors shadow-xs cursor-pointer"
             >
-              <Plus className="h-4 w-4" /> Agregar
+              <Plus className="h-3.5 w-3.5" /> Agregar
             </button>
           </div>
         )}

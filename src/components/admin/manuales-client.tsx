@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, useCallback } from "react";
-import { UploadCloud, File, Image as ImageIcon, Video, X, CheckCircle2, Loader2, AlertCircle, Trash2 } from "lucide-react";
+import { UploadCloud, File, Image as ImageIcon, Video, X, CheckCircle2, Loader2, AlertCircle, Trash2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
 
@@ -10,6 +10,7 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
   const [files, setFiles] = useState<File[]>([]);
   const [uploading, setUploading] = useState(false);
   const [progress, setProgress] = useState(0);
+  const [docSearch, setDocSearch] = useState("");
   const router = useRouter();
 
   const onDragOver = useCallback((e: React.DragEvent) => {
@@ -111,23 +112,31 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
     }
   };
 
-  return (
-    <div className="bg-card rounded-2xl border border-border p-4 sm:p-6 shadow-sm mb-6 sm:mb-8">
-      <h2 className="text-lg font-semibold mb-4 flex items-center gap-2">
-        <UploadCloud className="h-5 w-5 text-brand-600" /> 
-        Subir Nuevos Manuales
-      </h2>
-      <p className="text-sm text-muted-foreground mb-4">
-        Sube PDFs, imágenes o documentos de texto. El sistema extraerá el contenido, lo dividirá en fragmentos (chunks) y lo preparará para que la IA lo consulte.
-      </p>
+  const filteredDocs = docSearch.trim()
+    ? docs.filter((d) => d.name.toLowerCase().includes(docSearch.toLowerCase()))
+    : docs;
 
-      {/* Dropzone */}
+  return (
+    <div className="bg-card rounded-2xl border border-border/60 p-4 sm:p-5 shadow-xs space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div>
+          <h2 className="text-sm font-black flex items-center gap-2">
+            <UploadCloud className="h-4 w-4 text-brand-600 dark:text-brand-400" />
+            Subir e Indexar Manuales
+          </h2>
+          <p className="text-[11px] text-muted-foreground mt-0.5">
+            PDFs, documentos, imágenes (OCR) o audio/video; se fragmentan automáticamente para el RAG.
+          </p>
+        </div>
+      </div>
+
+      {/* Dropzone compacto */}
       <div
         onDragOver={onDragOver}
         onDragLeave={onDragLeave}
         onDrop={onDrop}
-        className={`relative rounded-xl border-2 border-dashed p-5 sm:p-8 transition-colors flex flex-col items-center justify-center text-center cursor-pointer
-          ${isDragging ? "border-brand-500 bg-brand-50 dark:bg-brand-950/20" : "border-border hover:border-brand-300 hover:bg-muted/50"}
+        className={`relative rounded-xl border-2 border-dashed p-5 transition-colors flex flex-col items-center justify-center text-center cursor-pointer
+          ${isDragging ? "border-brand-500 bg-brand-50 dark:bg-brand-950/20" : "border-border hover:border-brand-400 hover:bg-muted/30"}
           ${uploading ? "pointer-events-none opacity-50" : ""}`}
       >
         <input
@@ -137,92 +146,102 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
           onChange={handleFileSelect}
           className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
         />
-        <div className="h-12 w-12 rounded-full bg-brand-100 dark:bg-brand-900/30 text-brand-600 dark:text-brand-400 grid place-items-center mb-3">
-          <UploadCloud className="h-6 w-6" />
+        <div className="h-10 w-10 rounded-full bg-brand-500/12 text-brand-600 dark:text-brand-400 grid place-items-center mb-2">
+          <UploadCloud className="h-5 w-5" />
         </div>
-        <p className="font-medium sm:hidden">Toca aquí para seleccionar archivos</p>
-        <p className="font-medium hidden sm:block">Arrastra tus archivos aquí o haz clic para explorar</p>
-        <p className="text-xs text-muted-foreground mt-1">PDF, DOCX, imágenes (OCR), audio/video (transcripción), TXT, CSV, MD, JSON, HTML (Max 10MB)</p>
+        <p className="text-xs font-bold">Arrastra archivos aquí o haz clic para explorar</p>
+        <p className="text-[11px] text-muted-foreground mt-0.5">PDF, DOCX, imágenes, audio/video, TXT, CSV, MD, JSON, HTML (Máx. 10MB)</p>
       </div>
 
       {/* Lista de archivos a subir */}
       {files.length > 0 && (
-        <div className="mt-6 space-y-3">
-          <h3 className="text-sm font-medium">Archivos seleccionados ({files.length})</h3>
-          <ul className="max-h-60 overflow-y-auto space-y-2 pr-2">
+        <div className="space-y-2.5 pt-2 border-t border-border/50">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold">Archivos en cola ({files.length})</h3>
+            <button
+              onClick={uploadFiles}
+              disabled={uploading}
+              className="px-3.5 py-1.5 bg-brand-600 hover:bg-brand-500 text-white rounded-xl font-bold text-xs flex items-center gap-1.5 transition-colors disabled:opacity-50 cursor-pointer"
+            >
+              {uploading ? (
+                <>
+                  <Loader2 className="h-3.5 w-3.5 animate-spin" /> Indexando...
+                </>
+              ) : (
+                <>
+                  <UploadCloud className="h-3.5 w-3.5" /> Indexar ({files.length})
+                </>
+              )}
+            </button>
+          </div>
+          <ul className="max-h-48 overflow-y-auto space-y-1.5 pr-1">
             {files.map((f, i) => (
-              <li key={i} className="flex items-center justify-between p-3 rounded-lg border border-border bg-muted/30">
-                <div className="flex items-center gap-3 min-w-0">
+              <li key={i} className="flex items-center justify-between px-3 py-2 rounded-lg border border-border/60 bg-muted/25">
+                <div className="flex items-center gap-2.5 min-w-0">
                   {f.type.includes("pdf") || f.name.toLowerCase().endsWith(".pdf") ? (
-                    <File className="h-5 w-5 text-red-500 shrink-0" />
+                    <File className="h-4 w-4 text-red-500 shrink-0" />
                   ) : f.name.toLowerCase().endsWith(".docx") || f.name.toLowerCase().endsWith(".doc") ? (
-                    <File className="h-5 w-5 text-blue-500 shrink-0" />
+                    <File className="h-4 w-4 text-blue-500 shrink-0" />
                   ) : f.type.includes("image") ? (
-                    <ImageIcon className="h-5 w-5 text-sky-500 shrink-0" />
+                    <ImageIcon className="h-4 w-4 text-sky-500 shrink-0" />
                   ) : f.type.includes("video") ? (
-                    <Video className="h-5 w-5 text-violet-500 shrink-0" />
+                    <Video className="h-4 w-4 text-violet-500 shrink-0" />
                   ) : (
-                    <File className="h-5 w-5 text-gray-500 shrink-0" />
+                    <File className="h-4 w-4 text-muted-foreground shrink-0" />
                   )}
                   <div className="truncate">
-                    <p className="text-sm font-medium truncate">{f.name}</p>
-                    <p className="text-xs text-muted-foreground">{(f.size / 1024 / 1024).toFixed(2)} MB</p>
+                    <p className="text-xs font-semibold truncate">{f.name}</p>
+                    <p className="text-[10px] text-muted-foreground">{(f.size / 1024 / 1024).toFixed(2)} MB</p>
                   </div>
                 </div>
                 {!uploading && (
-                  <button onClick={() => removeFile(i)} className="p-1 hover:bg-red-100 hover:text-red-600 rounded text-muted-foreground transition-colors">
-                    <X className="h-4 w-4" />
+                  <button onClick={() => removeFile(i)} className="p-1 hover:bg-rose-500/10 hover:text-rose-500 rounded text-muted-foreground transition-colors cursor-pointer">
+                    <X className="h-3.5 w-3.5" />
                   </button>
                 )}
               </li>
             ))}
           </ul>
-
-          <div className="flex justify-end pt-2">
-            <button
-              onClick={uploadFiles}
-              disabled={uploading}
-              className="w-full sm:w-auto justify-center px-4 py-2.5 sm:py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-lg font-medium text-sm flex items-center gap-2 transition-colors disabled:opacity-50"
-            >
-              {uploading ? (
-                <>
-                  <Loader2 className="h-4 w-4 animate-spin" /> Procesando con IA...
-                </>
-              ) : (
-                <>
-                  <UploadCloud className="h-4 w-4" /> Indexar {files.length} archivo{files.length > 1 ? "s" : ""}
-                </>
-              )}
-            </button>
-          </div>
         </div>
       )}
 
-      {/* Lista de documentos existentes */}
+      {/* Lista de documentos existentes con búsqueda */}
       {docs.length > 0 && (
-        <div className="mt-8">
-          <h3 className="text-sm font-medium mb-3 flex items-center gap-2">
-            <File className="h-4 w-4" /> Documentos indexados ({docs.length})
-          </h3>
-          <ul className="grid gap-2 sm:grid-cols-2">
-            {docs.map((d) => (
-              <li key={d.id} className="flex items-center justify-between p-3 rounded-lg border border-border bg-muted/30">
+        <div className="pt-3 border-t border-border/50 space-y-2.5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <h3 className="text-xs font-black flex items-center gap-1.5">
+              <File className="h-3.5 w-3.5 text-muted-foreground" /> Documentos indexados ({docs.length})
+            </h3>
+            <div className="relative w-full sm:w-64">
+              <Search className="h-3.5 w-3.5 absolute left-2.5 top-1/2 -translate-y-1/2 text-muted-foreground" />
+              <input
+                type="text"
+                value={docSearch}
+                onChange={(e) => setDocSearch(e.target.value)}
+                placeholder="Filtrar manuales..."
+                className="w-full pl-8 pr-3 py-1.5 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+              />
+            </div>
+          </div>
+          <ul className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3 max-h-[380px] overflow-y-auto pr-1">
+            {filteredDocs.map((d) => (
+              <li key={d.id} className="flex items-center justify-between px-3 py-2 rounded-xl border border-border/60 bg-muted/20 hover:bg-muted/35 transition-colors">
                 <div className="flex items-center gap-2 min-w-0">
-                  <File className="h-4 w-4 text-red-500 shrink-0" />
+                  <File className="h-3.5 w-3.5 text-red-500 shrink-0" />
                   <div className="truncate">
-                    <p className="text-sm font-medium truncate">{d.name}</p>
-                    <p suppressHydrationWarning className="text-xs text-muted-foreground">
+                    <p className="text-xs font-semibold truncate">{d.name}</p>
+                    <p suppressHydrationWarning className="text-[10px] text-muted-foreground">
                       {d.size ? `${(d.size / 1024).toFixed(1)} KB` : ""}
-                      {(d.date || d.created_at) && ` · ${new Date(d.date || d.created_at!).toLocaleDateString()}`}
+                      {(d.date || d.created_at) && ` · ${new Date(d.date || d.created_at!).toLocaleDateString("es-CR")}`}
                     </p>
                   </div>
                 </div>
                 <button
                   onClick={() => deleteDoc(d.id, d.name)}
-                  className="p-1.5 hover:bg-red-100 hover:text-red-600 rounded text-muted-foreground transition-colors shrink-0"
+                  className="p-1.5 hover:bg-rose-500/10 hover:text-rose-500 rounded-lg text-muted-foreground transition-colors shrink-0 cursor-pointer"
                   title="Eliminar documento"
                 >
-                  <Trash2 className="h-4 w-4" />
+                  <Trash2 className="h-3.5 w-3.5" />
                 </button>
               </li>
             ))}

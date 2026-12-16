@@ -86,97 +86,87 @@ export default async function AdminInventarioPage() {
   const formatNumber = (num: number) => new Intl.NumberFormat('en-US').format(num);
 
   return (
-    <div className="max-w-7xl mx-auto p-6 lg:p-8 space-y-8">
-      {/* Header */}
-      <header>
-        <p className="text-xs font-bold uppercase tracking-[0.2em] text-brand-700 dark:text-brand-300">Gestión</p>
-        <h1 className="text-3xl font-bold mt-1 flex items-center gap-3">
-          <Package className="h-7 w-7" /> Inventario Inteligente
-        </h1>
-        <p className="text-muted-foreground mt-1">
-          Base de equipos con búsqueda fuzzy para el agente IA. El Asistente Virtual consulta aquí para diagnósticos.
-          <span className="block mt-1 text-brand-700">Total: {formatNumber(totalItems)} artículos</span>
-        </p>
+    <div className="max-w-[1440px] mx-auto p-4 md:p-5 xl:p-6 space-y-4">
+      {/* Header Ejecutivo Compacto */}
+      <header className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-teal-500/12 border border-teal-500/25 text-teal-600 dark:text-teal-400 grid place-items-center shrink-0">
+            <Package className="h-4.5 w-4.5" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">
+                Inventario Inteligente
+              </h1>
+              <span className="text-[10px] font-bold uppercase px-2 py-0.5 rounded-full bg-teal-500/10 text-teal-600 dark:text-teal-400 border border-teal-500/20">
+                {formatNumber(totalItems)} artículos
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+              Base de equipos con búsqueda fuzzy consultada por el Asistente Virtual para diagnósticos.
+            </p>
+          </div>
+        </div>
       </header>
 
-      {/* Stats Grid */}
-      <section className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Total Items</p>
-              <p className="text-3xl font-bold mt-2">{formatNumber(totalItems)}</p>
-            </div>
-            <div className="h-10 w-10 rounded-xl bg-blue-100 dark:bg-blue-900/40 text-blue-700 dark:text-blue-300 grid place-items-center">
-              <Database className="h-5 w-5" />
-            </div>
+      {/* Stats Grid Compacto */}
+      <section className="grid gap-2.5 grid-cols-2 lg:grid-cols-4">
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 flex items-center justify-between gap-2 shadow-xs">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Total Items</p>
+            <p className="text-xl font-black tabular-nums mt-0.5">{formatNumber(totalItems)}</p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-blue-500/12 text-blue-600 dark:text-blue-400 grid place-items-center shrink-0">
+            <Database className="h-4 w-4" />
           </div>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Existencias</p>
-              <p className="text-3xl font-bold mt-2">{formatNumber(totalEquipos)}</p>
-            </div>
-            <div className="h-10 w-10 rounded-xl bg-emerald-100 dark:bg-emerald-900/40 text-emerald-700 dark:text-emerald-300 grid place-items-center">
-              <Package className="h-5 w-5" />
-            </div>
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 flex items-center justify-between gap-2 shadow-xs">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Existencias</p>
+            <p className="text-xl font-black tabular-nums mt-0.5 text-emerald-600 dark:text-emerald-400">{formatNumber(totalEquipos)}</p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 grid place-items-center shrink-0">
+            <Package className="h-4 w-4" />
           </div>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Categorías</p>
-              <p className="text-3xl font-bold mt-2">{categoriasUnicas.length}</p>
-            </div>
-            <div className="h-10 w-10 rounded-xl bg-violet-100 dark:bg-violet-900/40 text-violet-700 dark:text-violet-300 grid place-items-center">
-              <Filter className="h-5 w-5" />
-            </div>
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 flex items-center justify-between gap-2 shadow-xs">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Categorías</p>
+            <p className="text-xl font-black tabular-nums mt-0.5 text-violet-600 dark:text-violet-400">{categoriasUnicas.length}</p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-violet-500/12 text-violet-600 dark:text-violet-400 grid place-items-center shrink-0">
+            <Filter className="h-4 w-4" />
           </div>
         </div>
 
-        <div className="rounded-2xl border border-border bg-card p-5">
-          <div className="flex items-start justify-between">
-            <div>
-              <p className="text-xs font-medium text-muted-foreground uppercase tracking-wide">Marcas</p>
-              <p className="text-3xl font-bold mt-2">{marcasUnicas.length}</p>
-            </div>
-            <div className="h-10 w-10 rounded-xl bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300 grid place-items-center">
-              <Sparkles className="h-5 w-5" />
-            </div>
+        <div className="rounded-xl border border-border/60 bg-card px-3.5 py-3 flex items-center justify-between gap-2 shadow-xs">
+          <div>
+            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Marcas</p>
+            <p className="text-xl font-black tabular-nums mt-0.5 text-amber-600 dark:text-amber-400">{marcasUnicas.length}</p>
+          </div>
+          <div className="h-8 w-8 rounded-lg bg-amber-500/12 text-amber-600 dark:text-amber-400 grid place-items-center shrink-0">
+            <Sparkles className="h-4 w-4" />
           </div>
         </div>
       </section>
 
       {/* Tabla de Inventario */}
-      <section className="rounded-2xl border border-border bg-card overflow-hidden">
-        <div className="p-4 border-b border-border bg-muted/30 flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            <Search className="h-4 w-4 text-muted-foreground" />
-            <span className="text-sm font-medium">
-              Base de Conocimiento
-            </span>
-          </div>
-        </div>
-        
+      <section className="rounded-2xl border border-border/60 bg-card p-4 shadow-xs space-y-3">
         {(!items || items.length === 0) ? (
-          <div className="p-12 text-center text-muted-foreground">
+          <div className="p-10 text-center text-xs text-muted-foreground">
             Sin items en inventario.
           </div>
         ) : (
-          <>
-            <InventoryClient 
-              items={items || []} 
-              statsPorMarca={statsPorMarca}
-              totalModelos={totalItems}
-              isAdmin={isAdmin} 
-              isSuperadmin={isSuperadmin}
-              categorias={categoriasUnicas}
-            />
-            
-          </>
+          <InventoryClient 
+            items={items || []} 
+            statsPorMarca={statsPorMarca}
+            totalModelos={totalItems}
+            isAdmin={isAdmin} 
+            isSuperadmin={isSuperadmin}
+            categorias={categoriasUnicas}
+          />
         )}
       </section>
     </div>
