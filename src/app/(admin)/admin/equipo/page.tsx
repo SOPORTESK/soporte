@@ -1,8 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import Link from "next/link";
 import {
-  Users, Shield, Activity, UserCheck,
-  BarChart3, Brain, Zap, ArrowUpRight, Lock, Wrench, Crown
+  Users,
+  BarChart3, Brain, Zap, ArrowUpRight, Crown
 } from "lucide-react";
 import { TeamPerformance } from "@/components/admin/team-performance";
 import { DataAuditBadge } from "@/components/admin/data-audit-badge";
@@ -222,44 +222,46 @@ export default async function AdminEquipoPage() {
   const admins          = humanAgents.filter(a => a.rol === "admin").length;
   const soporteAvanzado = humanAgents.filter(a => a.rol === "tecnico").length;
 
-  const nowStr = new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "long", timeStyle: "short" });
+  const nowStr = new Date().toLocaleString("es-CR", { timeZone: "America/Costa_Rica", dateStyle: "medium", timeStyle: "short" });
 
   return (
-    <div className="max-w-6xl mx-auto w-full p-4 sm:p-6 space-y-5">
+    <div className="max-w-[1440px] mx-auto w-full p-4 md:p-5 xl:p-6 space-y-4">
       {/* ── CABECERA EJECUTIVA COMPACTA ─────────────────────────────────── */}
-      <header className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/70 pb-4">
-        <div className="min-w-0">
-          <div className="flex items-center gap-2.5 flex-wrap">
-            <div className="h-8 w-8 rounded-xl bg-brand-500/12 border border-brand-500/25 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
-              <Crown className="h-4 w-4" />
-            </div>
-            <h1 className="text-2xl font-black tracking-tight text-foreground">
-              Equipo &amp; Rendimiento
-            </h1>
-            <DataAuditBadge
-              label="Auditado"
-              totalEsperado={globalStats.totalCasos}
-              totalCalculado={(globalStats.totalIA ?? 0) + (globalStats.casosHumanos ?? 0)}
-              detalle={`Casos IA (${globalStats.totalIA ?? 0}) + Casos Humanos (${globalStats.casosHumanos ?? 0}) = Total (${globalStats.totalCasos}).`}
-              size="xs"
-            />
+      <header className="rounded-2xl border border-border/60 bg-card px-4 py-3.5 sm:px-5 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-xs">
+        <div className="flex items-center gap-3 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-brand-500/12 border border-brand-500/25 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+            <Crown className="h-4.5 w-4.5" />
           </div>
-          <p className="text-xs text-muted-foreground mt-1">
-            {nowStr} · {totalAgents} colaboradores ({superadmins} SA · {admins} Adm · {soporteAvanzado} Técnicos) · {globalStats.totalCasos} casos gestionados
-          </p>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-lg sm:text-xl font-black tracking-tight text-foreground">
+                Equipo &amp; Rendimiento
+              </h1>
+              <DataAuditBadge
+                label="Auditado"
+                totalEsperado={globalStats.totalCasos}
+                totalCalculado={(globalStats.totalIA ?? 0) + (globalStats.casosHumanos ?? 0)}
+                detalle={`Casos IA (${globalStats.totalIA ?? 0}) + Casos Humanos (${globalStats.casosHumanos ?? 0}) = Total (${globalStats.totalCasos}).`}
+                size="xs"
+              />
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate mt-0.5">
+              {nowStr} · {totalAgents} colaboradores ({superadmins} SA · {admins} Adm · {soporteAvanzado} Técnicos) · {globalStats.totalCasos.toLocaleString("es-CR")} casos
+            </p>
+          </div>
         </div>
 
         <div className="flex items-center gap-2 shrink-0 flex-wrap">
           <Link
             href="/admin/horario"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card hover:bg-muted text-xs font-bold text-foreground transition-colors"
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background hover:bg-muted text-xs font-bold text-foreground transition-colors"
           >
             <Users className="h-3.5 w-3.5 text-brand-600 dark:text-brand-400" />
             Control de Horario
           </Link>
           <Link
             href="/admin/estadisticas/atencion"
-            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold transition-colors"
+            className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-xs transition-colors"
           >
             <BarChart3 className="h-3.5 w-3.5" />
             Estadísticas
@@ -268,87 +270,58 @@ export default async function AdminEquipoPage() {
         </div>
       </header>
 
-      {/* ── ASISTENTE VIRTUAL COMPACTO (SIN DUMP DEL PROMPT) ───────────── */}
+      {/* ── ASISTENTE VIRTUAL EN LÍNEA SLIM ─────────────────────────────── */}
       {sekaAgent && (
-        <section className="rounded-2xl border border-border bg-card px-4 py-3.5 flex flex-col md:flex-row md:items-center justify-between gap-3">
-          <div className="flex items-center gap-3 min-w-0">
-            <div className="relative h-10 w-10 rounded-xl bg-violet-600 text-white grid place-items-center shrink-0">
-              <Brain className="h-5 w-5" />
-              <span className="absolute -bottom-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-card" />
+        <section className="rounded-xl border border-border/60 bg-card px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2.5 shadow-xs">
+          <div className="flex items-center gap-2.5 min-w-0 flex-wrap">
+            <div className="relative h-8 w-8 rounded-lg bg-violet-600 text-white grid place-items-center shrink-0">
+              <Brain className="h-4 w-4" />
+              <span className="absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full bg-emerald-500 ring-2 ring-card" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2 flex-wrap">
-                <span className="text-sm font-bold text-foreground">Asistente Virtual</span>
-                <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-500/12 text-violet-600 dark:text-violet-300 border border-violet-500/20">
-                  Sistema
-                </span>
-                <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-600 dark:text-emerald-400 bg-emerald-500/12 px-2 py-0.5 rounded-full">
-                  <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> En línea
-                </span>
-                <span className="text-[11px] text-muted-foreground truncate hidden sm:inline">
-                  · {sekaAgent.email}
-                </span>
-              </div>
-              <div className="flex items-center gap-1.5 flex-wrap mt-1">
-                {["Gemini 3.1 Flash-Lite", "Vision", "RAG Manuales", "Web"].map((tag) => (
-                  <span
-                    key={tag}
-                    className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-muted text-muted-foreground"
-                  >
-                    {tag}
-                  </span>
-                ))}
-              </div>
+            <div className="flex items-center gap-2 flex-wrap min-w-0">
+              <span className="text-xs font-black text-foreground">Asistente Virtual</span>
+              <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-violet-500/12 text-violet-700 dark:text-violet-300 border border-violet-500/20">
+                Sistema
+              </span>
+              <span className="inline-flex items-center gap-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-500/12 px-2 py-0.5 rounded-full">
+                <span className="h-1.5 w-1.5 rounded-full bg-emerald-500 animate-pulse" /> En línea
+              </span>
+              <span className="text-[11px] text-muted-foreground hidden md:inline">
+                {sekaAgent.email}
+              </span>
             </div>
           </div>
 
-          <Link
-            href="/admin/agente-ia"
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-violet-500/30 bg-violet-500/10 hover:bg-violet-500/15 text-violet-700 dark:text-violet-300 text-xs font-bold transition-colors shrink-0 self-start md:self-center"
-          >
-            <Zap className="h-3.5 w-3.5" />
-            Gestionar IA
-            <ArrowUpRight className="h-3 w-3 opacity-70" />
-          </Link>
+          <div className="flex items-center gap-2 flex-wrap ml-auto">
+            <div className="hidden sm:flex items-center gap-1">
+              {["Gemini 3.1 Flash-Lite", "Vision", "RAG Manuales", "Web"].map((tag) => (
+                <span
+                  key={tag}
+                  className="text-[10px] font-semibold px-2 py-0.5 rounded-md bg-muted/70 text-muted-foreground"
+                >
+                  {tag}
+                </span>
+              ))}
+            </div>
+            <Link
+              href="/admin/agente-ia"
+              className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-violet-500/30 bg-violet-500/10 hover:bg-violet-500/15 text-violet-700 dark:text-violet-300 text-xs font-bold transition-colors shrink-0"
+            >
+              <Zap className="h-3 w-3" />
+              Gestionar IA
+              <ArrowUpRight className="h-3 w-3 opacity-70" />
+            </Link>
+          </div>
         </section>
       )}
 
-      {/* ── PERFORMANCE DASHBOARD ──────────────────────────────────────── */}
+      {/* ── PERFORMANCE, PERMISOS Y ROLES ────────────────────────────────── */}
       <TeamPerformance
         agents={agentsWithPerformance}
         isSuperadmin={isSuperadmin}
         globalStats={globalStats}
+        rolesSummary={{ superadmins, admins, soporteAvanzado }}
       />
-
-      {/* ── JERARQUÍA DE ROLES COMPACTA ────────────────────────────────── */}
-      <section className="rounded-2xl border border-border bg-card p-4">
-        <div className="flex items-center gap-2 mb-3">
-          <Shield className="h-3.5 w-3.5 text-muted-foreground" />
-          <h2 className="font-bold text-[11px] uppercase tracking-wider text-muted-foreground">
-            Jerarquía de Roles
-          </h2>
-        </div>
-        <div className="grid gap-3 sm:grid-cols-3">
-          {[
-            { role: "Superadmin", count: superadmins, icon: Lock, color: "text-rose-600 dark:text-rose-400", bg: "bg-rose-500/10", desc: "Control total, configuración global, IA y gestión del equipo." },
-            { role: "Admin", count: admins, icon: UserCheck, color: "text-amber-600 dark:text-amber-400", bg: "bg-amber-500/10", desc: "Supervisión de equipo, horarios, inventario y manuales." },
-            { role: "Soporte Avanzado", count: soporteAvanzado, icon: Activity, color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10", desc: "Técnicos de atención de casos y escalamientos." },
-          ].map((r) => (
-            <div key={r.role} className="rounded-xl border border-border/80 bg-background/50 p-3.5 flex items-start gap-3">
-              <div className={`h-8 w-8 rounded-lg ${r.bg} ${r.color} grid place-items-center shrink-0`}>
-                <r.icon className="h-4 w-4" />
-              </div>
-              <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <p className={`font-bold text-xs ${r.color}`}>{r.role}</p>
-                  <span className="text-[10px] font-mono font-bold text-muted-foreground">({r.count})</span>
-                </div>
-                <p className="text-[11px] text-muted-foreground mt-0.5 leading-snug">{r.desc}</p>
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
     </div>
   );
 }
