@@ -51,11 +51,11 @@ export function ResolucionHumanaChart({ grupos, totalValidos, excluidos, sinDato
   const totalCalculado = totalValidos + excluidos.count + sinDatos.count + (sinAsignar?.count || 0);
 
   return (
-    <div className="lg:col-span-6 rounded-2xl border border-border bg-card p-6">
-      <div className="flex items-center justify-between mb-5 flex-wrap gap-2">
+    <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 shadow-xs">
+      <div className="flex items-center justify-between mb-4 flex-wrap gap-2">
         <div className="flex items-center gap-2">
-          <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-500 grid place-items-center"><Clock className="h-3.5 w-3.5" /></div>
-          <h3 className="font-black text-sm uppercase tracking-widest text-muted-foreground whitespace-nowrap">Resolución Equipo de Soporte</h3>
+          <div className="h-7 w-7 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 grid place-items-center"><Clock className="h-3.5 w-3.5" /></div>
+          <h3 className="font-bold text-xs uppercase tracking-wider text-muted-foreground whitespace-nowrap">Resolución Equipo de Soporte</h3>
         </div>
         <DataAuditBadge
           label="Casos Auditados"

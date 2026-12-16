@@ -74,9 +74,11 @@ function formatPhone(telefono: string) {
 
 export function MessageVolumeTabs({
   stats,
+  rendimientoActions,
   children,
 }: {
   stats: MessageStatsData;
+  rendimientoActions?: React.ReactNode;
   children: React.ReactNode;
 }) {
   const [activeTab, setActiveTab] = React.useState<"rendimiento" | "mensajeria">("rendimiento");
@@ -327,32 +329,28 @@ export function MessageVolumeTabs({
         </div>
 
         {/* Acciones y detalle según pestaña */}
-        <div className="flex items-center gap-2 ml-auto">
+        <div className="flex items-center gap-2 ml-auto flex-wrap">
           {activeTab === "mensajeria" ? (
             <div className="flex items-center gap-2">
               <button
                 onClick={handleExportExcel}
                 title="Descargar reporte en archivo Excel (.xlsx)"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-400 hover:bg-emerald-500/20 transition-colors text-xs font-bold shadow-sm"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-emerald-500/30 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 hover:bg-emerald-500/20 transition-colors text-xs font-bold cursor-pointer"
               >
                 <Download className="h-3.5 w-3.5" />
-                <span>Exportar Excel</span>
+                <span>Excel</span>
               </button>
               <button
                 onClick={handleExportCSV}
                 title="Descargar datos en formato CSV"
-                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card text-foreground hover:bg-muted transition-colors text-xs font-bold"
+                className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-card text-foreground hover:bg-muted transition-colors text-xs font-bold cursor-pointer"
               >
                 <FileText className="h-3.5 w-3.5 text-muted-foreground" />
-                <span className="hidden sm:inline">CSV</span>
+                <span>CSV</span>
               </button>
             </div>
           ) : (
-            <div className="text-right hidden sm:block">
-              <p className="text-[11px] font-medium text-muted-foreground">
-                Métricas de resolución y tiempos de atención
-              </p>
-            </div>
+            rendimientoActions ?? null
           )}
         </div>
       </div>

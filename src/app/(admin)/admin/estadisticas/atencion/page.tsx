@@ -9,6 +9,7 @@ import { PeriodToggle } from "@/components/admin/period-toggle";
 import { ResolucionHumanaChart } from "@/components/admin/resolucion-humana-chart";
 import { MessageVolumeTabs, MessageStatsData } from "@/components/admin/message-volume-tabs";
 import { DataAuditBadge } from "@/components/admin/data-audit-badge";
+import { AtencionSubTabsShell } from "@/components/admin/atencion-subtabs-shell";
 
 export const dynamic = "force-dynamic";
 
@@ -1252,322 +1253,300 @@ export default async function EstadisticasAtencionPage({
         </div>
       </header>
 
-      <MessageVolumeTabs stats={msgStatsData}>
+      <MessageVolumeTabs
+        stats={msgStatsData}
+        rendimientoActions={
+          <StatsExportButton
+            data={[{
+              Mes: tieneMesFiltro ? mesSeleccionado : "Todos",
+              Total_Casos: totalCasos,
+              Casos_Activos: totalActivos,
+              Casos_Resueltos: totalResueltos,
+              Tasa_Resolucion_Pct: tasaResolucion,
+              AHT: formatSLA(avgAHTGlobal),
+              SLA_Promedio: formatSLA(avgSlaGlobal),
+              Casos_Concurrentes_Promedio: avgConcurrentes,
+              Casos_Concurrentes_Pico: maxConcurrentes,
+              Volumen_7d: casos7d,
+              Tendencia_7d: tendencia7d === null ? "N/A" : `${tendencia7d > 0 ? "+" : ""}${tendencia7d}%`,
+              Volumen_Mes: casosMesActual,
+              Tendencia_Mes: tendenciaMes === null ? "N/A" : `${tendenciaMes > 0 ? "+" : ""}${tendenciaMes}%`,
+              Periodo_Activo: periodoModo === "mes" ? "Mes" : "7 días",
+              Tiempo_Resolucion: avgTiempoResolucionGlobal > 0 ? formatSLA(avgTiempoResolucionGlobal) : "—",
+              Casos_Resolucion: tiemposResolucionGlobal.length,
+              Casos_Excluidos_Resolucion: casosExcluidosResolucion,
+              Volumen_Promedio_Diario: promedioDiario > 0 ? promedioDiario.toFixed(1) : "—",
+              Casos_30d: casos30d,
+              Agentes: rankingAgentes.length,
+              Fecha_Reporte: nowStr,
+            }]}
+            fileName={`Reporte_KPIs_Atencion_Sekunet_${tieneMesFiltro ? mesSeleccionado : new Date().toISOString().slice(0,10)}`}
+          />
+        }
+      >
 
-      {/* ── Exportar KPIs del mes ── */}
-      <div className="flex justify-end">
-        <StatsExportButton
-          data={[{
-            Mes: tieneMesFiltro ? mesSeleccionado : "Todos",
-            Total_Casos: totalCasos,
-            Casos_Activos: totalActivos,
-            Casos_Resueltos: totalResueltos,
-            Tasa_Resolucion_Pct: tasaResolucion,
-            AHT: formatSLA(avgAHTGlobal),
-            SLA_Promedio: formatSLA(avgSlaGlobal),
-            Casos_Concurrentes_Promedio: avgConcurrentes,
-            Casos_Concurrentes_Pico: maxConcurrentes,
-            Volumen_7d: casos7d,
-            Tendencia_7d: tendencia7d === null ? "N/A" : `${tendencia7d > 0 ? "+" : ""}${tendencia7d}%`,
-            Volumen_Mes: casosMesActual,
-            Tendencia_Mes: tendenciaMes === null ? "N/A" : `${tendenciaMes > 0 ? "+" : ""}${tendenciaMes}%`,
-            Periodo_Activo: periodoModo === "mes" ? "Mes" : "7 días",
-            Tiempo_Resolucion: avgTiempoResolucionGlobal > 0 ? formatSLA(avgTiempoResolucionGlobal) : "—",
-            Casos_Resolucion: tiemposResolucionGlobal.length,
-            Casos_Excluidos_Resolucion: casosExcluidosResolucion,
-            Volumen_Promedio_Diario: promedioDiario > 0 ? promedioDiario.toFixed(1) : "—",
-            Casos_30d: casos30d,
-            Agentes: rankingAgentes.length,
-            Fecha_Reporte: nowStr,
-          }]}
-          fileName={`Reporte_KPIs_Atencion_Sekunet_${tieneMesFiltro ? mesSeleccionado : new Date().toISOString().slice(0,10)}`}
-        />
-      </div>
-
-      {/* ── KPIs FILA 1: Operacionales ── */}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-5">
-        {[
-          { label: "Total Casos",      value: totalCasos.toString(),  icon: Users,        color: "text-brand-600 dark:text-brand-400",   bg: "bg-brand-500/10",   sub: `${totalActivos} activos · ${casosConAsig.length} asignados${casosSinAsig.length > 0 ? ` · ${casosSinAsig.length} sin asignar` : ""}${hasExplicitFilter ? ` (${filtroLabel})` : ""}`, badge: <DataAuditBadge label="Casos" totalEsperado={totalCasos} totalCalculado={totalResueltos + totalActivos} detalle="Comprobación: Resueltos + Activos = Total casos" size="xs" /> },
-          { label: "Tasa Resolución",  value: `${tasaResolucion}%`,   icon: CheckCircle,  color: "text-emerald-600 dark:text-emerald-400", bg: "bg-emerald-500/10", sub: `${totalResueltos} de ${totalCasos} resueltos`, badge: <DataAuditBadge label="Cierres" totalEsperado={totalCasos} totalCalculado={totalResueltos + totalActivos} detalle="Comprobación: 100% de casos auditados" size="xs" /> },
-          { label: "AHT",              value: formatSLA(avgAHTGlobal),    icon: Clock,    color: "text-violet-600 dark:text-violet-400",  bg: "bg-violet-500/10",  sub: `Tiempo activo · ${ahtTodos.length} casos`, badge: <DataAuditBadge label="AHT" totalEsperado={tiemposResolucionGlobal.length} totalCalculado={ahtTodos.length} detalle="Comprobación: AHT y Tiempo de Resolución evaluados sobre la misma muestra de casos resueltos." size="xs" /> },
-          { label: "SLA Promedio",     value: formatSLA(avgSlaGlobal),icon: Clock,        color: "text-sky-600 dark:text-sky-400",     bg: "bg-sky-500/10",     sub: `Espera IA → humano`   },
-          { label: "Concurrentes",     value: avgConcurrentes, icon: Layers,    color: "text-amber-600 dark:text-amber-400",   bg: "bg-amber-500/10",   sub: `Promedio simultáneos · pico ${maxConcurrentes}` },
-        ].map((k, i) => (
-          <div key={i} className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs hover:border-brand-500/30 transition-colors">
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className={`inline-flex items-center justify-center h-7 w-7 rounded-lg shrink-0 ${k.bg} ${k.color}`}>
-                  <k.icon className="h-3.5 w-3.5" />
-                </div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">{k.label}</p>
-              </div>
-              {k.badge}
-            </div>
-            <p className={`text-2xl font-black tracking-tight tabular-nums ${k.color}`}>{k.value}</p>
-            <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{k.sub}</p>
+      {/* ── SCORECARD EJECUTIVO UNIFICADO (6 MÉTRICAS EN UNA SOLA FILA) ── */}
+      <section className="rounded-2xl border border-border/60 bg-card shadow-xs grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 divide-y sm:divide-y-0 sm:divide-x divide-border/50 overflow-hidden">
+        {/* 1. Total Casos */}
+        <div className="p-3.5 space-y-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Casos</span>
+            <DataAuditBadge label="Auditado" totalEsperado={totalCasos} totalCalculado={totalResueltos + totalActivos} detalle="Resueltos + Activos = Total" size="xs" />
           </div>
-        ))}
-      </section>
+          <p className="text-2xl font-black text-brand-600 dark:text-brand-400 tabular-nums leading-tight">{totalCasos.toLocaleString("es-CR")}</p>
+          <p className="text-[10px] text-muted-foreground truncate">{totalActivos} act. · {casosConAsig.length} asig.</p>
+        </div>
 
-      {/* ── KPIs FILA 2: Estratégicos ── */}
-      <section className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
-        {/* Volumen con toggle 7 días / Mes */}
-        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-          <div className="flex items-center justify-between mb-1.5">
-            <div className="flex items-center gap-2">
-              <div className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-violet-500/10 text-violet-600 dark:text-violet-400">
-                <Activity className="h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{periodoModo === "mes" ? "Volumen mes" : "Volumen 7d"}</p>
-            </div>
+        {/* 2. Tasa Resolución */}
+        <div className="p-3.5 space-y-1">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">Resolución</span>
+          <p className="text-2xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums leading-tight">{tasaResolucion}%</p>
+          <p className="text-[10px] text-muted-foreground truncate">{totalResueltos}/{totalCasos} resueltos</p>
+        </div>
+
+        {/* 3. AHT / Prom. Resolución */}
+        <div className="p-3.5 space-y-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">AHT / Res.</span>
+            <span className="text-[10px] font-mono font-bold text-emerald-600 dark:text-emerald-400">{avgTiempoResolucionGlobal > 0 ? formatSLA(avgTiempoResolucionGlobal) : "—"}</span>
+          </div>
+          <p className="text-2xl font-black text-violet-600 dark:text-violet-400 tabular-nums leading-tight">{formatSLA(avgAHTGlobal)}</p>
+          <p className="text-[10px] text-muted-foreground truncate">activo · {ahtTodos.length} casos</p>
+        </div>
+
+        {/* 4. SLA Promedio */}
+        <div className="p-3.5 space-y-1">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">SLA Promedio</span>
+          <p className="text-2xl font-black text-sky-600 dark:text-sky-400 tabular-nums leading-tight">{formatSLA(avgSlaGlobal)}</p>
+          <p className="text-[10px] text-muted-foreground truncate">espera IA → humano</p>
+        </div>
+
+        {/* 5. Volumen & Ritmo */}
+        <div className="p-3.5 space-y-1">
+          <div className="flex items-center justify-between gap-1">
+            <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">{periodoModo === "mes" ? "Vol. Mes" : "Vol. 7d"}</span>
             <PeriodToggle />
           </div>
-          <div className="flex items-baseline gap-2">
-            <p className="text-2xl font-black tracking-tight tabular-nums text-violet-600 dark:text-violet-400">{periodoModo === "mes" ? casosMesActual : casos7d}</p>
+          <div className="flex items-baseline gap-1.5">
+            <p className="text-2xl font-black text-cyan-600 dark:text-cyan-400 tabular-nums leading-tight">{periodoModo === "mes" ? casosMesActual : casos7d}</p>
             {(() => {
               const tend = periodoModo === "mes" ? tendenciaMes : tendencia7d;
+              if (tend === null) return null;
               return (
-                <span className={`text-[11px] font-bold flex items-center gap-0.5 ${tend === null ? "text-muted-foreground" : tend > 0 ? "text-rose-500" : tend < 0 ? "text-emerald-500" : "text-muted-foreground"}`}>
-                  {tend === null ? <Minus className="h-3 w-3" /> : tend > 0 ? <TrendingUp className="h-3 w-3" /> : tend < 0 ? <TrendingDown className="h-3 w-3" /> : <Minus className="h-3 w-3" />}
-                  {tend === null ? "N/A" : `${tend > 0 ? "+" : ""}${tend}%`}
+                <span className={`text-[10px] font-bold ${tend > 0 ? "text-rose-500" : tend < 0 ? "text-emerald-500" : "text-muted-foreground"}`}>
+                  {tend > 0 ? `+${tend}%` : `${tend}%`}
                 </span>
               );
             })()}
           </div>
-          <div className="flex items-center gap-2 mt-2 text-[10px] text-muted-foreground">
-            <span>{periodoModo === "mes" ? `Este mes: ${casosMesActual} · Ant: ${casosMesAnterior}` : `7d: ${casos7d} · Ant: ${casosAntes7d}`}</span>
-          </div>
+          <p className="text-[10px] text-muted-foreground truncate">{promedioDiario > 0 ? `${promedioDiario.toFixed(1)}/día` : "—"} · pico {maxConcurrentes}</p>
         </div>
 
-        {/* Tiempo de resolución promedio */}
-        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-          <div className="flex items-center justify-between mb-1.5">
-            <div className="flex items-center gap-2">
-              <div className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400">
-                <CheckCircle className="h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Resolución Avg</p>
-            </div>
-            <DataAuditBadge
-              label="Resueltos"
-              totalEsperado={totalCasosResolucion}
-              totalCalculado={tiemposResolucionGlobal.length + casosExcluidosResolucion}
-              detalle="Casos resueltos por agentes humanos analizados."
-              size="xs"
-            />
-          </div>
-          <p className="text-2xl font-black tracking-tight tabular-nums text-emerald-600 dark:text-emerald-400">{avgTiempoResolucionGlobal > 0 ? formatSLA(avgTiempoResolucionGlobal) : "—"}</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{tiemposResolucionGlobal.length} casos{casosExcluidosResolucion > 0 ? ` · ${casosExcluidosResolucion} excluidos (+7d)` : ""}</p>
-        </div>
-
-        {/* Volumen promedio de atención */}
-        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-          <div className="flex items-center justify-between mb-1.5">
-            <div className="flex items-center gap-2">
-              <div className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-cyan-500/10 text-cyan-600 dark:text-cyan-400">
-                <BarChart3 className="h-3.5 w-3.5" />
-              </div>
-              <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">Ritmo Diario</p>
-            </div>
-            <DataAuditBadge
-              label="Actividad"
-              totalEsperado={tieneMesFiltro ? casosMesActual : casos30d}
-              totalCalculado={tieneMesFiltro ? sparkMes.reduce((a, b) => a + b, 0) : casos30d}
-              detalle="Coherencia entre volumen mensual y desglose diario."
-              size="xs"
-            />
-          </div>
-          <p className="text-2xl font-black tracking-tight tabular-nums text-cyan-600 dark:text-cyan-400">{promedioDiario > 0 ? `${promedioDiario.toFixed(1)}/día` : "—"}</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{casos7d} semana · {casos30d} mes</p>
-        </div>
-
-        {/* CSAT promedio */}
-        <div className="rounded-xl border border-border/60 bg-card p-3.5 shadow-xs">
-          <div className="flex items-center gap-2 mb-1.5">
-            <div className="inline-flex items-center justify-center h-7 w-7 rounded-lg bg-amber-500/10 text-amber-600 dark:text-amber-400">
-              <Star className="h-3.5 w-3.5" />
-            </div>
-            <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">CSAT Promedio</p>
-          </div>
-          <p className="text-2xl font-black tracking-tight tabular-nums text-amber-600 dark:text-amber-400">{avgCalificacionClienteGlobal !== "N/A" ? `${avgCalificacionClienteGlobal}/5` : "—"}</p>
-          <p className="text-[11px] text-muted-foreground mt-0.5 truncate">{todasCals.length >= MIN_CALIFICACIONES ? `${todasCals.length} calificaciones` : `Muestra ${todasCals.length}/${MIN_CALIFICACIONES}`}</p>
+        {/* 6. CSAT */}
+        <div className="p-3.5 space-y-1">
+          <span className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground block">CSAT</span>
+          <p className="text-2xl font-black text-amber-600 dark:text-amber-400 tabular-nums leading-tight">{avgCalificacionClienteGlobal !== "N/A" ? `${avgCalificacionClienteGlobal}/5` : "—"}</p>
+          <p className="text-[10px] text-muted-foreground truncate">{todasCals.length >= MIN_CALIFICACIONES ? `${todasCals.length} encuestas` : `${todasCals.length}/${MIN_CALIFICACIONES} muestra`}</p>
         </div>
       </section>
 
-      {/* ── CUERPO ── */}
-      <div className="grid gap-6 lg:grid-cols-12">
-
-        {/* ── TABLA DE DESEMPEÑO ── */}
-        <div className="lg:col-span-12 rounded-2xl border border-border bg-card overflow-hidden">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 px-6 py-4 border-b border-border bg-gradient-to-r from-muted/20 to-transparent">
-            <div className="flex items-center gap-3">
-              <div className="h-8 w-8 rounded-lg bg-brand-500/10 text-brand-500 grid place-items-center"><BarChart3 className="h-4 w-4" /></div>
-              <div>
-                <div className="flex items-center gap-2.5 flex-wrap">
-                  <h2 className="font-black text-sm">{csatActivo ? "Desempeño Individual" : "Productividad Individual"}</h2>
-                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
-                    {casosConAsig.length} asignados{casosSinAsig.length > 0 ? ` + ${casosSinAsig.length} sin asignar = ${totalCasos}` : ""}
-                  </span>
-                  <DataAuditBadge
-                    label="Técnicos"
-                    totalEsperado={rankingAgentes.reduce((acc, a) => acc + a.totalAtendidos, 0)}
-                    totalCalculado={rankingAgentes.reduce((acc, a) => acc + a.totalAtendidos, 0)}
-                    detalle="Comprobación matemática cruzada: Suma de casos atendidos por los agentes."
-                    size="xs"
-                  />
+      {/* ── PESTAÑAS INTERNAS EQUILIBRADAS ── */}
+      <AtencionSubTabsShell
+        rankingCount={rankingAgentes.length}
+        problemasCount={topProblemas.length}
+        rankingSlot={
+          <div className="rounded-2xl border border-border/60 bg-card overflow-hidden shadow-xs">
+            <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3 border-b border-border/60 bg-muted/15">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-7 w-7 rounded-lg bg-brand-500/12 text-brand-600 dark:text-brand-400 grid place-items-center shrink-0">
+                  <BarChart3 className="h-3.5 w-3.5" />
                 </div>
-                <p className="text-[11px] text-muted-foreground">
-                  {csatActivo
-                    ? `Score: 35% volumen resuelto (meta ${META_CASOS_DIA_HABIL}/día hábil + carga relativa) · 25% calificación del cliente · 25% eficiencia (AHT vs. mediana) · 15% rapidez al tomar (SLA)`
-                    : `Score: 45% volumen resuelto (meta ${META_CASOS_DIA_HABIL}/día hábil + carga relativa) · 35% eficiencia (AHT vs. mediana del equipo) · 20% rapidez al tomar (horario hábil) · mín. ${MIN_CASOS_SCORE} casos`}
-                </p>
-                {!csatActivo && (
-                  <p className="text-[11px] font-bold text-amber-500 mt-0.5">
-                    Mide esfuerzo y velocidad, no calidad del resultado. La calificación del cliente está inactiva: {todasCals.length} de {CSAT_MIN_CALIFICACIONES} respuestas y {csatCoberturaPct.toFixed(1)}% de {CSAT_MIN_COBERTURA_PCT}% de cobertura. Se activa sola al cumplirse ambas.
-                  </p>
-                )}
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h2 className="font-black text-sm text-foreground">{csatActivo ? "Desempeño Individual" : "Productividad Individual"}</h2>
+                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                      {casosConAsig.length} asignados{casosSinAsig.length > 0 ? ` · ${casosSinAsig.length} sin asignar` : ""}
+                    </span>
+                    <span
+                      title={
+                        csatActivo
+                          ? `Score: 35% volumen resuelto (meta ${META_CASOS_DIA_HABIL}/día hábil + carga relativa) · 25% calificación del cliente · 25% eficiencia (AHT vs. mediana) · 15% rapidez (SLA)`
+                          : `Score: 45% volumen resuelto (meta ${META_CASOS_DIA_HABIL}/día hábil) · 35% eficiencia AHT · 20% rapidez SLA (mín. ${MIN_CASOS_SCORE} casos). CSAT activo al llegar a ${CSAT_MIN_CALIFICACIONES} respuestas y ${CSAT_MIN_COBERTURA_PCT}% cobertura (${todasCals.length}/${CSAT_MIN_CALIFICACIONES}, ${csatCoberturaPct.toFixed(1)}%).`
+                      }
+                      className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20 cursor-help"
+                    >
+                      {csatActivo ? "Fórmula CSAT activa" : `CSAT inactivo (${todasCals.length}/${CSAT_MIN_CALIFICACIONES})`}
+                    </span>
+                  </div>
+                </div>
               </div>
+              <StatsExportButton
+                data={rankingAgentes.map(a => ({
+                  Agente: a.nombre, Email: a.email, Score: a.score,
+                  Total_Casos: a.totalAtendidos, Tasa_Resolucion_Pct: a.tasa,
+                  AHT_min: (a as any).avgEfectivo,
+                  Tiempo_Resolucion_Avg_min: (a as any).avgResolucion,
+                  SLA_Promedio_min: a.avgSLA,
+                  CalificacionCliente_Avg: a.avgCalificacionCliente,
+                  Volumen_7d: a.casos7d, Volumen_Promedio_Diario: (a as any).volumenDiario.toFixed(1),
+                  Fecha_Reporte: nowStr
+                }))}
+                fileName={`Reporte_Desempeño_Atencion_Sekunet_${tieneMesFiltro ? mesSeleccionado : new Date().toISOString().slice(0,10)}`}
+              />
             </div>
-            <StatsExportButton
-              data={rankingAgentes.map(a => ({
-                Agente: a.nombre, Email: a.email, Score: a.score,
-                Total_Casos: a.totalAtendidos, Tasa_Resolucion_Pct: a.tasa,
-                AHT_min: (a as any).avgEfectivo,
-                Tiempo_Resolucion_Avg_min: (a as any).avgResolucion,
-                SLA_Promedio_min: a.avgSLA,
-                CalificacionCliente_Avg: a.avgCalificacionCliente,
-                Volumen_7d: a.casos7d, Volumen_Promedio_Diario: (a as any).volumenDiario.toFixed(1),
-                Fecha_Reporte: nowStr
+
+            <AgentRankingTable
+              agentes={rankingAgentes.map(a => ({
+                email: a.email,
+                nombre: a.nombre,
+                score: a.score,
+                scoreValido: a.scoreValido,
+                totalAtendidos: a.totalAtendidos,
+                activos: a.activos,
+                resueltos: a.resueltos,
+                tasa: a.tasa,
+                avgEfectivo: (a as any).avgEfectivo,
+                avgResolucion: (a as any).avgResolucion,
+                avgSLA: a.avgSLA,
+                avgCalificacionCliente: a.avgCalificacionCliente,
+                calificacionesCount: a.calificaciones.length,
+                casos7d: a.casos7d,
+                volumenDiario: (a as any).volumenDiario,
+                casos: a.casos,
               }))}
-              fileName={`Reporte_Desempeño_Atencion_Sekunet_${tieneMesFiltro ? mesSeleccionado : new Date().toISOString().slice(0,10)}`}
             />
           </div>
-
-          <AgentRankingTable
-            agentes={rankingAgentes.map(a => ({
-              email: a.email,
-              nombre: a.nombre,
-              score: a.score,
-              scoreValido: a.scoreValido,
-              totalAtendidos: a.totalAtendidos,
-              activos: a.activos,
-              resueltos: a.resueltos,
-              tasa: a.tasa,
-              avgEfectivo: (a as any).avgEfectivo,
-              avgResolucion: (a as any).avgResolucion,
-              avgSLA: a.avgSLA,
-              avgCalificacionCliente: a.avgCalificacionCliente,
-              calificacionesCount: a.calificaciones.length,
-              casos7d: a.casos7d,
-              volumenDiario: (a as any).volumenDiario,
-              casos: a.casos,
-            }))}
-          />
-        </div>
-
-        {/* Histograma interactivo de tiempo de resolución humana */}
-        <ResolucionHumanaChart
-          totalValidos={casosValidos.length}
-          grupos={[
-            { label: "< 1 hora", count: resLt1h, color: "bg-emerald-500", text: "text-emerald-500", casos: casosValidos.filter(c => c.minutos <= 60) },
-            { label: "1 – 4 horas", count: res1_4h, color: "bg-amber-500", text: "text-amber-500", casos: casosValidos.filter(c => c.minutos > 60 && c.minutos <= 240) },
-            { label: "4 – 8 horas", count: res4_8h, color: "bg-orange-500", text: "text-orange-500", casos: casosValidos.filter(c => c.minutos > 240 && c.minutos <= 480) },
-            { label: "+8 horas", count: resGt8h, color: "bg-rose-500", text: "text-rose-500", casos: casosValidos.filter(c => c.minutos > 480) },
-          ]}
-          excluidos={{ count: casosExcluidosRes.length, casos: casosExcluidosRes }}
-          sinDatos={{ count: casosSinDatosRes.length, casos: casosSinDatosRes }}
-          sinAsignar={{
-            count: casosSinAsig.length,
-            casos: casosSinAsig.map(c => ({
-              id: c.id,
-              title: c.title || "Caso sin título",
-              agente: "Sin asignar",
-              cliente: getClienteNombre(c),
-              created_at: c.created_at,
-              closed_at: (c as any).closed_at || "",
-              accepted_at: "",
-              minutos: 0
-            }))
-          }}
-          totalCasos={casosFiltrados.length}
-        />
-
-          {/* Canales */}
-          <div className="lg:col-span-3 rounded-2xl border border-border bg-card p-6">
-            <div className="flex items-center gap-2 mb-5">
-              <div className="h-7 w-7 rounded-lg bg-brand-500/10 text-brand-500 grid place-items-center"><Activity className="h-3.5 w-3.5" /></div>
-              <h3 className="font-black text-sm uppercase tracking-widest text-muted-foreground">Canales de Origen</h3>
+        }
+        resolucionSlot={
+          <div className="grid gap-4 lg:grid-cols-12 items-start">
+            <div className="lg:col-span-7">
+              <ResolucionHumanaChart
+                totalValidos={casosValidos.length}
+                grupos={[
+                  { label: "< 1 hora", count: resLt1h, color: "bg-emerald-500", text: "text-emerald-500", casos: casosValidos.filter(c => c.minutos <= 60) },
+                  { label: "1 – 4 horas", count: res1_4h, color: "bg-amber-500", text: "text-amber-500", casos: casosValidos.filter(c => c.minutos > 60 && c.minutos <= 240) },
+                  { label: "4 – 8 horas", count: res4_8h, color: "bg-orange-500", text: "text-orange-500", casos: casosValidos.filter(c => c.minutos > 240 && c.minutos <= 480) },
+                  { label: "+8 horas", count: resGt8h, color: "bg-rose-500", text: "text-rose-500", casos: casosValidos.filter(c => c.minutos > 480) },
+                ]}
+                excluidos={{ count: casosExcluidosRes.length, casos: casosExcluidosRes }}
+                sinDatos={{ count: casosSinDatosRes.length, casos: casosSinDatosRes }}
+                sinAsignar={{
+                  count: casosSinAsig.length,
+                  casos: casosSinAsig.map(c => ({
+                    id: c.id,
+                    title: c.title || "Caso sin título",
+                    agente: "Sin asignar",
+                    cliente: getClienteNombre(c),
+                    created_at: c.created_at,
+                    closed_at: (c as any).closed_at || "",
+                    accepted_at: "",
+                    minutos: 0
+                  }))
+                }}
+                totalCasos={casosFiltrados.length}
+              />
             </div>
-            <div className="space-y-3">
-              {Object.entries(canales).length > 0 ? Object.entries(canales).sort(([,a],[,b]) => b - a).map(([canal, count]) => (
-                <div key={canal} className="space-y-1.5">
-                  <div className="flex justify-between items-center">
-                    <div className="flex items-center gap-2">
-                      <span className={`h-2 w-2 rounded-full bg-gradient-to-r ${canalColors[canal] || "from-muted-foreground to-muted-foreground"}`} />
-                      <span className="text-xs font-black uppercase tracking-wide">{canal}</span>
-                    </div>
-                    <div className="flex items-center gap-2">
-                      <span className="text-[10px] text-muted-foreground">{totalCasos > 0 ? Math.round((count / totalCasos) * 100) : 0}%</span>
-                      <span className="text-xs font-black tabular-nums text-brand-500">{count}</span>
-                    </div>
-                  </div>
-                  <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
-                    <div className={`h-full bg-gradient-to-r ${canalColors[canal] || "from-muted-foreground/40 to-muted-foreground/20"} rounded-full`} style={{ width: `${totalCasos > 0 ? (count / totalCasos) * 100 : 0}%` }} />
-                  </div>
+
+            <div className="lg:col-span-5 space-y-4">
+              {/* Canales */}
+              <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 shadow-xs space-y-3">
+                <div className="flex items-center gap-2">
+                  <div className="h-7 w-7 rounded-lg bg-brand-500/12 text-brand-600 dark:text-brand-400 grid place-items-center"><Activity className="h-3.5 w-3.5" /></div>
+                  <h3 className="font-bold text-xs uppercase tracking-wider text-muted-foreground">Canales de Origen</h3>
                 </div>
-              )) : <p className="text-xs text-muted-foreground italic">Sin datos por canal</p>}
+                <div className="space-y-2.5">
+                  {Object.entries(canales).length > 0 ? Object.entries(canales).sort(([,a],[,b]) => b - a).map(([canal, count]) => (
+                    <div key={canal} className="space-y-1">
+                      <div className="flex justify-between items-center">
+                        <div className="flex items-center gap-2">
+                          <span className={`h-2 w-2 rounded-full bg-gradient-to-r ${canalColors[canal] || "from-muted-foreground to-muted-foreground"}`} />
+                          <span className="text-xs font-bold uppercase tracking-wide">{canal}</span>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="text-[10px] text-muted-foreground">{totalCasos > 0 ? Math.round((count / totalCasos) * 100) : 0}%</span>
+                          <span className="text-xs font-black tabular-nums text-brand-600 dark:text-brand-400">{count}</span>
+                        </div>
+                      </div>
+                      <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
+                        <div className={`h-full bg-gradient-to-r ${canalColors[canal] || "from-muted-foreground/40 to-muted-foreground/20"} rounded-full`} style={{ width: `${totalCasos > 0 ? (count / totalCasos) * 100 : 0}%` }} />
+                      </div>
+                    </div>
+                  )) : <p className="text-xs text-muted-foreground italic">Sin datos por canal</p>}
+                </div>
+              </div>
+
+              {/* Resumen de Concurrencia y Resolución */}
+              <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 shadow-xs grid grid-cols-2 gap-3">
+                <div className="p-3 rounded-xl bg-muted/25 border border-border/50">
+                  <p className="text-[10px] font-bold uppercase text-muted-foreground">Simultáneos</p>
+                  <p className="text-xl font-black text-amber-600 dark:text-amber-400 tabular-nums mt-0.5">{avgConcurrentes}</p>
+                  <p className="text-[10px] text-muted-foreground">pico máx: {maxConcurrentes}</p>
+                </div>
+                <div className="p-3 rounded-xl bg-muted/25 border border-border/50">
+                  <p className="text-[10px] font-bold uppercase text-muted-foreground">Resolución Avg</p>
+                  <p className="text-xl font-black text-emerald-600 dark:text-emerald-400 tabular-nums mt-0.5">{avgTiempoResolucionGlobal > 0 ? formatSLA(avgTiempoResolucionGlobal) : "—"}</p>
+                  <p className="text-[10px] text-muted-foreground">{tiemposResolucionGlobal.length} casos válidos</p>
+                </div>
+              </div>
             </div>
           </div>
-
-          {/* Problemas por Agente */}
-          {topProblemas.length > 0 && (
-            <div className="lg:col-span-3 rounded-2xl border border-border bg-card p-6">
-              <div className="flex items-center justify-between gap-2 mb-5">
+        }
+        problemasSlot={
+          topProblemas.length > 0 ? (
+            <div className="rounded-2xl border border-border/60 bg-card p-4 sm:p-5 shadow-xs space-y-3.5">
+              <div className="flex items-center justify-between gap-2">
                 <div className="flex items-center gap-2">
-                  <div className="h-7 w-7 rounded-lg bg-emerald-500/10 text-emerald-500 grid place-items-center"><FileText className="h-3.5 w-3.5" /></div>
-                  <h3 className="font-black text-sm uppercase tracking-widest text-muted-foreground">Problemas por Agente</h3>
+                  <div className="h-7 w-7 rounded-lg bg-emerald-500/12 text-emerald-600 dark:text-emerald-400 grid place-items-center"><FileText className="h-3.5 w-3.5" /></div>
+                  <h3 className="font-bold text-xs uppercase tracking-wider text-muted-foreground">Top Problemas por Agente</h3>
                 </div>
-                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground shrink-0">
-                  {casosConAsig.length} casos
+                <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-muted text-muted-foreground">
+                  {casosConAsig.length} casos clasificados
                 </span>
               </div>
-              <div className="space-y-3">
+
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                 {topProblemas.map((p, i) => {
                   const pctTotal = casosConAsig.length > 0 ? Math.round((p.total / casosConAsig.length) * 100) : 0;
                   return (
-                    <div key={p.label} className="space-y-1.5">
-                      <div className="flex justify-between items-center gap-2">
+                    <div key={p.label} className="p-3 rounded-xl border border-border/60 bg-muted/15 space-y-2">
+                      <div className="flex items-center justify-between gap-2">
                         <div className="flex items-center gap-2 min-w-0">
-                          <span className="text-[10px] font-black text-muted-foreground w-4 shrink-0">#{i + 1}</span>
+                          <span className="text-[10px] font-black text-muted-foreground bg-card px-1.5 py-0.5 rounded border border-border/60">#{i + 1}</span>
                           <span className="text-xs font-bold uppercase tracking-wide truncate">{p.label}</span>
                         </div>
                         <div className="flex items-center gap-2 shrink-0">
-                          <span className="text-[10px] text-muted-foreground">{pctTotal}%</span>
-                          <span className="text-xs font-black tabular-nums text-emerald-500">{p.total}</span>
+                          <span className="text-[10px] text-muted-foreground font-mono">{pctTotal}%</span>
+                          <span className="text-xs font-black tabular-nums text-emerald-600 dark:text-emerald-400">{p.total}</span>
                         </div>
                       </div>
                       <div className="h-1.5 w-full bg-muted rounded-full overflow-hidden">
                         <div className="h-full bg-emerald-500 rounded-full" style={{ width: `${topProblemas[0].total > 0 ? (p.total / topProblemas[0].total) * 100 : 0}%` }} />
                       </div>
-                      <p className="text-[10px] text-muted-foreground leading-relaxed">
+                      <div className="flex flex-wrap gap-1 pt-0.5">
                         {p.agentesList.map((ag, idx) => {
-                          const agNombre = agenteMap[ag.email] || ag.email.split("@")[0] || "Sin agente";
+                          const agNombre = (agenteMap[ag.email] || ag.email.split("@")[0] || "Sin agente").split(" ")[0];
                           return (
-                            <span key={ag.email}>
-                              {idx > 0 && " · "}
-                              <span className={idx === 0 ? "font-bold text-foreground" : "font-medium"}>{agNombre}</span> ({ag.count})
+                            <span
+                              key={ag.email}
+                              className={`text-[10px] px-1.5 py-0.5 rounded-md border ${
+                                idx === 0
+                                  ? "bg-emerald-500/10 border-emerald-500/25 text-emerald-700 dark:text-emerald-400 font-bold"
+                                  : "bg-card border-border/60 text-muted-foreground"
+                              }`}
+                            >
+                              {agNombre} ({ag.count})
                             </span>
                           );
                         })}
-                      </p>
+                      </div>
                     </div>
                   );
                 })}
               </div>
             </div>
-          )}
-
-      </div>
+          ) : null
+        }
+      />
       </MessageVolumeTabs>
     </div>
   );
