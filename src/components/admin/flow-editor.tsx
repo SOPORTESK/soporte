@@ -48,6 +48,7 @@ import {
 } from "lucide-react";
 import { toast } from "sonner";
 import { TestBotChat } from "./test-bot-chat";
+import { SimpleFlowBuilder } from "./simple-flow-builder";
 
 // ─── Tipos de nodos del flujo ────────────────────────────────────────────────
 type FlowNodeData = {
@@ -266,8 +267,8 @@ export function FlowEditor() {
   const [flowName, setFlowName] = useState("Flujo WhatsApp por defecto");
   const [flowId, setFlowId] = useState<string | null>(null);
 
-  // Modo principal: "guided" (sencillo para cualquier usuario) vs "canvas" (pizarra avanzada)
-  const [editorMode, setEditorMode] = useState<"guided" | "canvas">("guided");
+  // Modo principal: "simple" (5 bloques a prueba de errores) vs "guided" / "canvas" (avanzado)
+  const [editorMode, setEditorMode] = useState<"simple" | "guided" | "canvas">("simple");
   const [showPalette, setShowPalette] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
   const [showAddMenu, setShowAddMenu] = useState(false);
@@ -648,6 +649,13 @@ export function FlowEditor() {
     );
   };
 
+  const updateMultipleNodeIds = (ids: string[], key: string, value: unknown) => {
+    const idSet = new Set(ids);
+    setNodes((nds) =>
+      nds.map((n) => (idSet.has(n.id) ? { ...n, data: { ...n.data, [key]: value } } : n))
+    );
+  };
+
   const addConnection = (sourceId: string, targetId: string, label?: string) => {
     if (!targetId || sourceId === targetId) return;
     const newEdge: Edge = {
@@ -733,14 +741,28 @@ export function FlowEditor() {
               aria-label="Nombre del flujo"
             />
             <p className="text-[11px] text-muted-foreground hidden sm:block">
-              {nodes.length} pasos configurados · Edición sencilla paso a paso
+              {editorMode === "simple"
+                ? "Configuración guiada en 5 bloques simples"
+                : `${nodes.length} pasos internos · Vista técnica`}
             </p>
           </div>
         </div>
 
         <div className="flex flex-wrap items-center gap-1.5 sm:gap-2">
-          {/* Selector Modo Guiado vs Pizarra */}
+          {/* Selector Modo Fácil vs Avanzado */}
           <div className="inline-flex items-center p-0.5 rounded-xl border border-border/70 bg-muted/40">
+            <button
+              type="button"
+              onClick={() => setEditorMode("simple")}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                editorMode === "simple"
+                  ? "bg-card text-foreground shadow-xs border border-border/60"
+                  : "text-muted-foreground hover:text-foreground"
+              }`}
+            >
+              <Sparkles className="h-3.5 w-3.5 text-brand-500" />
+              <span>Fácil</span>
+            </button>
             <button
               type="button"
               onClick={() => setEditorMode("guided")}
@@ -750,8 +772,8 @@ export function FlowEditor() {
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <LayoutList className="h-3.5 w-3.5 text-brand-500" />
-              <span>Asistente</span>
+              <LayoutList className="h-3.5 w-3.5" />
+              <span>Pasos</span>
             </button>
             <button
               type="button"
@@ -767,18 +789,20 @@ export function FlowEditor() {
             </button>
           </div>
 
-          <button
-            type="button"
-            onClick={() => setShowSettings(!showSettings)}
-            className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
-              showSettings
-                ? "bg-muted border-border text-foreground"
-                : "border-border/60 bg-background text-muted-foreground hover:text-foreground hover:bg-muted/50"
-            }`}
-          >
-            <Settings2 className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Tiempos</span>
-          </button>
+          {editorMode !== "simple" && (
+            <button
+              type="button"
+              onClick={() => setShowSettings(!showSettings)}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-xl text-xs font-bold border transition-colors cursor-pointer ${
+                showSettings
+                  ? "bg-muted border-border text-foreground"
+                  : "border-border/60 bg-background text-muted-foreground hover:text-foreground hover:bg-muted/50"
+              }`}
+            >
+              <Settings2 className="h-3.5 w-3.5" />
+              <span className="hidden sm:inline">Tiempos</span>
+            </button>
+          )}
 
           {editorMode === "canvas" && (
             <button
@@ -896,7 +920,19 @@ export function FlowEditor() {
       )}
 
       {/* ═══════════════════════════════════════════════════════════════════════
-          MODO 1 (DEFAULT): ASISTENTE GUIADO MAESTRO-DETALLE (SENCILLO Y CLARO)
+          MODO 0 (DEFAULT): MODO FÁCIL A PRUEBA DE ERRORES (5 BLOQUES)
+      ═══════════════════════════════════════════════════════════════════════ */}
+      {editorMode === "simple" && (
+        <SimpleFlowBuilder
+          nodes={nodes}
+          settings={settings}
+          onUpdateNodeIds={updateMultipleNodeIds}
+          onUpdateSettings={(patch) => setSettings((prev) => ({ ...prev, ...patch }))}
+        />
+      )}
+
+      {/* ═══════════════════════════════════════════════════════════════════════
+          MODO 1: ASISTENTE AVANZADO POR PASOS
       ═══════════════════════════════════════════════════════════════════════ */}
       {editorMode === "guided" && (
         <div className="flex-1 min-h-0 p-3 sm:p-5 overflow-y-auto">
