@@ -1468,37 +1468,37 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
 
   return (
     <div className="min-h-0 lg:h-full flex flex-col bg-background lg:overflow-hidden">
-      {/* ── HEADER PRINCIPAL PREMIUM ── */}
-      <div className="border-b border-border bg-card/60 backdrop-blur-md px-3.5 sm:px-6 py-3 sm:py-4 flex-shrink-0 flex flex-col md:flex-row md:items-center justify-between gap-3 sm:gap-4">
-        <div className="flex items-center gap-3">
-          <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white grid place-items-center shadow-md shadow-violet-600/20">
-            <Activity className="h-5 w-5" />
+      {/* ── HEADER COMPACTO SUITE DE AUDITORÍA ── */}
+      <div className="border-b border-border/70 bg-card/80 backdrop-blur-md px-3.5 sm:px-5 py-2.5 flex-shrink-0 flex flex-col xl:flex-row xl:items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="h-8 w-8 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white grid place-items-center shadow-sm shadow-violet-600/20 shrink-0">
+            <Activity className="h-4 w-4" />
           </div>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="text-base font-black text-foreground">Suite de Auditoría y Actividad</h1>
-              <span className="text-[10px] font-extrabold uppercase px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-400 border border-violet-500/30">
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h1 className="text-sm font-black text-foreground tracking-tight">Suite de Auditoría y Actividad</h1>
+              <span className="text-[9px] font-extrabold uppercase tracking-wider px-1.5 py-0.5 rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-400 border border-violet-500/25">
                 Enterprise
               </span>
             </div>
-            <p className="text-xs text-muted-foreground mt-0.5">
-              Monitoreo integral de espacios de trabajo, llamadas, mensajería y aplicaciones de escritorio.
+            <p className="text-[11px] text-muted-foreground truncate hidden sm:block">
+              Monitoreo en vivo de jornadas, aplicaciones, capturas y desempeño del equipo.
             </p>
           </div>
         </div>
 
-        {/* Controles de fecha, rango de tiempo y refresco */}
-        <div className="flex flex-wrap items-center gap-2.5">
-          {/* Selector de Modalidad Temporal: Día Único vs Rango */}
-          <div className="flex items-center p-0.5 rounded-xl border border-border bg-background shadow-sm">
+        {/* Controles de fecha, rango, atajos y auto-refresco en línea */}
+        <div className="flex flex-wrap items-center gap-1.5">
+          {/* Día único vs Rango */}
+          <div className="inline-flex items-center p-0.5 rounded-lg border border-border bg-muted/30">
             <button
               onClick={() => {
                 setDateRangeMode("single");
                 setSelectedEndDate(undefined);
               }}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
                 dateRangeMode === "single"
-                  ? "bg-violet-600 text-white shadow-sm"
+                  ? "bg-violet-600 text-white shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -1511,9 +1511,9 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
                   setSelectedEndDate(selectedDate);
                 }
               }}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all ${
+              className={`px-2 py-1 rounded-md text-[11px] font-bold transition-all cursor-pointer ${
                 dateRangeMode === "range"
-                  ? "bg-violet-600 text-white shadow-sm"
+                  ? "bg-violet-600 text-white shadow-xs"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
@@ -1521,9 +1521,9 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
             </button>
           </div>
 
-          {/* Selector de Fecha(s) */}
+          {/* Selector de fecha(s) */}
           {dateRangeMode === "single" ? (
-            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-border bg-background shadow-sm text-base sm:text-xs font-semibold">
+            <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-background text-xs font-semibold">
               <Calendar className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
               <input
                 type="date"
@@ -1532,67 +1532,50 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
                   setSelectedDate(e.target.value);
                   setSelectedEndDate(undefined);
                 }}
-                className="bg-transparent text-foreground focus:outline-none cursor-pointer text-base sm:text-xs"
+                className="bg-transparent text-foreground focus:outline-none cursor-pointer text-xs font-mono"
               />
             </div>
           ) : (
-            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 py-1.5 rounded-xl border border-border bg-background shadow-sm text-xs font-semibold w-full sm:w-auto">
-              <Calendar className="h-3.5 w-3.5 text-violet-400 shrink-0 hidden sm:inline" />
-              <span className="text-[10px] text-muted-foreground uppercase font-bold">Desde:</span>
+            <div className="flex flex-wrap sm:flex-nowrap items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-background text-xs font-semibold">
+              <Calendar className="h-3.5 w-3.5 text-violet-500 shrink-0 hidden sm:inline" />
               <input
                 type="date"
                 value={selectedDate}
                 onChange={(e) => setSelectedDate(e.target.value)}
-                className="bg-transparent text-foreground focus:outline-none cursor-pointer text-base sm:text-xs min-w-0 flex-1 sm:flex-none"
+                className="bg-transparent text-foreground focus:outline-none cursor-pointer text-xs font-mono"
               />
-              <span className="text-muted-foreground font-bold">→</span>
-              <span className="text-[10px] text-muted-foreground uppercase font-bold">Hasta:</span>
+              <span className="text-muted-foreground text-[11px]">→</span>
               <input
                 type="date"
                 value={selectedEndDate || selectedDate}
                 onChange={(e) => setSelectedEndDate(e.target.value)}
-                className="bg-transparent text-foreground focus:outline-none cursor-pointer text-base sm:text-xs min-w-0 flex-1 sm:flex-none"
+                className="bg-transparent text-foreground focus:outline-none cursor-pointer text-xs font-mono"
               />
             </div>
           )}
 
-          {/* Atajos Rápidos de Fechas */}
-          <div className="flex items-center gap-1 overflow-x-auto max-w-full scrollbar-none">
-            <button
-              onClick={() => handleSuiteDatePreset("hoy")}
-              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
-            >
-              Hoy
-            </button>
-            <button
-              onClick={() => handleSuiteDatePreset("ayer")}
-              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
-            >
-              Ayer
-            </button>
-            <button
-              onClick={() => handleSuiteDatePreset("7d")}
-              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
-            >
-              7d
-            </button>
-            <button
-              onClick={() => handleSuiteDatePreset("15d")}
-              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
-            >
-              15d
-            </button>
-            <button
-              onClick={() => handleSuiteDatePreset("mes")}
-              className="px-2.5 py-1.5 sm:px-2 sm:py-1 rounded-lg border border-border bg-background hover:bg-muted text-xs sm:text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors shrink-0"
-            >
-              Mes
-            </button>
+          {/* Atajos Rápidos */}
+          <div className="inline-flex items-center p-0.5 rounded-lg border border-border bg-muted/30">
+            {[
+              { id: "hoy", label: "Hoy" },
+              { id: "ayer", label: "Ayer" },
+              { id: "7d", label: "7d" },
+              { id: "15d", label: "15d" },
+              { id: "mes", label: "Mes" },
+            ].map((p) => (
+              <button
+                key={p.id}
+                onClick={() => handleSuiteDatePreset(p.id as any)}
+                className="px-2 py-1 rounded-md hover:bg-card text-[11px] font-semibold text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+              >
+                {p.label}
+              </button>
+            ))}
           </div>
 
-          {/* Selector de Auto-refresco */}
-          <div className="flex items-center gap-1 px-2 py-1 rounded-xl border border-border bg-background text-xs font-semibold text-muted-foreground">
-            <span className="text-[10px] uppercase font-bold text-muted-foreground/80 pl-1">Auto:</span>
+          {/* Selector Auto-refresco compacto */}
+          <div className="inline-flex items-center gap-0.5 p-0.5 rounded-lg border border-border bg-muted/30 text-[11px] font-semibold">
+            <span className="text-[10px] uppercase font-bold text-muted-foreground px-1.5 hidden sm:inline">Auto</span>
             {[
               { label: "15s", val: 15 },
               { label: "30s", val: 30 },
@@ -1602,10 +1585,10 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
               <button
                 key={opt.val}
                 onClick={() => setAutoRefreshSec(opt.val)}
-                className={`px-2 py-0.5 rounded-lg text-[11px] font-bold transition-colors ${
+                className={`px-1.5 py-1 rounded-md text-[10px] font-bold transition-colors cursor-pointer ${
                   autoRefreshSec === opt.val
-                    ? "bg-violet-600 text-white"
-                    : "hover:bg-muted text-muted-foreground"
+                    ? "bg-violet-600 text-white shadow-xs"
+                    : "hover:bg-card text-muted-foreground hover:text-foreground"
                 }`}
               >
                 {opt.label}
@@ -1620,88 +1603,91 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
               fetchTimeline();
             }}
             disabled={refreshing}
-            className="p-2 rounded-xl border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground transition-colors disabled:opacity-50"
+            className="h-7 w-7 rounded-lg border border-border bg-background hover:bg-muted text-muted-foreground hover:text-foreground grid place-items-center transition-colors disabled:opacity-50 cursor-pointer shrink-0"
             title="Refrescar datos ahora"
           >
-            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin text-violet-500" : ""}`} />
+            <RefreshCw className={`h-3.5 w-3.5 ${refreshing ? "animate-spin text-violet-500" : ""}`} />
           </button>
         </div>
       </div>
 
-      {/* ── BARRA HORIZONTAL DE COLABORADORES ── */}
-      <div className="border-b border-border bg-card/30 px-3.5 sm:px-6 py-2.5 flex-shrink-0 flex items-center gap-2 overflow-x-auto scrollbar-none">
-        <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground shrink-0 mr-1 flex items-center gap-1.5">
-          <Users className="h-3.5 w-3.5" /> Equipo:
-        </span>
+      {/* ── BARRA COMPACTA DE COLABORADORES + NAVEGACIÓN POR PESTAÑAS ── */}
+      <div className="border-b border-border/70 bg-muted/15 px-3.5 sm:px-5 py-2 flex-shrink-0 space-y-2">
+        {/* Selector de Equipo */}
+        <div className="flex items-center gap-1.5 overflow-x-auto scrollbar-none">
+          <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground shrink-0 mr-1 flex items-center gap-1">
+            <Users className="h-3 w-3" /> Equipo
+          </span>
 
-        {liveAgents.map((ag) => {
-          const isSelected = selectedAgent?.toLowerCase() === ag.email.toLowerCase();
-          const isOnline = ag.status === "active";
-          const isAway = ag.status === "away";
+          {liveAgents.map((ag) => {
+            const isSelected = selectedAgent?.toLowerCase() === ag.email.toLowerCase();
+            const isOnline = ag.status === "active";
+            const isAway = ag.status === "away";
 
-          return (
-            <button
-              key={ag.email}
-              onClick={() => setSelectedAgent(ag.email)}
-              className={`flex items-center gap-2 px-3 py-1.5 rounded-xl border text-xs font-semibold transition-all shrink-0 ${
-                isSelected
-                  ? "border-violet-500 bg-violet-500/15 text-violet-300 shadow-sm"
-                  : "border-border/60 bg-card hover:bg-muted/40 text-muted-foreground hover:text-foreground"
-              }`}
-            >
-              <span className="relative">
-                <Avatar src={ag.avatar_url} name={ag.name} className="h-5 w-5 text-[9px] font-black" />
-                <span
-                  className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border border-card ${
-                    isOnline ? "bg-emerald-500" : isAway ? "bg-amber-500" : "bg-zinc-400"
-                  }`}
-                />
-              </span>
-              <span className="truncate max-w-[130px]">{(ag.name || "Agente").split(" ")[0]}</span>
-              {ag.hasDesktopApp && (
-                <span title="Desktop App Conectada">
-                  <Laptop className="h-3 w-3 text-blue-400/80 shrink-0" />
+            return (
+              <button
+                key={ag.email}
+                onClick={() => setSelectedAgent(ag.email)}
+                className={`flex items-center gap-2 px-2.5 py-1 rounded-lg border text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                  isSelected
+                    ? "border-violet-600 bg-violet-600 text-white shadow-xs"
+                    : "border-border/70 bg-card hover:bg-muted/50 text-foreground/80 hover:text-foreground"
+                }`}
+              >
+                <span className="relative shrink-0">
+                  <Avatar src={ag.avatar_url} name={ag.name} size={22} className="text-[9px] font-black ring-1 ring-white/20" />
+                  <span
+                    className={`absolute -bottom-0.5 -right-0.5 h-2 w-2 rounded-full border ${
+                      isSelected ? "border-violet-600" : "border-card"
+                    } ${isOnline ? "bg-emerald-500" : isAway ? "bg-amber-400" : "bg-zinc-400"}`}
+                  />
                 </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
+                <span className="truncate max-w-[110px]">{(ag.name || "Agente").split(" ")[0]}</span>
+                {ag.hasDesktopApp && (
+                  <span title="Desktop App Conectada">
+                    <Laptop className={`h-3 w-3 shrink-0 ${isSelected ? "text-white/90" : "text-sky-500"}`} />
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
 
-      {/* ── NAVEGACIÓN POR PESTAÑAS ── */}
-      <div className="border-b border-border px-3.5 sm:px-6 flex-shrink-0 bg-card/20 flex items-center gap-1 overflow-x-auto scrollbar-none">
-        {[
-          { id: "live", label: "En Vivo & Resumen", icon: Activity },
-          { id: "apps", label: "Productividad & Apps", icon: Monitor },
-          { id: "analytics", label: "Analíticas & Estadísticas", icon: BarChart3 },
-          { id: "timeline", label: "Línea de Tiempo", icon: Clock },
-          { id: "screenshots", label: "Capturas de Pantalla", icon: Camera },
-          { id: "briefing", label: "Dictamen IA & Reportes", icon: Sparkles },
-        ].map((tab) => {
-          const Icon = tab.icon;
-          const isActive = activeTab === tab.id;
-          return (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id as any)}
-              className={`flex items-center gap-2 px-4 py-3 border-b-2 text-xs font-bold transition-all shrink-0 ${
-                isActive
-                  ? "border-violet-500 text-violet-400 bg-violet-500/5"
-                  : "border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/20"
-              }`}
-            >
-              <Icon className={`h-4 w-4 ${isActive ? "text-violet-400" : "text-muted-foreground"}`} />
-              {tab.label}
-            </button>
-          );
-        })}
+        {/* Navegación por pestañas estilo pill */}
+        <div className="flex items-center gap-1 p-1 rounded-xl border border-border/60 bg-background/80 overflow-x-auto scrollbar-none">
+          {[
+            { id: "live", label: "En Vivo", icon: Activity },
+            { id: "apps", label: "Apps & Productividad", icon: Monitor },
+            { id: "analytics", label: "Analíticas", icon: BarChart3 },
+            { id: "timeline", label: "Línea de Tiempo", icon: Clock },
+            { id: "screenshots", label: "Capturas", icon: Camera },
+            { id: "briefing", label: "Dictamen IA", icon: Sparkles },
+          ].map((tab) => {
+            const Icon = tab.icon;
+            const isActive = activeTab === tab.id;
+            return (
+              <button
+                key={tab.id}
+                onClick={() => setActiveTab(tab.id as any)}
+                className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all shrink-0 cursor-pointer ${
+                  isActive
+                    ? "bg-card text-violet-600 dark:text-violet-400 border border-border/70 shadow-xs"
+                    : "border border-transparent text-muted-foreground hover:text-foreground hover:bg-muted/40"
+                }`}
+              >
+                <Icon className={`h-3.5 w-3.5 ${isActive ? "text-violet-600 dark:text-violet-400" : "text-muted-foreground"}`} />
+                {tab.label}
+              </button>
+            );
+          })}
+        </div>
       </div>
 
       {/* ── CUERPO PRINCIPAL CON SCROLL ── */}
-      <div className="flex-1 overflow-y-auto p-3 sm:p-6 space-y-4 sm:space-y-6">
+      <div className="flex-1 overflow-y-auto p-3.5 sm:p-5 space-y-4">
         {/* PESTAÑA 1: EN VIVO & RESUMEN */}
         {activeTab === "live" && (
-          <div className="space-y-6">
+          <div className="space-y-4">
             <ActivityLivePulse
               agents={liveAgents}
               selectedAgent={selectedAgent}
@@ -1710,131 +1696,145 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
               targetDailyHours={targetDailyHours}
             />
 
-            {/* Banner Premium de Cumplimiento de Jornada Laboral */}
-            <div className="p-4 sm:p-5 rounded-2xl bg-card border border-border/70 shadow-sm relative overflow-hidden space-y-3">
-              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-                <div className="space-y-1">
+            {/* Banner Compacto de Cumplimiento de Jornada Laboral */}
+            <div className="p-4 rounded-xl bg-card border border-border/70 shadow-xs space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="space-y-0.5">
                   <div className="flex items-center gap-2 flex-wrap">
-                    <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/15 text-violet-400 border border-violet-500/30 flex items-center gap-1">
+                    <span className="text-[10px] font-black uppercase tracking-wider px-2 py-0.5 rounded-full bg-violet-500/12 text-violet-600 dark:text-violet-400 border border-violet-500/25 flex items-center gap-1">
                       <Briefcase className="h-3 w-3" /> Jornada Laboral
                     </span>
-                    <span className="text-xs font-bold text-foreground">
+                    <span className="text-xs font-black text-foreground">
                       {currentAgentObj?.name || selectedAgent}
                     </span>
                     <span className="text-[11px] text-muted-foreground font-mono">
                       ({selectedEndDate && selectedEndDate !== selectedDate ? `${selectedDate} al ${selectedEndDate}` : selectedDate})
                     </span>
                   </div>
-                  <p className="text-xs text-muted-foreground">
-                    Tiempo medido acumulado en chats, plataforma y labores manuales de taller vs. la jornada meta contratada.
+                  <p className="text-[11px] text-muted-foreground">
+                    Tiempo efectivo acumulado en plataforma, PC y labores manuales frente a la meta diaria.
                   </p>
                 </div>
 
-                <div className="flex items-center gap-3 self-end sm:self-center">
-                  <div className="text-right">
-                    <div className="flex items-baseline justify-end gap-1 font-mono">
-                      <span className="text-2xl font-black text-foreground">
-                        {Math.floor(agentDailyCompliance.workdayMinutes / 60)}h {(agentDailyCompliance.workdayMinutes % 60).toString().padStart(2, "0")}m
+                <div className="text-left sm:text-right shrink-0">
+                  <div className="flex items-baseline sm:justify-end gap-1 font-mono">
+                    <span className="text-xl font-black text-foreground">
+                      {Math.floor(agentDailyCompliance.workdayMinutes / 60)}h {(agentDailyCompliance.workdayMinutes % 60).toString().padStart(2, "0")}m
+                    </span>
+                    <span className="text-[11px] font-semibold text-muted-foreground">
+                      / {targetDailyHours.toFixed(1)}h meta
+                    </span>
+                  </div>
+                  <div className="flex items-center sm:justify-end gap-1.5 mt-0.5">
+                    {agentDailyCompliance.isCompleted ? (
+                      <span className="text-[11px] font-bold text-emerald-600 dark:text-emerald-400 flex items-center gap-1">
+                        <CheckCircle2 className="h-3.5 w-3.5" /> Meta cumplida ({agentDailyCompliance.percent}%)
                       </span>
-                      <span className="text-xs font-semibold text-muted-foreground">
-                        / {targetDailyHours.toFixed(1)}h meta
+                    ) : (
+                      <span className="text-[11px] font-bold text-sky-600 dark:text-sky-400 flex items-center gap-1">
+                        <Clock className="h-3.5 w-3.5" /> {agentDailyCompliance.percent}% ({Math.floor(agentDailyCompliance.deficitMinutes / 60)}h {agentDailyCompliance.deficitMinutes % 60}m restantes)
                       </span>
-                    </div>
-                    <div className="flex items-center justify-end gap-1.5 mt-0.5">
-                      {agentDailyCompliance.isCompleted ? (
-                        <span className="text-[11px] font-bold text-emerald-400 flex items-center gap-1">
-                          <CheckCircle2 className="h-3.5 w-3.5" /> Jornada Cumplida ({agentDailyCompliance.percent}%)
-                        </span>
-                      ) : (
-                        <span className="text-[11px] font-bold text-sky-400 flex items-center gap-1">
-                          <Clock className="h-3.5 w-3.5" /> {agentDailyCompliance.percent}% completado ({Math.floor(agentDailyCompliance.deficitMinutes / 60)}h {agentDailyCompliance.deficitMinutes % 60}m restantes de jornada)
-                        </span>
-                      )}
-                    </div>
+                    )}
                   </div>
                 </div>
               </div>
 
-              {/* Marcas de Entrada/Salida, Desglose Operativo y Control de Horas Extras */}
-              <div className="flex flex-wrap items-center justify-between gap-3 pt-2 border-t border-border/40 text-xs">
-                {/* 1. Registro explícito de Entrada, Salida y Desglose Operativo */}
-                <div className="flex items-center gap-2 font-mono flex-wrap">
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-400">
-                    <LogIn className="h-3.5 w-3.5" />
-                    <span className="text-[10px] uppercase font-sans font-bold text-emerald-500/80">Entrada:</span>
-                    <span className="font-bold">{agentDailyCompliance.firstLoginTime || "--:--"}</span>
+              {/* Barra de Progreso */}
+              <div className="h-2 w-full bg-muted/60 rounded-full overflow-hidden">
+                <div
+                  className={`h-full rounded-full transition-all duration-700 ${
+                    agentDailyCompliance.isCompleted
+                      ? "bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400"
+                      : "bg-gradient-to-r from-violet-600 via-indigo-500 to-violet-400"
+                  }`}
+                  style={{ width: `${Math.min(100, agentDailyCompliance.percent)}%` }}
+                />
+              </div>
+
+              {/* Marcas de Entrada/Salida, Desglose y Extras */}
+              <div className="flex flex-wrap items-center justify-between gap-2.5 pt-2 border-t border-border/50 text-[11px]">
+                <div className="flex items-center gap-1.5 font-mono flex-wrap">
+                  <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400">
+                    <LogIn className="h-3 w-3" />
+                    <span className="text-[10px] font-sans font-bold">Entrada</span>
+                    <span className="font-black">{agentDailyCompliance.firstLoginTime || "--:--"}</span>
                   </div>
                   {agentDailyCompliance.isShiftActive ? (
                     <div
-                      className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold shadow-sm shadow-emerald-500/10"
+                      className="flex items-center gap-1.5 px-2 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-bold"
                       title="Jornada en curso. Última actividad registrada en tiempo real."
                     >
                       <span className="relative flex h-2 w-2">
                         <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-400 opacity-75"></span>
                         <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-500"></span>
                       </span>
-                      <span className="text-[10px] uppercase font-sans font-bold text-emerald-400">En curso:</span>
-                      <span className="font-bold">{agentDailyCompliance.lastLogoutTime || "--:--"}</span>
+                      <span className="text-[10px] font-sans font-bold">En curso</span>
+                      <span className="font-black">{agentDailyCompliance.lastLogoutTime || "--:--"}</span>
                     </div>
                   ) : (
-                    <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-slate-500/10 border border-slate-500/20 text-slate-300">
-                      <LogOut className="h-3.5 w-3.5" />
-                      <span className="text-[10px] uppercase font-sans font-bold text-slate-400">Salida:</span>
-                      <span className="font-bold">{agentDailyCompliance.lastLogoutTime || "--:--"}</span>
+                    <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-muted/50 border border-border/60 text-muted-foreground">
+                      <LogOut className="h-3 w-3" />
+                      <span className="text-[10px] font-sans font-bold">Salida</span>
+                      <span className="font-bold text-foreground">{agentDailyCompliance.lastLogoutTime || "--:--"}</span>
                     </div>
                   )}
 
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-violet-500/15 border border-violet-500/30 text-violet-300 font-bold" title="Tiempo total de permanencia de la jornada transcurrido desde la hora de entrada">
-                    <Clock className="h-3.5 w-3.5 text-violet-400" />
-                    <span className="text-[10px] uppercase font-sans font-bold text-violet-400/80">Jornada:</span>
+                  <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-violet-500/10 border border-violet-500/25 text-violet-700 dark:text-violet-400 font-bold" title="Tiempo total de permanencia de la jornada transcurrido desde la hora de entrada">
+                    <Clock className="h-3 w-3" />
+                    <span className="text-[10px] font-sans">Jornada</span>
                     <span>{serverMetrics?.totalWorkdayTime || `${Math.floor(agentDailyCompliance.workdayMinutes / 60)}h ${agentDailyCompliance.workdayMinutes % 60}m`}</span>
                   </div>
 
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-300 font-bold">
-                    <Activity className="h-3.5 w-3.5 text-emerald-400" />
-                    <span className="text-[10px] uppercase font-sans font-bold text-emerald-400/80">Activo:</span>
+                  <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/25 text-emerald-700 dark:text-emerald-400 font-bold">
+                    <Activity className="h-3 w-3" />
+                    <span className="text-[10px] font-sans">Activo</span>
                     <span>{serverMetrics?.totalActiveTime || `${Math.floor(agentDailyCompliance.activeMinutes / 60)}h ${agentDailyCompliance.activeMinutes % 60}m`}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-muted/60 border border-border text-foreground">
-                    <Monitor className="h-3.5 w-3.5 text-sky-400" />
-                    <span className="text-[10px] uppercase font-sans font-bold text-muted-foreground">PC:</span>
+
+                  <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-muted/40 border border-border/60 text-foreground">
+                    <Monitor className="h-3 w-3 text-sky-500" />
+                    <span className="text-[10px] font-sans text-muted-foreground font-bold">PC</span>
                     <span className="font-bold">{serverMetrics?.pcWorkTime || agentDailyCompliance.pcWorkTime || "0m"}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-cyan-500/10 border border-cyan-500/20 text-cyan-400">
-                    <CheckCircle2 className="h-3.5 w-3.5" />
-                    <span className="text-[10px] uppercase font-sans font-bold text-cyan-500/80">Manuales (Taller):</span>
+
+                  <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-cyan-500/10 border border-cyan-500/25 text-cyan-700 dark:text-cyan-400">
+                    <CheckCircle2 className="h-3 w-3" />
+                    <span className="text-[10px] font-sans font-bold">Taller</span>
                     <span className="font-bold">{serverMetrics?.manualJustificationTime || agentDailyCompliance.manualJustificationTime || "0m"}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-300 font-bold">
-                    <Sandwich className="h-3.5 w-3.5 text-amber-400" />
-                    <span className="text-[10px] uppercase font-sans font-bold text-amber-400/80">Descansos:</span>
+
+                  <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-amber-500/10 border border-amber-500/25 text-amber-700 dark:text-amber-400 font-bold">
+                    <Sandwich className="h-3 w-3" />
+                    <span className="text-[10px] font-sans">Descanso</span>
                     <span>{serverMetrics?.totalBreakTime || agentDailyCompliance.breakTime || "0m"}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-teal-500/15 border border-teal-500/30 text-teal-300 font-bold">
-                    <Toilet className="h-3.5 w-3.5 text-teal-400" />
-                    <span className="text-[10px] uppercase font-sans font-bold text-teal-400/80">Sanitaria:</span>
+
+                  <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-teal-500/10 border border-teal-500/25 text-teal-700 dark:text-teal-400 font-bold">
+                    <Toilet className="h-3 w-3" />
+                    <span className="text-[10px] font-sans">Sanitaria</span>
                     <span>{serverMetrics?.totalSanitaryTime || agentDailyCompliance.sanitaryTime || "0m"}</span>
                   </div>
-                  <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-xl bg-rose-500/10 border border-rose-500/20 text-rose-300">
-                    <Clock className="h-3.5 w-3.5" />
-                    <span className="text-[10px] uppercase font-sans font-bold text-rose-400/80">Inactividad:</span>
-                    <span className="font-bold">{serverMetrics?.totalIdleTime || agentDailyCompliance.totalIdleTime || "0m"}</span>
+
+                  <div className="flex items-center gap-1 px-2 py-1 rounded-lg bg-rose-500/10 border border-rose-500/25 text-rose-700 dark:text-rose-400 font-bold">
+                    <Clock className="h-3 w-3" />
+                    <span className="text-[10px] font-sans">Inactivo</span>
+                    <span>{serverMetrics?.totalIdleTime || agentDailyCompliance.totalIdleTime || "0m"}</span>
                   </div>
                 </div>
 
-                {/* 2. Estado de Horas Extras y Acciones Administrativas */}
+                {/* Estado de Horas Extras y Acciones Administrativas */}
                 {agentDailyCompliance.overtimeMinutes > 0 ? (
-                  <div className="flex items-center gap-2 flex-wrap">
+                  <div className="flex items-center gap-1.5 flex-wrap">
                     {agentDailyCompliance.isOvertimeApproved ? (
-                      <span className="px-2.5 py-1 rounded-xl bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-bold flex items-center gap-1.5">
+                      <span className="px-2.5 py-1 rounded-lg bg-emerald-500/12 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 font-bold flex items-center gap-1.5">
                         <CheckCircle2 className="h-3.5 w-3.5" />
-                        Tiempo Extra Autorizado: +{Math.floor(agentDailyCompliance.overtimeMinutes / 60)}h {agentDailyCompliance.overtimeMinutes % 60}m
+                        Extra autorizado: +{Math.floor(agentDailyCompliance.overtimeMinutes / 60)}h {agentDailyCompliance.overtimeMinutes % 60}m
                       </span>
                     ) : (
-                      <div className="flex items-center gap-2">
-                        <span className="px-2.5 py-1 rounded-xl bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold flex items-center gap-1.5">
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <span className="px-2.5 py-1 rounded-lg bg-amber-500/12 border border-amber-500/30 text-amber-700 dark:text-amber-400 font-bold flex items-center gap-1.5">
                           <Clock className="h-3.5 w-3.5 animate-pulse" />
-                          Tiempo Extra Detectado (+{Math.floor(agentDailyCompliance.overtimeMinutes / 60)}h {agentDailyCompliance.overtimeMinutes % 60}m) — Topado a 10h (Sin autorizar)
+                          Extra (+{Math.floor(agentDailyCompliance.overtimeMinutes / 60)}h {agentDailyCompliance.overtimeMinutes % 60}m) sin autorizar
                         </span>
 
                         {isAdmin && (
@@ -1844,7 +1844,6 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
                               onClick={async () => {
                                 setReviewingOvertime(true);
                                 try {
-                                  // 1. Asegurar solicitud
                                   await fetch("/api/activity/overtime", {
                                     method: "POST",
                                     headers: { "Content-Type": "application/json" },
@@ -1857,7 +1856,6 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
                                       totalActiveMinutes: agentDailyCompliance.rawActiveMinutes,
                                     }),
                                   });
-                                  // 2. Aprobar solicitud
                                   const reqId = `ot-${(selectedAgent || "").toLowerCase().trim()}-${selectedDate}`;
                                   await fetch("/api/activity/overtime", {
                                     method: "POST",
@@ -1878,10 +1876,10 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
                                   setReviewingOvertime(false);
                                 }
                               }}
-                              className="px-2.5 py-1 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs flex items-center gap-1 shadow-sm transition-all"
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center gap-1 shadow-xs transition-all cursor-pointer"
                             >
-                              <CheckCircle2 className="h-3.5 w-3.5" />
-                              Autorizar Extra
+                              <CheckCircle2 className="h-3 w-3" />
+                              Autorizar
                             </button>
 
                             <button
@@ -1909,9 +1907,9 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
                                   setReviewingOvertime(false);
                                 }
                               }}
-                              className="px-2.5 py-1 rounded-xl bg-rose-600/80 hover:bg-rose-600 text-white font-bold text-xs flex items-center gap-1 transition-all"
+                              className="px-2.5 py-1 rounded-lg bg-rose-600/85 hover:bg-rose-600 text-white font-bold text-[11px] flex items-center gap-1 transition-all cursor-pointer"
                             >
-                              <XCircle className="h-3.5 w-3.5" />
+                              <XCircle className="h-3 w-3" />
                               Denegar
                             </button>
                           </div>
@@ -1921,59 +1919,45 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
                   </div>
                 ) : (
                   <span className="text-muted-foreground text-[11px]">
-                    Sin excedente de jornada en esta fecha.
+                    Sin excedente de jornada
                   </span>
                 )}
-              </div>
-
-              {/* Barra de Progreso Visual de la Jornada */}
-              <div className="space-y-1">
-                <div className="h-2.5 w-full bg-muted/40 rounded-full overflow-hidden p-0.5 border border-border/40">
-                  <div
-                    className={`h-full rounded-full transition-all duration-700 ${
-                      agentDailyCompliance.isCompleted
-                        ? "bg-gradient-to-r from-emerald-500 via-teal-400 to-emerald-400 shadow-sm shadow-emerald-500/30"
-                        : "bg-gradient-to-r from-violet-600 via-indigo-500 to-violet-400 shadow-sm shadow-violet-500/20"
-                    }`}
-                    style={{ width: `${Math.min(100, agentDailyCompliance.percent)}%` }}
-                  />
-                </div>
               </div>
             </div>
 
             {/* Vista rápida de bitácora consolidada de 5 minutos */}
-            <div className="p-5 rounded-2xl bg-card border border-border/70 shadow-sm space-y-3">
-              <div className="flex items-center justify-between">
+            <div className="p-4 rounded-xl bg-card border border-border/70 shadow-xs space-y-3">
+              <div className="flex items-center justify-between gap-2">
                 <div>
-                  <h3 className="text-sm font-bold text-foreground">Bitácora Operativa Consolidada (Intervalos de 5 min)</h3>
-                  <p className="text-[11px] text-muted-foreground">Trazabilidad cronológica de actividades y tareas continuas del colaborador</p>
+                  <h3 className="text-xs font-black text-foreground">Bitácora Operativa Consolidada (Intervalos de 5 min)</h3>
+                  <p className="text-[11px] text-muted-foreground">Trazabilidad cronológica de actividades del colaborador</p>
                 </div>
                 <button
                   onClick={() => setActiveTab("timeline")}
-                  className="text-xs font-bold text-violet-400 hover:text-violet-300 flex items-center gap-1 transition-colors"
+                  className="text-[11px] font-bold text-violet-600 dark:text-violet-400 hover:underline flex items-center gap-1 shrink-0 cursor-pointer"
                 >
-                  Ver auditoría detallada <ChevronRight className="h-3.5 w-3.5" />
+                  Ver auditoría completa <ChevronRight className="h-3.5 w-3.5" />
                 </button>
               </div>
 
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 max-h-[400px] overflow-y-auto pr-1">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-2.5 max-h-[360px] overflow-y-auto pr-1">
                 {liveConsolidatedBlocks.slice(0, 8).map((block) => {
                   const Icon = CATEGORY_ICONS[block.category] || Activity;
-                  const colorClass = CATEGORY_COLORS[block.category] || "text-zinc-400 bg-zinc-500/10 border-zinc-500/20";
+                  const colorClass = CATEGORY_COLORS[block.category] || "text-zinc-500 bg-zinc-500/10 border-zinc-500/20";
                   return (
                     <div
                       key={block.id}
-                      className="p-3.5 rounded-xl bg-muted/20 border border-border/50 hover:border-violet-500/30 transition-all flex items-start gap-3 text-xs"
+                      className="p-3 rounded-xl bg-muted/20 border border-border/50 hover:border-violet-500/30 transition-all flex items-start gap-2.5 text-xs"
                     >
-                      <div className={`p-2 rounded-xl border shrink-0 ${colorClass}`}>
-                        <Icon className="h-4 w-4" />
+                      <div className={`p-1.5 rounded-lg border shrink-0 ${colorClass}`}>
+                        <Icon className="h-3.5 w-3.5" />
                       </div>
                       <div className="flex-1 min-w-0">
-                        <p className="font-semibold text-foreground leading-relaxed text-justify">{block.narrative}</p>
-                        <div className="flex items-center gap-2 mt-2 text-[11px] text-muted-foreground font-mono flex-wrap">
+                        <p className="font-semibold text-foreground leading-snug text-xs">{block.narrative}</p>
+                        <div className="flex items-center gap-2 mt-1.5 text-[11px] text-muted-foreground font-mono flex-wrap">
                           <span className="font-bold text-foreground/80">{block.startTime} – {block.endTime}</span>
                           {block.manualTask && (
-                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 text-[10px] font-bold flex items-center gap-1">
+                            <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 border border-emerald-500/30 text-emerald-700 dark:text-emerald-400 text-[10px] font-bold flex items-center gap-1">
                               <Wrench className="h-2.5 w-2.5" /> {block.manualTask}
                             </span>
                           )}
