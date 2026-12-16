@@ -30,6 +30,7 @@ import {
   SEDES,
 } from "./garantias-types";
 import { copyGarantiaComprobantePng } from "./garantias-comprobante-png";
+import { createGarantiasClient } from "@/lib/supabase-garantias";
 import { toast } from "sonner";
 
 interface GarantiasCreateModalProps {
@@ -117,11 +118,24 @@ export function GarantiasCreateModal({
   }, [tipo, categoria]);
 
   React.useEffect(() => {
-    if (isOpen) {
-      refreshConsecutive();
-      const interval = setInterval(refreshConsecutive, 15000); // Polling de seguridad
-      return () => clearInterval(interval);
-    }
+    if (!isOpen) return;
+    refreshConsecutive();
+    const interval = setInterval(refreshConsecutive, 15000); // Polling de respaldo
+    const gClient = createGarantiasClient();
+    const ch = gClient
+      .channel("create_modal_consecutive_sync")
+      .on(
+        "postgres_changes",
+        { event: "*", schema: "public", table: "garantias" },
+        () => {
+          refreshConsecutive();
+        }
+      )
+      .subscribe();
+    return () => {
+      clearInterval(interval);
+      gClient.removeChannel(ch);
+    };
   }, [isOpen, refreshConsecutive]);
 
   // 2. Búsqueda en inventario con debounce

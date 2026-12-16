@@ -1,5 +1,12 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createGarantiasServiceClient, GarantiaRecord, sanitizeGarantiasPayload } from "@/lib/supabase-garantias";
+import {
+  buildGarantiaBoletaString,
+  computeNextGarantiaConsecutive,
+  createGarantiasServiceClient,
+  GarantiaRecord,
+  getBoletaVariantsForConsecutive,
+  sanitizeGarantiasPayload,
+} from "@/lib/supabase-garantias";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { cacheDelete } from "@/lib/supabase/cache";
@@ -101,64 +108,43 @@ export async function POST(req: NextRequest) {
 
     const nombreCompleto = agent ? [agent.nombre, agent.apellido].filter(Boolean).join(" ") : user.email?.split("@")[0] || "Técnico";
 
-    // Función auxiliar para calcular consecutivo fresco igual que el titular
-    const fetchNextConsecutive = async (): Promise<number> => {
-      const { data: recentRows } = await client
-        .from("garantias")
-        .select("boleta, numero_consecutivo")
-        .order("fecha_creacion", { ascending: false })
-        .limit(120);
-
-      let maxNum = 29178;
-      if (recentRows && recentRows.length > 0) {
-        const modern = recentRows.filter(r => /^(GNC|TNC|G|T|NC)/i.test(String(r.boleta || "").trim()));
-        const nums = modern.map(r => {
-          const match = String(r.boleta || "").match(/(\d+)$/);
-          return match ? parseInt(match[1], 10) : 0;
-        }).filter(n => n > 0 && n < 200000);
-
-        if (nums.length > 0) {
-          maxNum = Math.max(...nums);
-        }
-      }
-      return maxNum + 1;
-    };
-
-    // Función auxiliar para prefijo de boleta idéntico al titular
-    const buildBoletaString = (tipo: string, categoria: string, num: number) => {
-      let p = tipo === "salida_definitiva" ? "G" : tipo === "salida_temporal" ? "T" : "";
-      const cat = String(categoria || "").toLowerCase();
-      const esNC = cat.includes("nota_credito");
-      if (esNC) p = p ? p + "NC" : "NC";
-      return p ? `${p}${num}` : String(num);
-    };
-
     const sanitizedFields = sanitizeGarantiasPayload(payload);
 
     let attempts = 0;
-    const maxAttempts = 5;
+    const maxAttempts = 6;
     let lastError: any = null;
     let savedRecord: any = null;
     let forcedNum = payload.numero_consecutivo || null;
     let forcedBoleta = payload.boleta || null;
 
+    const findConsecutiveCollision = async (num: number, excludeId?: string) => {
+      const variants = getBoletaVariantsForConsecutive(num);
+      let q = client
+        .from("garantias")
+        .select("id, fecha_creacion")
+        .or(`numero_consecutivo.eq.${num},boleta.in.(${variants.join(",")})`)
+        .order("fecha_creacion", { ascending: true })
+        .limit(5);
+      if (excludeId) {
+        q = q.neq("id", excludeId);
+      }
+      const { data } = await q;
+      return data || [];
+    };
+
     while (attempts < maxAttempts && !savedRecord) {
       attempts++;
-      const nextNum = forcedNum || (await fetchNextConsecutive());
-      const boletaStr = forcedBoleta || buildBoletaString(payload.tipo || "", payload.categoria || "", nextNum);
+      const nextNum = Number(forcedNum) || (await computeNextGarantiaConsecutive(client));
+      const boletaStr =
+        forcedBoleta || buildGarantiaBoletaString(payload.tipo || "", payload.categoria || "", nextNum);
 
-      // Verificación previa contra colisión concurrente con el sistema original (incluso sin constraint único)
-      const { data: existingMatch } = await client
-        .from("garantias")
-        .select("id")
-        .or(`numero_consecutivo.eq.${nextNum},boleta.eq.${boletaStr}`)
-        .limit(1);
-
-      if (existingMatch && existingMatch.length > 0) {
+      // Verificación previa contra colisión con cualquier prefijo (G, T, GNC, TNC, NC) en ambos sistemas
+      const existingMatch = await findConsecutiveCollision(nextNum);
+      if (existingMatch.length > 0) {
         console.warn(`[garantias POST] Consecutivo ${nextNum} (${boletaStr}) ya existe en BD central. Recalculando (${attempts}/${maxAttempts})...`);
         forcedNum = null;
         forcedBoleta = null;
-        await new Promise(res => setTimeout(res, 75 * attempts));
+        await new Promise((res) => setTimeout(res, 75 * attempts));
         continue;
       }
 
@@ -177,7 +163,31 @@ export async function POST(req: NextRequest) {
         .single();
 
       if (!error && data) {
-        savedRecord = data;
+        // Verificación post-inserción ante colisión simultánea en el mismo milisegundo entre sistemas
+        const sameNumRows = await findConsecutiveCollision(nextNum);
+        if (sameNumRows.length > 1 && sameNumRows[0].id !== data.id) {
+          console.warn(`[garantias POST] Colisión simultánea detectada tras insertar #${nextNum}. Reasignando consecutivo único...`);
+          let reassigned: any = null;
+          for (let rTry = 1; rTry <= 4; rTry++) {
+            const freshNum = await computeNextGarantiaConsecutive(client);
+            const freshCollision = await findConsecutiveCollision(freshNum, data.id);
+            if (freshCollision.length > 0) continue;
+            const freshBoleta = buildGarantiaBoletaString(payload.tipo || "", payload.categoria || "", freshNum);
+            const { data: updatedRec, error: updErr } = await client
+              .from("garantias")
+              .update({ numero_consecutivo: freshNum, boleta: freshBoleta })
+              .eq("id", data.id)
+              .select()
+              .single();
+            if (!updErr && updatedRec) {
+              reassigned = updatedRec;
+              break;
+            }
+          }
+          savedRecord = reassigned || data;
+        } else {
+          savedRecord = data;
+        }
         break;
       }
 
@@ -186,7 +196,7 @@ export async function POST(req: NextRequest) {
         console.warn(`[garantias POST] Colisión detectada en consecutivo ${nextNum}. Reintentando (${attempts}/${maxAttempts})...`);
         forcedNum = null;
         forcedBoleta = null;
-        await new Promise(res => setTimeout(res, 75 * attempts));
+        await new Promise((res) => setTimeout(res, 75 * attempts));
         lastError = error;
         continue;
       }

@@ -666,30 +666,52 @@ async function checkGarantias(checks: IntegrityCheck[]) {
     detail: `Control de Calidad evalúa ${devValidos.length} boletas con fecha DEV válida y excluye automáticamente ${devPreFecha} registro(s) con fecha DEV ERP previa a la digitación.`,
   });
 
-  // 5. Integridad de Boletas, Consecutivos y Colisiones Modernas
+  // 5. Integridad de Boletas, Consecutivos y Colisiones entre Sistemas
   const sinBoletaOFecha = all.filter(
     (r) => (!r.boleta && !r.numero_consecutivo) || !r.fecha_creacion
   ).length;
-  const modernBoletaCounts = new Map<string, number>();
+  const activeBoletaCounts = new Map<string, number>();
+  const activeNumCounts = new Map<number, string[]>();
+  const legacyBoletaCounts = new Map<string, number>();
+  const legacyNumCounts = new Map<number, string[]>();
+
   for (const r of all) {
     const b = String(r.boleta || "").trim();
-    const n = Number(r.numero_consecutivo || 0);
-    if (b && n >= 29400 && n < 200000) {
-      modernBoletaCounts.set(b, (modernBoletaCounts.get(b) || 0) + 1);
+    const matchNum = b.match(/^(?:GNC|TNC|G|T|NC)(\d+)$/i);
+    const parsedNum = matchNum ? parseInt(matchNum[1], 10) : 0;
+    const nCol = Number(r.numero_consecutivo || 0);
+    const n = nCol > 0 && nCol < 200000 ? nCol : parsedNum > 0 && parsedNum < 200000 ? parsedNum : 0;
+
+    if (n >= 29420 && n < 200000) {
+      if (b) activeBoletaCounts.set(b, (activeBoletaCounts.get(b) || 0) + 1);
+      const list = activeNumCounts.get(n) || [];
+      list.push(b || String(n));
+      activeNumCounts.set(n, list);
+    } else if (n >= 29179 && n < 29420) {
+      if (b) legacyBoletaCounts.set(b, (legacyBoletaCounts.get(b) || 0) + 1);
+      const list = legacyNumCounts.get(n) || [];
+      list.push(b || String(n));
+      legacyNumCounts.set(n, list);
     }
   }
-  const modernCollisions = Array.from(modernBoletaCounts.entries()).filter(([, c]) => c > 1);
-  const integridadCamposOk = sinBoletaOFecha === 0 && modernCollisions.length === 0;
+
+  const activeBoletaDup = Array.from(activeBoletaCounts.entries()).filter(([, c]) => c > 1);
+  const activeNumDup = Array.from(activeNumCounts.entries()).filter(([, arr]) => arr.length > 1);
+  const legacyBoletaDupCount = Array.from(legacyBoletaCounts.values()).filter((c) => c > 1).length;
+  const legacyNumDupCount = Array.from(legacyNumCounts.values()).filter((arr) => arr.length > 1).length;
+
+  const activeColCount = activeBoletaDup.length + activeNumDup.length;
+  const integridadCamposOk = sinBoletaOFecha === 0 && activeColCount === 0;
 
   checks.push({
     id: "garantias_integridad_campos",
     label: "Garantías: Integridad de boletas, fechas y unicidad de consecutivos",
-    status: modernCollisions.length > 0 ? "error" : sinBoletaOFecha > 0 ? "warning" : "ok",
-    expected: "100% con boleta/fecha y 0 colisiones de consecutivo moderno (>= 29400)",
-    actual: `${totalFilas - sinBoletaOFecha}/${totalFilas} completos · ${modernCollisions.length} colisión(es) moderna(s)`,
+    status: activeColCount > 0 ? "error" : sinBoletaOFecha > 0 ? "warning" : "ok",
+    expected: "100% con boleta/fecha y 0 consecutivos repetidos (>= #29420)",
+    actual: `${totalFilas - sinBoletaOFecha}/${totalFilas} completos · ${activeColCount} colisión(es) activa(s) · ${legacyNumDupCount} hist. (<#29420)`,
     detail: integridadCamposOk
-      ? `Todos los registros (${totalFilas}) tienen identificador, fecha válida y cero colisiones de consecutivos recientes.`
-      : `Detectados ${sinBoletaOFecha} registro(s) sin boleta/fecha y ${modernCollisions.length} colisión(es) reciente(s): ${modernCollisions.map(([b, c]) => `${b} (${c}x)`).join(", ")}.`,
+      ? `Cero colisiones activas desde #29420 (${totalFilas}/${totalFilas} con boleta/fecha). Históricos previos a #29420 detectados: ${legacyBoletaDupCount} boleta(s) y ${legacyNumDupCount} consecutivo(s) repetidos entre prefijos.`
+      : `Alerta crítica: ${sinBoletaOFecha} registro(s) sin boleta/fecha y colisión activa en consecutivos recientes (>= #29420): ${[...activeBoletaDup.map(([b, c]) => `${b} (${c}x)`), ...activeNumDup.map(([n, arr]) => `#${n} (${arr.join("/")})`)].join(", ")}.`,
   });
 
   // 6. Auditoría Cruzada entre Ambos Sistemas: Garantías (BD Central) <-> Soporte (sek_cases)

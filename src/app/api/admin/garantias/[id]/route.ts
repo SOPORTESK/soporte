@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createGarantiasServiceClient, sanitizeGarantiasPayload } from "@/lib/supabase-garantias";
+import { createGarantiasServiceClient, getBoletaVariantsForConsecutive, sanitizeGarantiasPayload } from "@/lib/supabase-garantias";
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { cacheDelete } from "@/lib/supabase/cache";
@@ -88,6 +88,39 @@ export async function PATCH(req: NextRequest, { params }: { params: { id: string
 
     const now = new Date().toISOString();
     const sanitizedBody = sanitizeGarantiasPayload(body, { allowBoletaEdit: true });
+
+    // Si se edita manualmente la boleta o el consecutivo, impedir duplicados en ambos sistemas
+    const editedNum = sanitizedBody.numero_consecutivo ? Number(sanitizedBody.numero_consecutivo) : null;
+    const editedBoleta = sanitizedBody.boleta ? String(sanitizedBody.boleta).trim() : null;
+    if (editedNum && editedNum > 0 && editedNum < 200000) {
+      const variants = getBoletaVariantsForConsecutive(editedNum);
+      const { data: dupRows } = await client
+        .from("garantias")
+        .select("id, boleta")
+        .neq("id", params.id)
+        .or(`numero_consecutivo.eq.${editedNum},boleta.in.(${variants.join(",")})`)
+        .limit(1);
+      if (dupRows && dupRows.length > 0) {
+        return NextResponse.json(
+          { error: `El consecutivo #${editedNum} ya está asignado a la boleta ${dupRows[0].boleta}.` },
+          { status: 409 }
+        );
+      }
+    } else if (editedBoleta) {
+      const { data: dupBol } = await client
+        .from("garantias")
+        .select("id, boleta")
+        .neq("id", params.id)
+        .eq("boleta", editedBoleta)
+        .limit(1);
+      if (dupBol && dupBol.length > 0) {
+        return NextResponse.json(
+          { error: `La boleta ${editedBoleta} ya existe en la base de datos.` },
+          { status: 409 }
+        );
+      }
+    }
+
     const updatePayload: Record<string, any> = {
       ...sanitizedBody,
       fecha_modificacion: now,

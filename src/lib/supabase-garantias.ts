@@ -149,3 +149,58 @@ export async function fetchAllGarantiasRecords<T = GarantiaRecord>(
   }
   return rows;
 }
+
+/** Calcula el prefijo oficial de boleta idéntico al sistema original */
+export function buildGarantiaBoletaString(tipo: string, categoria: string, num: number): string {
+  let p = tipo === "salida_definitiva" ? "G" : tipo === "salida_temporal" ? "T" : "";
+  const esNC = String(categoria || "").toLowerCase().includes("nota_credito");
+  if (esNC) p = p ? p + "NC" : "NC";
+  return p ? `${p}${num}` : String(num);
+}
+
+/** Variantes posibles de boleta para un mismo número consecutivo en ambos sistemas */
+export function getBoletaVariantsForConsecutive(num: number): string[] {
+  return [String(num), `G${num}`, `T${num}`, `GNC${num}`, `TNC${num}`, `NC${num}`];
+}
+
+/** Calcula el siguiente consecutivo único leyendo tanto numero_consecutivo como boleta */
+export async function computeNextGarantiaConsecutive(
+  client: ReturnType<typeof createGarantiasServiceClient>
+): Promise<number> {
+  const [{ data: byConsec, error: cErr }, { data: byRecent, error: rErr }] = await Promise.all([
+    client
+      .from("garantias")
+      .select("boleta, numero_consecutivo")
+      .lt("numero_consecutivo", 200000)
+      .order("numero_consecutivo", { ascending: false })
+      .limit(80),
+    client
+      .from("garantias")
+      .select("boleta, numero_consecutivo")
+      .order("fecha_creacion", { ascending: false })
+      .limit(120),
+  ]);
+
+  if (cErr && rErr) {
+    throw new Error(cErr.message || rErr.message);
+  }
+
+  let maxNum = 29178;
+  const combined = [...(byConsec || []), ...(byRecent || [])];
+  for (const r of combined) {
+    const numCol = Number((r as any)?.numero_consecutivo || 0);
+    if (Number.isFinite(numCol) && numCol > maxNum && numCol < 200000) {
+      maxNum = numCol;
+    }
+    const rawBol = String((r as any)?.boleta || "").trim();
+    if (/^(GNC|TNC|G|T|NC)/i.test(rawBol)) {
+      const m = rawBol.match(/(\d+)$/);
+      const parsed = m ? parseInt(m[1], 10) : 0;
+      if (parsed > maxNum && parsed < 200000) {
+        maxNum = parsed;
+      }
+    }
+  }
+
+  return maxNum + 1;
+}
