@@ -64,7 +64,10 @@ async function broadcastCaseEvent(payload) {
   }
 }
 
-const SETTINGS_TTL_MS = 180_000;
+const SETTINGS_TTL_MS = 60_000;
+const PRE_WARNING_LEAD_MS = 2 * 60 * 1000;
+const DEFAULT_PRE_WARNING_MESSAGE =
+  "Estimado cliente, si no recibimos respuesta de su parte durante los próximos 2 minutos, daremos por finalizada esta conversación.\n\nRecuerde que puede contactarnos nuevamente cuando lo necesite. Con gusto le atenderemos.";
 let settingsCache = null;
 let offlineUntilMs = 0;
 let offlineBackoffMs = 15_000;
@@ -103,7 +106,9 @@ async function getAutoCloseSettings() {
   const config = {
     enabled: false,
     inactivity_minutes: 20,
-    close_message: "Al no haber recibido respuesta, procederemos a cerrar esta conversación. Si necesita asistencia adicional, puede contactarnos nuevamente y con gusto le atenderemos. ¡Que tenga un excelente día!"
+    close_message: "Al no haber recibido respuesta, procederemos a cerrar esta conversación. Si necesita asistencia adicional, puede contactarnos nuevamente y con gusto le atenderemos. ¡Que tenga un excelente día!",
+    pre_warning_enabled: true,
+    pre_warning_message: DEFAULT_PRE_WARNING_MESSAGE,
   };
 
   const dailyClose = {
@@ -121,6 +126,12 @@ async function getAutoCloseSettings() {
           config.enabled = parsed.local_enabled !== undefined ? Boolean(parsed.local_enabled) : Boolean(parsed.enabled);
           config.inactivity_minutes = Number(parsed.inactivity_minutes) || 20;
           config.close_message = parsed.close_message || config.close_message;
+          config.pre_warning_enabled =
+            parsed.pre_warning_enabled !== undefined ? Boolean(parsed.pre_warning_enabled) : true;
+          config.pre_warning_message =
+            typeof parsed.pre_warning_message === "string" && parsed.pre_warning_message.trim()
+              ? parsed.pre_warning_message.trim()
+              : DEFAULT_PRE_WARNING_MESSAGE;
         } else if (row.key === "daily_close_config" && parsed) {
           dailyClose.enabled = parsed.local_enabled !== undefined ? Boolean(parsed.local_enabled) : Boolean(parsed.enabled);
           dailyClose.close_time = parsed.close_time || "17:15";
@@ -197,6 +208,10 @@ async function runAutoClose() {
 
     const now = Date.now();
     const thresholdMs = config.inactivity_minutes * 60 * 1000;
+    const earlyThresholdMs =
+      config.pre_warning_enabled && thresholdMs > PRE_WARNING_LEAD_MS
+        ? thresholdMs - PRE_WARNING_LEAD_MS
+        : thresholdMs;
 
     // Filtrar qué casos realmente requieren descargar histcliente/histtecnico
     const prepared = [];
@@ -224,16 +239,21 @@ async function runAutoClose() {
       if (!shouldCloseByDayEnd) {
         if (caso.auto_close_paused || isSaliente || !config.enabled) continue;
 
-        // Optimización egress: si last_message_at reciente ni siquiera se acerca al umbral, omitir descarga de historial
+        // Optimización egress: si last_message_at reciente ni siquiera se acerca al umbral de aviso/cierre, omitir descarga de historial
+        // Si lo último guardado fue el propio pre-aviso, medir contra pre_close_warning_ref_ms para no retrasar el cierre final
         const lmMs = caso.last_message_at ? new Date(caso.last_message_at).getTime() : 0;
         const accMs = caso.accepted_at ? new Date(caso.accepted_at).getTime() : 0;
-        const recentActivityMs = Math.max(isNaN(lmMs) ? 0 : lmMs, isNaN(accMs) ? 0 : accMs);
-        if (recentActivityMs > 0 && (now - recentActivityMs) < Math.max(0, thresholdMs - 60_000)) {
+        const warnAtMs = clienteObj?.pre_close_warning_at ? new Date(clienteObj.pre_close_warning_at).getTime() : 0;
+        const warnRefMs = Number(clienteObj?.pre_close_warning_ref_ms || 0);
+        const hasActivityAfterWarn = warnAtMs > 0 && lmMs > warnAtMs + 5000;
+        const effectiveLmMs = warnAtMs > 0 && !hasActivityAfterWarn && warnRefMs > 0 ? warnRefMs : lmMs;
+        const recentActivityMs = Math.max(isNaN(effectiveLmMs) ? 0 : effectiveLmMs, isNaN(accMs) ? 0 : accMs);
+        if (recentActivityMs > 0 && (now - recentActivityMs) < Math.max(0, earlyThresholdMs - 45_000)) {
           continue;
         }
 
         // Si el estado y updated_at no han cambiado desde que verificamos que el cliente está esperando al agente, omitir
-        const skipKey = `${caso.updated_at || ""}|${caso.last_message_at || ""}|${caso.estado}|${thresholdMs}|${isReopen}`;
+        const skipKey = `${caso.updated_at || ""}|${caso.last_message_at || ""}|${caso.estado}|${thresholdMs}|${config.pre_warning_enabled}|${isReopen}`;
         const cachedSkip = evalSkipCache.get(String(caso.id));
         if (cachedSkip && cachedSkip.key === skipKey && (now - cachedSkip.ts) < 15 * 60 * 1000) {
           continue;
@@ -350,10 +370,10 @@ async function runAutoClose() {
       if (caso.auto_close_paused) continue;
       if (isSaliente) continue;
 
-      // 3. CIERRE POR INACTIVIDAD SEGÚN TIEMPO CONFIGURADO EN EL PANEL
+      // 3. CIERRE POR INACTIVIDAD Y AVISO PREVIO (2 MIN ANTES) SEGÚN TIEMPO CONFIGURADO EN EL PANEL
       if (!config.enabled) continue;
 
-      const skipKey = `${caso.updated_at || ""}|${caso.last_message_at || ""}|${caso.estado}|${thresholdMs}|${isReopen}`;
+      const skipKey = `${caso.updated_at || ""}|${caso.last_message_at || ""}|${caso.estado}|${thresholdMs}|${config.pre_warning_enabled}|${isReopen}`;
 
       const clientMsgs = (caso.histcliente || []).filter(m => m?.time && m?.role === "user");
       const agentMsgs = (caso.histtecnico || []).filter(m => m?.time && m?.role !== "nota");
@@ -384,95 +404,122 @@ async function runAutoClose() {
       });
 
       const lastMsg = allMsgs[allMsgs.length - 1];
-      if (!lastMsg) {
+      if (!lastMsg || lastMsg.isClient) {
         evalSkipCache.set(String(caso.id), { key: skipKey, ts: now });
         continue;
       }
 
-      // Si el último mensaje fue del cliente, el cliente está esperando respuesta -> NO cerrar
-      if (lastMsg.isClient) {
-        evalSkipCache.set(String(caso.id), { key: skipKey, ts: now });
-        continue;
-      }
-
-      // Debe haber al menos una respuesta del agente humano (no solo IA de bienvenida)
-      const hasHumanAgent = agentMsgs.some(m => m.role === "tecnico" && m.author !== "Soporte Sekunet");
+      // Debe haber al menos una respuesta del agente humano (no solo IA de bienvenida ni aviso previo)
+      const hasHumanAgent = agentMsgs.some(
+        m => m.role === "tecnico" && m.author !== "Soporte Sekunet" && !m.is_pre_close_warning
+      );
       if (!hasHumanAgent && caso.estado !== "ia_atendiendo") {
         evalSkipCache.set(String(caso.id), { key: skipKey, ts: now });
         continue;
       }
 
-      // Tiempo transcurrido desde el último mensaje del agente
-      const lastAgentTime = new Date(lastMsg.time).getTime();
-      const effectiveLastTime = Math.max(lastAgentTime, caso.accepted_at ? new Date(caso.accepted_at).getTime() : 0);
+      // Calcular tiempo desde el último mensaje REAL del agente (ignorando avisos previos automáticos)
+      const nonWarningMsgs = allMsgs.filter(m => !m.is_pre_close_warning);
+      const lastRealMsg = nonWarningMsgs[nonWarningMsgs.length - 1];
+      if (!lastRealMsg || lastRealMsg.isClient) {
+        evalSkipCache.set(String(caso.id), { key: skipKey, ts: now });
+        continue;
+      }
+
+      const lastRealAgentTime = new Date(lastRealMsg.time).getTime();
+      const acceptedAtMs = caso.accepted_at ? new Date(caso.accepted_at).getTime() : 0;
+      const effectiveLastTime = Math.max(
+        isNaN(lastRealAgentTime) ? 0 : lastRealAgentTime,
+        isNaN(acceptedAtMs) ? 0 : acceptedAtMs
+      );
+      if (effectiveLastTime <= 0) continue;
+
       const elapsed = now - effectiveLastTime;
+      const activeThresholdMs = isReopen ? Math.max(thresholdMs * 2, 60 * 60 * 1000) : thresholdMs;
+      const activeWarningThresholdMs =
+        config.pre_warning_enabled && activeThresholdMs > PRE_WARNING_LEAD_MS
+          ? activeThresholdMs - PRE_WARNING_LEAD_MS
+          : null;
 
-      // Si es un caso reabierto (re-open):
-      // Se le da mayor margen de atención durante la jornada (mínimo 60 min),
-      // pero si transcurre ese tiempo sin actividad de ninguna parte, se auto-cierra para no quedar abandonado.
-      if (isReopen) {
-        const reopenGraceMs = Math.max(thresholdMs * 2, 60 * 60 * 1000);
-        if (effectiveLastTime > 0 && elapsed >= reopenGraceMs) {
-          const msg = config.close_message;
-          const entry = { role: "tecnico", content: msg, time: new Date().toISOString(), author: "Soporte Sekunet" };
-          const newHist = [...(caso.histtecnico || []), entry];
+      const warningSentInCurrentTurn = allMsgs.some((m) => {
+        if (!m.is_pre_close_warning) return false;
+        const t = new Date(m.time).getTime();
+        return !isNaN(t) && t >= lastRealAgentTime;
+      });
 
-          const { data: updated } = await supabase
-            .from("sek_cases")
-            .update({
-              estado: "cerrado",
-              closed_at: new Date().toISOString(),
-              histtecnico: newHist,
-              last_message_at: new Date().toISOString(),
-              last_message_preview: msg.slice(0, 200),
-            })
-            .eq("id", caso.id)
-            .eq("estado", caso.estado)
-            .select("id");
+      // 3A. AVISO AUTOMÁTICO 2 MINUTOS ANTES DEL AUTO-CIERRE (sin reiniciar el reloj)
+      if (
+        activeWarningThresholdMs !== null &&
+        elapsed >= activeWarningThresholdMs &&
+        elapsed < activeThresholdMs &&
+        !warningSentInCurrentTurn
+      ) {
+        const warnIso = new Date().toISOString();
+        const warnMsg = config.pre_warning_message;
+        const warnEntry = {
+          role: "tecnico",
+          content: warnMsg,
+          time: warnIso,
+          author: "Soporte Sekunet",
+          is_pre_close_warning: true,
+        };
+        const newHist = [...(caso.histtecnico || []), warnEntry];
+        const nextCliente = {
+          ...(typeof caso.cliente === "object" && caso.cliente ? caso.cliente : {}),
+          pre_close_warning_at: warnIso,
+          pre_close_warning_ref_ms: effectiveLastTime,
+        };
 
-          if (updated && updated.length > 0) {
-            evalSkipCache.delete(String(caso.id));
-            console.log(`[auto-close] Caso reabierto ${caso.id} cerrado por inactividad (${Math.round(elapsed / 60000)} min >= ${Math.round(reopenGraceMs / 60000)} min).`);
-            await broadcastCaseEvent({
-              eventType: "UPDATE",
-              action: "deltaEntry",
-              caseId: String(caso.id),
-              new: {
-                id: caso.id,
-                estado: "cerrado",
-                closed_at: entry.time,
-                last_message_at: entry.time,
-                last_message_preview: msg.slice(0, 200),
-                updated_at: entry.time,
-              },
-              old: { estado: caso.estado },
-              delta: { col: "histtecnico", entry },
-            });
-            if (canalLower === "whatsapp" && realPhone) {
-              await sendWhatsApp(realPhone, msg);
-            }
-            fetch(`http://localhost:3100/api/cases/${caso.id}/auto-extract`, { method: "POST" })
-              .catch(err => console.warn(`[auto-close] Auto-extract error en ${caso.id}:`, err?.message));
+        const { data: warned } = await supabase
+          .from("sek_cases")
+          .update({
+            histtecnico: newHist,
+            cliente: nextCliente,
+            last_message_at: warnIso,
+            last_message_preview: warnMsg.slice(0, 200),
+          })
+          .eq("id", caso.id)
+          .eq("estado", caso.estado)
+          .select("id");
+
+        if (warned && warned.length > 0) {
+          evalSkipCache.delete(String(caso.id));
+          console.log(`[auto-close] Aviso previo (2m antes) enviado al caso ${caso.id} (${Math.round(elapsed / 60000)}/${Math.round(activeThresholdMs / 60000)} min).`);
+          await broadcastCaseEvent({
+            eventType: "UPDATE",
+            action: "deltaEntry",
+            caseId: String(caso.id),
+            new: {
+              id: caso.id,
+              cliente: nextCliente,
+              last_message_at: warnIso,
+              last_message_preview: warnMsg.slice(0, 200),
+              updated_at: warnIso,
+            },
+            delta: { col: "histtecnico", entry: warnEntry },
+          });
+          if (canalLower === "whatsapp" && realPhone) {
+            await sendWhatsApp(realPhone, warnMsg);
           }
         }
         continue;
       }
 
-      // Respetar estrictamente los minutos configurados en el panel
-      if (elapsed < thresholdMs) continue;
+      // 3B. EJECUCIÓN DE AUTO-CIERRE AL CUMPLIRSE EL PLAZO COMPLETO
+      if (elapsed < activeThresholdMs) continue;
 
-      // CERRAR DIRECTAMENTE CON EL MENSAJE OFICIAL (SIN ENCUESTAS DE NINGÚN TIPO)
       const msg = config.close_message;
-      const entry = { role: "tecnico", content: msg, time: new Date().toISOString(), author: "Soporte Sekunet" };
+      const closeIso = new Date().toISOString();
+      const entry = { role: "tecnico", content: msg, time: closeIso, author: "Soporte Sekunet" };
       const newHist = [...(caso.histtecnico || []), entry];
 
       const { data: updated } = await supabase
         .from("sek_cases")
         .update({
           estado: "cerrado",
-          closed_at: new Date().toISOString(),
+          closed_at: closeIso,
           histtecnico: newHist,
-          last_message_at: new Date().toISOString(),
+          last_message_at: closeIso,
           last_message_preview: msg.slice(0, 200),
         })
         .eq("id", caso.id)
@@ -481,7 +528,8 @@ async function runAutoClose() {
 
       if (updated && updated.length > 0) {
         evalSkipCache.delete(String(caso.id));
-        console.log(`[auto-close] Caso ${caso.id} cerrado por inactividad (${Math.round(elapsed / 60000)} min >= ${config.inactivity_minutes} min). Mensaje de cierre enviado.`);
+        const labelTipo = isReopen ? "Caso reabierto" : "Caso";
+        console.log(`[auto-close] ${labelTipo} ${caso.id} cerrado por inactividad (${Math.round(elapsed / 60000)} min >= ${Math.round(activeThresholdMs / 60000)} min). Mensaje de cierre enviado.`);
         await broadcastCaseEvent({
           eventType: "UPDATE",
           action: "deltaEntry",

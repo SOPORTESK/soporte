@@ -10,11 +10,16 @@ import { getWorkSchedule, saveWorkSchedule } from "@/lib/activity-db";
 
 export const runtime = "nodejs";
 
+const DEFAULT_PRE_WARNING_MESSAGE =
+  "Estimado cliente, si no recibimos respuesta de su parte durante los próximos 2 minutos, daremos por finalizada esta conversación.\n\nRecuerde que puede contactarnos nuevamente cuando lo necesite. Con gusto le atenderemos.";
+
 const DEFAULT_CONFIG = {
   enabled: true,
   inactivity_minutes: 10,
   close_message:
     "Debido a que no hemos recibido respuesta, vamos a cerrar esta conversación. Si necesita ayuda, con gusto le atendemos. ¡Que tenga un buen día!",
+  pre_warning_enabled: true,
+  pre_warning_message: DEFAULT_PRE_WARNING_MESSAGE,
 };
 
 const DEFAULT_AFTER_HOURS = DEFAULT_AFTER_HOURS_CONFIG;
@@ -79,6 +84,14 @@ export async function GET() {
               enabled: isEnabled,
               inactivity_minutes: Number(parsed.inactivity_minutes) || DEFAULT_CONFIG.inactivity_minutes,
               close_message: parsed.close_message || DEFAULT_CONFIG.close_message,
+              pre_warning_enabled:
+                parsed.pre_warning_enabled !== undefined
+                  ? Boolean(parsed.pre_warning_enabled)
+                  : DEFAULT_CONFIG.pre_warning_enabled,
+              pre_warning_message:
+                typeof parsed.pre_warning_message === "string" && parsed.pre_warning_message.trim()
+                  ? parsed.pre_warning_message.trim()
+                  : DEFAULT_CONFIG.pre_warning_message,
             };
           } else if (row.key === "after_hours_config" && parsed) {
             afterHours = normalizeAfterHoursConfig(parsed);
@@ -149,6 +162,14 @@ export async function POST(req: NextRequest) {
       local_enabled: userEnabled,
       inactivity_minutes: Math.max(1, Math.min(10080, Number(body.inactivity_minutes) || 10)),
       close_message: String(body.close_message || DEFAULT_CONFIG.close_message).trim(),
+      pre_warning_enabled:
+        body?.pre_warning_enabled !== undefined
+          ? Boolean(body.pre_warning_enabled)
+          : DEFAULT_CONFIG.pre_warning_enabled,
+      pre_warning_message:
+        typeof body?.pre_warning_message === "string" && body.pre_warning_message.trim()
+          ? body.pre_warning_message.trim()
+          : DEFAULT_CONFIG.pre_warning_message,
     };
     upserts.push({
       key: "auto_close_config",

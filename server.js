@@ -24,8 +24,8 @@ app.prepare().then(() => {
       runAutoClose().catch((e) => console.error('[AutoClose Backend] Error inicial:', e.message));
       setInterval(() => {
         runAutoClose().catch((e) => console.error('[AutoClose Backend] Error cíclico:', e.message));
-      }, 90000);
-      console.log('[AutoClose Backend] Motor de auto-cierre activo en server.js (intervalo 90s)');
+      }, 45000);
+      console.log('[AutoClose Backend] Motor de auto-cierre activo en server.js (intervalo 45s)');
     } catch (e) {
       console.error('[AutoClose Backend] Error cargando motor:', e.message);
     }

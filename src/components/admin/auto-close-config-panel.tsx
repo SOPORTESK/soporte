@@ -27,6 +27,9 @@ import { DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
 const DEFAULT_CLOSE_MESSAGE =
   "Debido a que no hemos recibido respuesta, vamos a cerrar esta conversación. Si necesita ayuda, con gusto le atendemos. ¡Que tenga un buen día!";
 
+const DEFAULT_PRE_WARNING_MESSAGE =
+  "Estimado cliente, si no recibimos respuesta de su parte durante los próximos 2 minutos, daremos por finalizada esta conversación.\n\nRecuerde que puede contactarnos nuevamente cuando lo necesite. Con gusto le atenderemos.";
+
 const DEFAULT_DAILY_CLOSE_MSG =
   "Estimado cliente, informamos que nuestra jornada de atención ha finalizado por hoy. Procedemos al cierre de esta sesión. Si requiere asistencia adicional, por favor escríbanos en nuestro horario habitual y con gusto le atenderemos.";
 
@@ -50,6 +53,9 @@ export function AutoCloseConfigPanel() {
   const [inactivityMinutes, setInactivityMinutes] = useState<number>(10);
   const [closeMessage, setCloseMessage] = useState<string>(DEFAULT_CLOSE_MESSAGE);
   const [showMessageEditor, setShowMessageEditor] = useState<boolean>(false);
+  const [preWarningEnabled, setPreWarningEnabled] = useState<boolean>(true);
+  const [preWarningMessage, setPreWarningMessage] = useState<string>(DEFAULT_PRE_WARNING_MESSAGE);
+  const [showPreWarningEditor, setShowPreWarningEditor] = useState<boolean>(false);
 
   // Sección 2: Respuestas fuera de horario
   const [afterHoursEnabled, setAfterHoursEnabled] = useState<boolean>(false);
@@ -95,6 +101,14 @@ export function AutoCloseConfigPanel() {
             setEnabled(Boolean(data.config.enabled));
             setInactivityMinutes(Number(data.config.inactivity_minutes) || 10);
             if (data.config.close_message) setCloseMessage(data.config.close_message);
+            setPreWarningEnabled(
+              data.config.pre_warning_enabled !== undefined
+                ? Boolean(data.config.pre_warning_enabled)
+                : true
+            );
+            if (data.config.pre_warning_message) {
+              setPreWarningMessage(data.config.pre_warning_message);
+            }
           }
           if (data.after_hours) {
             setAfterHoursEnabled(Boolean(data.after_hours.enabled));
@@ -164,6 +178,8 @@ export function AutoCloseConfigPanel() {
           enabled,
           inactivity_minutes: finalMinutes,
           close_message: closeMessage,
+          pre_warning_enabled: preWarningEnabled,
+          pre_warning_message: preWarningMessage,
           after_hours: {
             enabled: afterHoursEnabled,
             mode: afterHoursMode,
@@ -354,6 +370,83 @@ export function AutoCloseConfigPanel() {
                     <span className="text-[11px] text-muted-foreground font-medium">min</span>
                   </div>
                 </div>
+              </div>
+
+              {/* Aviso automático 2 minutos antes del cierre */}
+              <div className="rounded-xl border border-amber-500/30 bg-amber-500/5 overflow-hidden">
+                <div className="flex items-center justify-between gap-2 px-3.5 py-2.5">
+                  <button
+                    type="button"
+                    onClick={() => setShowPreWarningEditor((prev) => !prev)}
+                    className="flex-1 flex items-center justify-between text-left text-xs font-bold text-foreground hover:text-amber-500 transition-colors cursor-pointer"
+                  >
+                    <div className="flex items-center gap-2 min-w-0">
+                      <AlertCircle className="h-3.5 w-3.5 text-amber-500 shrink-0" />
+                      <span className="truncate">Aviso previo 2 min antes del cierre</span>
+                      <span className="text-[10px] text-muted-foreground font-normal shrink-0">
+                        {inactivityMinutes > 2
+                          ? `(al min ${inactivityMinutes - 2} · ${preWarningMessage.length} caracteres)`
+                          : "(requiere > 2 min)"}
+                      </span>
+                    </div>
+                    <ChevronDown
+                      className={`h-3.5 w-3.5 mr-2 shrink-0 transition-transform duration-200 ${
+                        showPreWarningEditor ? "rotate-180 text-foreground" : ""
+                      }`}
+                    />
+                  </button>
+
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={preWarningEnabled}
+                    onClick={() => {
+                      setPreWarningEnabled((p) => !p);
+                      setHasChanges(true);
+                    }}
+                    className={`relative inline-flex h-5 w-9 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ${
+                      preWarningEnabled ? "bg-amber-500" : "bg-muted-foreground/30"
+                    }`}
+                    title={preWarningEnabled ? "Desactivar aviso previo" : "Activar aviso previo"}
+                  >
+                    <span
+                      className={`pointer-events-none inline-block h-4 w-4 transform rounded-full bg-white shadow transition duration-200 ${
+                        preWarningEnabled ? "translate-x-4" : "translate-x-0"
+                      }`}
+                    />
+                  </button>
+                </div>
+
+                {showPreWarningEditor && (
+                  <div className="p-3.5 pt-2 border-t border-amber-500/20 space-y-2 bg-background/60">
+                    <p className="text-[11px] text-muted-foreground">
+                      Se envía en automático 2 minutos antes del cierre configurado (no aplica para chats Saliente ni pausados).
+                    </p>
+                    <textarea
+                      value={preWarningMessage}
+                      onChange={(e) => {
+                        setPreWarningMessage(e.target.value);
+                        setHasChanges(true);
+                      }}
+                      rows={4}
+                      className="w-full rounded-lg border border-border bg-background p-2.5 text-xs leading-relaxed focus:outline-none focus:ring-1 focus:ring-amber-500 resize-none"
+                    />
+                    <div className="flex justify-end">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setPreWarningMessage(DEFAULT_PRE_WARNING_MESSAGE);
+                          setHasChanges(true);
+                          toast.info("Aviso previo restablecido al predeterminado");
+                        }}
+                        className="flex items-center gap-1 text-[10px] font-bold text-muted-foreground hover:text-foreground"
+                      >
+                        <RotateCcw className="h-2.5 w-2.5" />
+                        Restablecer aviso original
+                      </button>
+                    </div>
+                  </div>
+                )}
               </div>
 
               {/* Mensaje de despedida */}
