@@ -9,6 +9,17 @@ import { toCachedMediaUrl } from "@/lib/media-proxy";
 import { useRouter } from "next/navigation";
 import { toast } from "sonner";
 import { logActivity, flushPendingManualLogs } from "@/lib/activity-client";
+import {
+  getManualTaskStorageKey,
+  isValidManualTaskForAgent,
+  normalizeAgentEmail,
+  readScopedManualTask,
+  readScopedStoppedTask,
+  removeScopedManualTask,
+  removeScopedStoppedTask,
+  writeScopedManualTask,
+  writeScopedStoppedTask,
+} from "@/lib/manual-task-storage";
 import { isWorkHoursCR } from "@/lib/utils";
 import { computeUnifiedActivityMetrics, formatDurationMs } from "@/lib/activity-engine";
 import { ModalMyActivity } from "@/components/modal-my-activity";
@@ -811,11 +822,9 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
   const stoppedTombstoneRef = useRef<{ label: string; stoppedAt: number } | null>(null);
 
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("sekunet_manual_task_stopped");
-      if (saved) stoppedTombstoneRef.current = JSON.parse(saved);
-    } catch {}
-  }, []);
+    const saved = readScopedStoppedTask(safeAgent.email);
+    if (saved) stoppedTombstoneRef.current = saved;
+  }, [safeAgent.email]);
 
   // Categorías dinámicas sincronizadas con "Gestionar Categorías"
   const [categoriesConfig, setCategoriesConfig] = useState<any[]>(() => {
@@ -948,14 +957,17 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       } catch {}
 
       try {
-        supabase.channel(`sek_manual_task_sync_${agent.email}`).send({
-          type: "broadcast",
-          event: "manual_task_change",
-          payload: { action: "reorder", order: nextOrder },
-        });
+        const syncEmail = normalizeAgentEmail(safeAgent.email);
+        if (syncEmail) {
+          supabase.channel(`sek_manual_task_sync_${syncEmail}`).send({
+            type: "broadcast",
+            event: "manual_task_change",
+            payload: { action: "reorder", order: nextOrder },
+          });
+        }
       } catch {}
     },
-    [agent.email, supabase]
+    [safeAgent.email, supabase]
   );
 
   const loadDedicatedTasks = useCallback(() => {
@@ -1187,11 +1199,14 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ action: "reset-order" }),
       });
-      supabase.channel(`sek_manual_task_sync_${agent.email}`).send({
-        type: "broadcast",
-        event: "manual_task_change",
-        payload: { action: "reset-order" },
-      });
+      const syncEmail = normalizeAgentEmail(safeAgent.email);
+      if (syncEmail) {
+        supabase.channel(`sek_manual_task_sync_${syncEmail}`).send({
+          type: "broadcast",
+          event: "manual_task_change",
+          payload: { action: "reset-order" },
+        });
+      }
       loadDedicatedTasks();
     } catch {}
     toast.success("Orden original restablecido");
@@ -1209,29 +1224,26 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
   // 3) Sincroniza en tiempo real entre apps (Desktop y Web) vía Supabase Broadcast
   // 4) Verifica con el timeline del servidor al montar, al recibir foco (focus) o al cambiar de pestaña (visibilitychange)
   useEffect(() => {
-    // 1) Carga inicial de localStorage si es reciente (< 10h)
-    let currentTask: { type: string; label: string; subcategory?: string; start: number } | null = null;
-    try {
-      const saved = localStorage.getItem("sekunet_manual_task");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        const isSameDay = parsed?.start && new Date(parsed.start).toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" }) === new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
-        if (isSameDay && (Date.now() - parsed.start < 8 * 60 * 60 * 1000)) {
-          currentTask = parsed;
-          setManualTask(parsed);
-        } else {
-          localStorage.removeItem("sekunet_manual_task");
-        }
-      }
-    } catch {}
+    const normEmail = normalizeAgentEmail(safeAgent.email);
+    if (!normEmail) return;
+    const scopedTaskKey = getManualTaskStorageKey(normEmail);
 
-    // 2) Sincronización entre pestañas en el mismo origen
+    // 1) Carga inicial de localStorage aislada por correo del agente (si es reciente < 8h)
+    const initialScoped = readScopedManualTask(normEmail);
+    if (initialScoped) {
+      setManualTask(initialScoped);
+    }
+
+    // 2) Sincronización entre pestañas en el mismo origen (aislada por usuario)
     const handleStorage = (e: StorageEvent) => {
-      if (e.key === "sekunet_manual_task") {
+      if (e.key === scopedTaskKey) {
         if (e.newValue) {
           try {
-            stoppedTombstoneRef.current = null;
-            setManualTask(JSON.parse(e.newValue));
+            const parsed = JSON.parse(e.newValue);
+            if (isValidManualTaskForAgent(parsed, normEmail)) {
+              stoppedTombstoneRef.current = null;
+              setManualTask(parsed);
+            }
           } catch {}
         } else {
           setManualTask(null);
@@ -1251,18 +1263,20 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
 
     // 3) Canal Supabase Broadcast para sincronización instantánea entre Electron y Navegador
     const syncChannel = supabase
-      .channel(`sek_manual_task_sync_${agent.email}`)
+      .channel(`sek_manual_task_sync_${normEmail}`)
       .on("broadcast", { event: "manual_task_change" }, (payload: any) => {
         const data = payload?.payload;
         if (!data) return;
         if (data.action === "stop") {
           setManualTask(null);
-          try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+          removeScopedManualTask(normEmail);
         } else if (data.action === "start" && data.task) {
+          if (data.task.agentEmail && normalizeAgentEmail(data.task.agentEmail) !== normEmail) return;
           stoppedTombstoneRef.current = null;
-          try { localStorage.removeItem("sekunet_manual_task_stopped"); } catch {}
-          setManualTask(data.task);
-          try { localStorage.setItem("sekunet_manual_task", JSON.stringify(data.task)); } catch {}
+          removeScopedStoppedTask(normEmail);
+          const cleanTask = { ...data.task, agentEmail: normEmail };
+          setManualTask(cleanTask);
+          writeScopedManualTask(normEmail, cleanTask);
         } else if (data.action === "reorder" && Array.isArray(data.order)) {
           setCustomTaskOrder(data.order);
           try { localStorage.setItem(orderStorageKey, JSON.stringify(data.order)); } catch {}
@@ -1275,20 +1289,15 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
 
     // 4) Verificación autoritativa con el servidor (detecta si se finalizó en otra instancia)
     const checkServerTimeline = async () => {
-      if (!safeAgent.email) return;
       try {
         const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
-        const res = await fetch(`/api/activity/timeline?agent=${encodeURIComponent(safeAgent.email)}&date=${today}&lastMinutes=540&_t=${Date.now()}`, { cache: "no-store" });
+        const res = await fetch(`/api/activity/timeline?agent=${encodeURIComponent(normEmail)}&date=${today}&lastMinutes=540&_t=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) return;
         const data = await res.json();
         if (data?.timeline && Array.isArray(data.timeline)) {
           const sorted = [...data.timeline].filter((t: any) => Boolean(t.created_at));
-          // Leer tarea local vigente antes de decidir si la tarea terminó o faltó sincronizarse
-          let localTask: { type?: string; label?: string; subcategory?: string; start?: number } | null = null;
-          try {
-            const rawLocal = localStorage.getItem("sekunet_manual_task");
-            if (rawLocal) localTask = JSON.parse(rawLocal);
-          } catch {}
+          // Leer tarea local vigente SOLO del agente actual antes de decidir si la tarea terminó o faltó sincronizarse
+          let localTask = readScopedManualTask(normEmail);
 
           // Buscar el último registro manual (sea Inició o Terminó)
           const lastManual = sorted.find((it: any) => {
@@ -1303,7 +1312,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
               // Solo limpiar tarea local si el "Terminó" ocurrió después o alrededor de su inicio local (no por una tarea anterior)
               if (!localTask?.start || lastManualMs >= localTask.start - 15000) {
                 setManualTask(null);
-                try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+                removeScopedManualTask(normEmail);
                 localTask = null;
               }
             } else if (act.startsWith("inició:") || act.startsWith("inicio:")) {
@@ -1324,7 +1333,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
               const maxAllowedTaskMs = 8 * 60 * 60 * 1000;
               if (hasEnd || isDifferentDay || wasRecentlyStopped || (Date.now() - startMs > maxAllowedTaskMs)) {
                 setManualTask(null);
-                try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+                removeScopedManualTask(normEmail);
               } else {
                 const restored = {
                   type: lastManual.category || "Labores manuales",
@@ -1333,7 +1342,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
                   start: startMs,
                 };
                 setManualTask(restored);
-                try { localStorage.setItem("sekunet_manual_task", JSON.stringify(restored)); } catch {}
+                writeScopedManualTask(normEmail, restored);
               }
               localTask = null;
             }
@@ -1357,11 +1366,11 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
             // Verificar dentro de la ventana consultada (lastMinutes=540) para cubrir jornadas completas sin duplicar
             if (isSameDayLocal && elapsedLocal > 8000 && elapsedLocal < 8 * 60 * 60 * 1000 && !alreadyMatchedOnServer && !wasStoppedLocally) {
               try {
-                const syncMarker = `sekunet_resynced_${localStart}`;
+                const syncMarker = `sekunet_resynced_${normEmail}_${localStart}`;
                 if (!sessionStorage.getItem(syncMarker)) {
                   sessionStorage.setItem(syncMarker, "1");
                   logActivity({
-                    agent_email: safeAgent.email,
+                    agent_email: normEmail,
                     agent_name: fullName,
                     action: `Inició: ${localLabel}`,
                     category: localType,
@@ -1377,13 +1386,13 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
     };
 
     // Verificación inmediata al montar
-    flushPendingManualLogs().catch(() => {});
+    flushPendingManualLogs(normEmail).catch(() => {});
     let lastServerTimelineCheck = Date.now();
     checkServerTimeline();
 
     // Verificación al volver a la ventana (máximo 1 vez cada 3 minutos; Realtime sincroniza al instante)
     const handleFocus = () => {
-      flushPendingManualLogs().catch(() => {});
+      flushPendingManualLogs(normEmail).catch(() => {});
       if (Date.now() - lastServerTimelineCheck > 180000) {
         lastServerTimelineCheck = Date.now();
         checkServerTimeline();
@@ -1391,7 +1400,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
     };
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        flushPendingManualLogs().catch(() => {});
+        flushPendingManualLogs(normEmail).catch(() => {});
       }
       if (document.visibilityState === "visible" && Date.now() - lastServerTimelineCheck > 180000) {
         lastServerTimelineCheck = Date.now();
@@ -1408,7 +1417,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       document.removeEventListener("visibilitychange", handleVisibility);
       supabase.removeChannel(syncChannel);
     };
-  }, [agent.email, supabase]);
+  }, [safeAgent.email, supabase, orderStorageKey, fullName]);
 
   const fetchActivity = useCallback((force = false) => {
     if (!safeAgent.email) return;
@@ -1484,27 +1493,24 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
   }, [tab, open, fetchActivity]);
 
   const startManualTask = (type: string, label: string, subcategory?: string) => {
-    if (manualTask) return;
+    const normEmail = normalizeAgentEmail(safeAgent.email);
+    if (manualTask || !normEmail) return;
     stoppedTombstoneRef.current = null;
-    try {
-      localStorage.removeItem("sekunet_manual_task_stopped");
-    } catch {}
-    const taskObj = { type, label, subcategory, start: Date.now() };
+    removeScopedStoppedTask(normEmail);
+    const taskObj = { type, label, subcategory, start: Date.now(), agentEmail: normEmail };
     manualTaskRef.current = taskObj;
     setManualTask(taskObj);
     setStatus("busy");
     fetch("/api/profile/status", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "busy", email: agent.email, manualTaskLabel: label }),
+      body: JSON.stringify({ status: "busy", email: normEmail, manualTaskLabel: label }),
     }).catch(() => {});
-    try {
-      localStorage.setItem("sekunet_manual_task", JSON.stringify(taskObj));
-    } catch {}
+    writeScopedManualTask(normEmail, taskObj);
 
     // Transmitir en tiempo real a las demás instancias abiertas (Electron / Web)
     try {
-      supabase.channel(`sek_manual_task_sync_${agent.email}`).send({
+      supabase.channel(`sek_manual_task_sync_${normEmail}`).send({
         type: "broadcast",
         event: "manual_task_change",
         payload: { action: "start", task: taskObj },
@@ -1512,7 +1518,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
     } catch {}
 
     logActivity({
-      agent_email: agent.email,
+      agent_email: normEmail,
       agent_name: fullName,
       action: `Inició: ${label}`,
       category: type,
@@ -1521,13 +1527,13 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
   };
 
   const stopManualTask = () => {
-    if (!manualTask || isStoppingTaskRef.current) return;
+    const normEmail = normalizeAgentEmail(safeAgent.email);
+    if (!manualTask || isStoppingTaskRef.current || !normEmail) return;
     isStoppingTaskRef.current = true;
     const taskToStop = manualTask;
-    stoppedTombstoneRef.current = { label: taskToStop.label, stoppedAt: Date.now() };
-    try {
-      localStorage.setItem("sekunet_manual_task_stopped", JSON.stringify({ label: taskToStop.label, stoppedAt: Date.now() }));
-    } catch {}
+    const stoppedInfo = { label: taskToStop.label, stoppedAt: Date.now() };
+    stoppedTombstoneRef.current = stoppedInfo;
+    writeScopedStoppedTask(normEmail, stoppedInfo);
     manualTaskRef.current = null;
     setManualTask(null);
     const nextStatusAfterTask = activeChatsRef.current > 0 ? "busy" : "online";
@@ -1535,11 +1541,9 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
     fetch("/api/profile/status", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: nextStatusAfterTask, email: agent.email, manualTaskLabel: null }),
+      body: JSON.stringify({ status: nextStatusAfterTask, email: normEmail, manualTaskLabel: null }),
     }).catch(() => {});
-    try {
-      localStorage.removeItem("sekunet_manual_task");
-    } catch {}
+    removeScopedManualTask(normEmail);
 
     const now = Date.now();
     const taskStartDateStr = new Date(taskToStop.start).toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
@@ -1555,7 +1559,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       const min = Math.floor(duration / 60000);
       const sec = Math.round((duration % 60000) / 1000);
       logActivity({
-        agent_email: agent.email,
+        agent_email: normEmail,
         agent_name: fullName,
         action: `Terminó: ${taskToStop.label} (${min}min ${sec}s)`,
         category: taskToStop.type,
@@ -1566,7 +1570,7 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
 
     // Transmitir inmediatamente el cese de la labor a Electron y demás ventanas
     try {
-      supabase.channel(`sek_manual_task_sync_${agent.email}`).send({
+      supabase.channel(`sek_manual_task_sync_${normEmail}`).send({
         type: "broadcast",
         event: "manual_task_change",
         payload: { action: "stop" },
@@ -1715,19 +1719,22 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
   };
 
   const handleLogout = async () => {
+    const normEmail = normalizeAgentEmail(safeAgent.email);
     try {
       if (manualTask) {
         stopManualTask();
       }
+      removeScopedManualTask(normEmail);
+      removeScopedStoppedTask(normEmail);
       logActivity({
-        agent_email: agent.email,
+        agent_email: normEmail || agent.email,
         agent_name: fullName,
         action: "Cierre de sesión del sistema",
         category: "Control Administrativo",
         metadata: { type: "auth_logout", method: "button", timestamp: new Date().toISOString() },
       });
     } catch {}
-    await fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "offline" }) }).catch(() => {});
+    await fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "offline", manualTaskLabel: null }) }).catch(() => {});
     await supabase.auth.signOut();
     router.push("/login");
   };

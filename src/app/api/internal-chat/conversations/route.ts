@@ -12,11 +12,15 @@ export async function GET(req: NextRequest) {
       return NextResponse.json({ error: "No autenticado" }, { status: 401 });
     }
 
-    const { data: allAgents } = await supabase
+    const { data: allAgents, error: agentsErr } = await supabase
       .from("sek_agent_config")
       .select("email, nombre, apellido, avatar_url, rol, status")
-      .eq("activo", true)
+      .not("rol", "in", "(bot,sistema)")
+      .not("email", "in", "(technician_assistant@sekunet.com,whatsapp_agent@sekunet.com,system_prompt@sekunet.com)")
       .order("nombre", { ascending: true });
+    if (agentsErr) {
+      console.error("[GET /api/internal-chat/conversations] error fetching agents:", agentsErr);
+    }
 
     const conversations = await getConversationsSummary(user.email, allAgents || []);
 

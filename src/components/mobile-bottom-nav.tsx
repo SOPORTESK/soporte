@@ -16,6 +16,15 @@ import { toast } from "sonner";
 import { useTheme } from "next-themes";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import { logActivity, flushPendingManualLogs } from "@/lib/activity-client";
+import {
+  getManualTaskStorageKey,
+  normalizeAgentEmail,
+  readScopedManualTask,
+  removeScopedManualTask,
+  removeScopedStoppedTask,
+  writeScopedManualTask,
+  writeScopedStoppedTask,
+} from "@/lib/manual-task-storage";
 import { computeUnifiedActivityMetrics, formatDurationMs } from "@/lib/activity-engine";
 import { SmartInboxBadge } from "@/components/smart-inbox-badge";
 import { N2Badge } from "@/components/n2-badge";
@@ -183,22 +192,23 @@ function MobileBottomNavInner({
   }, [pathname]);
 
   useEffect(() => {
+    const normEmail = normalizeAgentEmail(agent?.email);
+    const scopedKey = getManualTaskStorageKey(normEmail);
     const checkTask = () => {
-      try {
-        const raw = localStorage.getItem("sekunet_manual_task");
-        setHasActiveTask(Boolean(raw && JSON.parse(raw)?.label));
-      } catch {
-        setHasActiveTask(false);
-      }
+      const active = readScopedManualTask(normEmail);
+      setHasActiveTask(Boolean(active?.label));
     };
     checkTask();
-    window.addEventListener("storage", checkTask);
+    const handleStorage = (e: StorageEvent) => {
+      if (!e.key || e.key === scopedKey) checkTask();
+    };
+    window.addEventListener("storage", handleStorage);
     const id = setInterval(checkTask, 4000);
     return () => {
-      window.removeEventListener("storage", checkTask);
+      window.removeEventListener("storage", handleStorage);
       clearInterval(id);
     };
-  }, []);
+  }, [agent?.email]);
 
   const hasChatOpen = isInboxRoute && (searchParams.has("c") || hasLiveChatOpen);
 
@@ -362,7 +372,7 @@ export function MobileProfileDrawer({
   const router = useRouter();
   const supabase = createClient();
   const { theme, setTheme } = useTheme();
-  const agentEmail = agent?.email || "";
+  const agentEmail = normalizeAgentEmail(agent?.email);
   const fullName = agentName || agentEmail.split("@")[0] || "Usuario";
 
   const [tab, setTab] = useState<"profile" | "activity" | "team" | "agenda">(defaultTab);
@@ -405,18 +415,13 @@ export function MobileProfileDrawer({
   const st = STATUS_LABELS[status] || STATUS_LABELS.offline;
   const others = (onlineAgents || []).filter((a) => a && a.email && a.email !== agentEmail && a.status !== "offline");
 
-  // Sync manual task with localStorage & Supabase Broadcast
+  // Sync manual task with scoped localStorage & Supabase Broadcast
   useEffect(() => {
-    try {
-      const saved = localStorage.getItem("sekunet_manual_task");
-      if (saved) {
-        const parsed = JSON.parse(saved);
-        if (parsed?.label && parsed?.start) setManualTask(parsed);
-      }
-    } catch {}
-
     if (!agentEmail) return;
-    flushPendingManualLogs().catch(() => {});
+    const localInitial = readScopedManualTask(agentEmail);
+    if (localInitial) setManualTask(localInitial);
+
+    flushPendingManualLogs(agentEmail).catch(() => {});
 
     const checkServerTimeline = async () => {
       try {
@@ -434,7 +439,7 @@ export function MobileProfileDrawer({
         const act = (lastManual.action || "").toLowerCase();
         if (act.startsWith("terminó:") || act.startsWith("termino:")) {
           setManualTask(null);
-          try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+          removeScopedManualTask(agentEmail);
         } else {
           const startMs = new Date(lastManual.created_at).getTime();
           const hasEnd = sorted.some((it: any) => {
@@ -443,7 +448,7 @@ export function MobileProfileDrawer({
           });
           if (hasEnd || Date.now() - startMs > 8 * 60 * 60 * 1000) {
             setManualTask(null);
-            try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+            removeScopedManualTask(agentEmail);
           } else {
             const label = lastManual.metadata?.task || lastManual.metadata?.label || lastManual.action.replace(/^inici[oó]:\s*/i, "").trim();
             const restored = {
@@ -453,7 +458,7 @@ export function MobileProfileDrawer({
               start: startMs,
             };
             setManualTask(restored);
-            try { localStorage.setItem("sekunet_manual_task", JSON.stringify(restored)); } catch {}
+            writeScopedManualTask(agentEmail, restored);
           }
         }
       } catch {}
@@ -468,10 +473,12 @@ export function MobileProfileDrawer({
         if (!data) return;
         if (data.action === "stop") {
           setManualTask(null);
-          try { localStorage.removeItem("sekunet_manual_task"); } catch {}
+          removeScopedManualTask(agentEmail);
         } else if (data.action === "start" && data.task) {
-          setManualTask(data.task);
-          try { localStorage.setItem("sekunet_manual_task", JSON.stringify(data.task)); } catch {}
+          if (data.task.agentEmail && normalizeAgentEmail(data.task.agentEmail) !== agentEmail) return;
+          const cleanTask = { ...data.task, agentEmail };
+          setManualTask(cleanTask);
+          writeScopedManualTask(agentEmail, cleanTask);
         }
       })
       .subscribe();
@@ -568,7 +575,7 @@ export function MobileProfileDrawer({
 
   const startManualTask = (item: ManualTaskItem) => {
     if (manualTask || !agentEmail) return;
-    const taskObj = { type: item.category, label: item.label, subcategory: item.subcategory || undefined, start: Date.now() };
+    const taskObj = { type: item.category, label: item.label, subcategory: item.subcategory || undefined, start: Date.now(), agentEmail };
     setManualTask(taskObj);
     setStatus("busy");
     fetch("/api/profile/status", {
@@ -576,10 +583,8 @@ export function MobileProfileDrawer({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "busy", email: agentEmail, manualTaskLabel: item.label }),
     }).catch(() => {});
-    try {
-      localStorage.removeItem("sekunet_manual_task_stopped");
-      localStorage.setItem("sekunet_manual_task", JSON.stringify(taskObj));
-    } catch {}
+    removeScopedStoppedTask(agentEmail);
+    writeScopedManualTask(agentEmail, taskObj);
 
     try {
       supabase.channel(`sek_manual_task_sync_${agentEmail}`).send({
@@ -610,10 +615,8 @@ export function MobileProfileDrawer({
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status: "online", email: agentEmail, manualTaskLabel: null }),
     }).catch(() => {});
-    try {
-      localStorage.setItem("sekunet_manual_task_stopped", JSON.stringify({ label: taskToStop.label, stoppedAt: Date.now() }));
-      localStorage.removeItem("sekunet_manual_task");
-    } catch {}
+    writeScopedStoppedTask(agentEmail, { label: taskToStop.label, stoppedAt: Date.now() });
+    removeScopedManualTask(agentEmail);
 
     const now = Date.now();
     const taskDate = new Date(taskToStop.start).toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
@@ -770,10 +773,12 @@ export function MobileProfileDrawer({
         }).catch(() => {});
       }
     } catch {}
+    removeScopedManualTask(agentEmail);
+    removeScopedStoppedTask(agentEmail);
     await fetch("/api/profile/status", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ status: "offline" }),
+      body: JSON.stringify({ status: "offline", manualTaskLabel: null }),
     }).catch(() => {});
     await supabase.auth.signOut();
     router.push("/login");

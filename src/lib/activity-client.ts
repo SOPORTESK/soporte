@@ -1,3 +1,5 @@
+import { normalizeAgentEmail, readScopedManualTask } from "@/lib/manual-task-storage";
+
 interface LogActivityParams {
   agent_email: string;
   agent_name: string;
@@ -59,16 +61,21 @@ function ensurePendingFlushHooks() {
   }
 }
 
-export async function flushPendingManualLogs(): Promise<void> {
+export async function flushPendingManualLogs(agentEmail?: string): Promise<void> {
   if (typeof window === "undefined" || _flushingPending) return;
   const queue = readPendingQueue();
   if (queue.length === 0) return;
 
+  const targetEmail = normalizeAgentEmail(agentEmail);
   _flushingPending = true;
   try {
     const remaining: LogActivityParams[] = [];
     for (let i = 0; i < queue.length; i++) {
       const item = queue[i];
+      if (targetEmail && normalizeAgentEmail(item.agent_email) !== targetEmail) {
+        remaining.push(item);
+        continue;
+      }
       try {
         const res = await fetch("/api/activity/log", {
           method: "POST",
@@ -134,18 +141,12 @@ export function logActivity(params: LogActivityParams): void {
       cat === "inventario"
     );
 
-    // Si hay una labor manual activa, SE PAUSAN TODOS LOS DEMÁS LOGS
+    // Si hay una labor manual activa para ESTE agente, SE PAUSAN TODOS LOS DEMÁS LOGS
     if (!isManualAction) {
-      try {
-        const saved = localStorage.getItem("sekunet_manual_task");
-        if (saved) {
-          const parsed = JSON.parse(saved);
-          if (parsed?.start && Date.now() - parsed.start < 12 * 60 * 60 * 1000) {
-            // Labor manual activa: no emitir logs de navegación, casos ni inactividad
-            return;
-          }
-        }
-      } catch {}
+      if (readScopedManualTask(params.agent_email, 12 * 60 * 60 * 1000)) {
+        // Labor manual activa: no emitir logs de navegación, casos ni inactividad
+        return;
+      }
     }
 
     // Sincronizar estado de labor manual al tracker nativo de Electron al instante
@@ -169,7 +170,7 @@ export function logActivity(params: LogActivityParams): void {
 
     // Para acciones manuales críticas (iniciar o terminar descansos y tareas), usar fetch directo con respaldo offline persistente
     if (isManualAction) {
-      flushPendingManualLogs().catch(() => {});
+      flushPendingManualLogs(params.agent_email).catch(() => {});
       fetch("/api/activity/log", {
         method: "POST",
         headers: { "Content-Type": "application/json" },

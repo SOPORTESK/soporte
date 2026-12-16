@@ -239,6 +239,7 @@ export function InternalChatPopout({
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       lastTeamSync = Date.now();
       fetchTeam();
+      loadTasks();
     }, 180000);
 
     const unsubAgents = subscribeAgentsRealtime(supabase, (updated) => {
