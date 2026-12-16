@@ -3,6 +3,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Search, MessageSquarePlus, ShieldCheck, ChevronDown, Users, Star, Clock, Trash2, Smartphone, Globe, Loader2, X, Send, Pin, User, Plus, MoreVertical } from "lucide-react";
 import { toast } from "sonner";
+import { safeReadJson } from "@/lib/safe-json";
 import { Avatar, Badge } from "@/components/ui/avatar";
 import { Input } from "@/components/ui/input";
 import { cn, formatTime, asText, clienteInfo } from "@/lib/utils";
@@ -277,8 +278,8 @@ export function ConversationList({
           agentEmail: currentAgentEmail
         })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error al fijar");
+      const data = await safeReadJson(res, "Error al fijar el chat");
+      if (!res.ok) throw new Error(data?.error || "Error al fijar");
       toast.success(data.pinned ? "Chat fijado arriba" : "Chat desfijado");
       const targetCase = cases.find(c => 
         String(c.id) === String(caseId) || 
@@ -299,8 +300,8 @@ export function ConversationList({
     setDeletingId(caseId);
     try {
       const res = await fetch(`/api/cases/${caseId}`, { method: "DELETE" });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error al eliminar");
+      const data = await safeReadJson(res, "Error al eliminar el caso");
+      if (!res.ok) throw new Error(data?.error || "Error al eliminar");
       setConfirmId(null);
       if (onDeleteSuccess) {
         onDeleteSuccess(caseId);
@@ -442,8 +443,8 @@ export function ConversationList({
           clientAccount: opts.account,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error al abrir la conversación");
+      const data = await safeReadJson(res, "No se pudo iniciar la conversación");
+      if (!res.ok) throw new Error(data?.error || "Error al abrir la conversación");
 
       setOpen(false);
       setPhone("");

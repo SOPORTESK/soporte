@@ -21,6 +21,7 @@ import { Textarea } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
 import { cn, formatTime, formatFullTime, asText, clienteInfo, isInvalidVendorStr } from "@/lib/utils";
 import { toast } from "sonner";
+import { safeReadJson, tryReadJson } from "@/lib/safe-json";
 import { CaseHistoryDrawer } from "./case-history-drawer";
 import { TemplateManager } from "./template-manager";
 import { MediaViewer } from "./media-viewer";
@@ -727,8 +728,8 @@ export function ChatView({
           agentEmail: currentAgentEmail
         })
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error al fijar");
+      const data = await safeReadJson(res, "Error al fijar el chat");
+      if (!res.ok) throw new Error(data?.error || "Error al fijar");
       toast.success(data.pinned ? "Conversación fijada arriba" : "Conversación desfijada");
       setSekCase(prev => ({ ...prev, tags: data.tags }));
     } catch (err: any) {
@@ -2505,7 +2506,7 @@ export function ChatView({
         const d = await initRes.json().catch(() => ({}));
         throw new Error(d.error || `Error iniciando subida a Drive (${initRes.status})`);
       }
-      const { uploadUrl } = await initRes.json();
+      const { uploadUrl } = await safeReadJson<{ uploadUrl?: string }>(initRes, "Error iniciando subida a Drive");
       if (!uploadUrl) throw new Error("No se obtuvo URL de subida de Google Drive");
 
       // 2. Subir el archivo en chunks de 8MB directamente a Google
@@ -2536,7 +2537,7 @@ export function ChatView({
           continue;
         }
         if (uploadRes.status === 200 || uploadRes.status === 201) {
-          const data = await uploadRes.json();
+          const data = await safeReadJson<{ id: string }>(uploadRes, "Error confirmando subida a Drive");
           fileId = data.id;
           break;
         }
@@ -2748,8 +2749,8 @@ export function ChatView({
           fd.append("folder", `cases/${targetId}`);
           const pres = await fetch("/api/upload-proxy", { method: "POST", body: fd });
           if (pres.ok) {
-            const pdata = await pres.json();
-            if (pdata.success && pdata.url) finalUrl = pdata.url;
+            const pdata = await tryReadJson(pres);
+            if (pdata?.success && pdata.url) finalUrl = pdata.url;
           }
         } catch (e) {
           console.warn("[handleFile] Fallback a subida directa Supabase:", e);
@@ -3467,8 +3468,8 @@ export function ChatView({
         setAutoClosePaused(!autoClosePaused);
         toast.success(autoClosePaused ? "Auto-close reanudado" : "Auto-close pausado");
       } else {
-        const d = await res.json();
-        toast.error("Error", { description: d.error });
+        const d = await tryReadJson(res);
+        toast.error("Error", { description: d?.error || `HTTP ${res.status}` });
       }
     } catch (e) {
       toast.error("Error de conexión");
@@ -3705,10 +3706,10 @@ export function ChatView({
         body: JSON.stringify({ fields: clienteDraft }),
       });
       if (!res.ok) {
-        const err = await res.json();
-        throw new Error(err.error || "Error al guardar");
+        const err = await safeReadJson(res, "Error al guardar");
+        throw new Error(err?.error || "Error al guardar");
       }
-      const data = await res.json();
+      const data = await safeReadJson(res, "Error al leer respuesta del servidor");
       setSekCase(prev => {
         const next = {
           ...prev,

@@ -36,6 +36,7 @@ import {
 import { toast } from "sonner";
 import ReactDraggable, { DraggableEvent, DraggableData } from "react-draggable";
 import type { TechResource, TechResourceKind } from "@/lib/tech-assistant-agent";
+import { safeReadJson, tryReadJson } from "@/lib/safe-json";
 const Draggable = ReactDraggable as any;
 
 interface TechMessage {
@@ -296,8 +297,8 @@ export function FloatingTechAssistant() {
           fileName: pendingAttachment?.name,
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error del asistente");
+      const data = await safeReadJson(res, "Error del asistente técnico");
+      if (!res.ok) throw new Error(data?.error || "Error del asistente");
 
       const finalMessages = (data.messages || []).slice(-10);
       setPendingAttachment(null);
@@ -450,7 +451,7 @@ export function FloatingTechAssistant() {
           executeAction: { type: "add_note", noteText: cleanNote },
         }),
       });
-      const data = await res.json();
+      const data = await safeReadJson(res, "No se pudo guardar la nota");
       if (!res.ok || !data?.ok) {
         throw new Error(data?.appliedAction?.summary || data?.error || "No se pudo guardar la nota");
       }
@@ -472,14 +473,14 @@ export function FloatingTechAssistant() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: "memory_add", text: txt }),
       });
-      const data = await res.json();
+      const data = await safeReadJson(res, "No se pudo guardar en memoria");
       if (data?.ok && Array.isArray(data.memories)) {
         setMemories(data.memories);
         setNewMemoryText("");
         toast.success("Regla guardada en memoria del agente");
       }
-    } catch {
-      toast.error("No se pudo guardar en memoria");
+    } catch (e: any) {
+      toast.error(e?.message || "No se pudo guardar en memoria");
     } finally {
       setSavingConfig(false);
     }
@@ -492,13 +493,13 @@ export function FloatingTechAssistant() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: "memory_delete", id }),
       });
-      const data = await res.json();
+      const data = await safeReadJson(res, "No se pudo eliminar la regla");
       if (data?.ok && Array.isArray(data.memories)) {
         setMemories(data.memories);
         toast.success("Regla eliminada");
       }
-    } catch {
-      toast.error("No se pudo eliminar la regla");
+    } catch (e: any) {
+      toast.error(e?.message || "No se pudo eliminar la regla");
     }
   };
 
@@ -511,13 +512,13 @@ export function FloatingTechAssistant() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ kind: "personality", customInstructions }),
       });
-      const data = await res.json();
+      const data = await safeReadJson(res, "No se pudo guardar la configuración");
       if (data?.ok) {
         toast.success("Personalidad e instrucciones guardadas");
         setShowAgentConfig(false);
       }
-    } catch {
-      toast.error("No se pudo guardar la configuración");
+    } catch (e: any) {
+      toast.error(e?.message || "No se pudo guardar la configuración");
     } finally {
       setSavingConfig(false);
     }
@@ -537,8 +538,8 @@ export function FloatingTechAssistant() {
           messages: messages.slice(-9),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error del asistente");
+      const data = await safeReadJson(res, "Error al generar respuesta");
+      if (!res.ok) throw new Error(data?.error || "Error del asistente");
       const aiResponse = data.messages?.[data.messages.length - 1]?.content || "";
       if (aiResponse && !aiResponse.startsWith("Disculpe, no pude")) {
         const finalMessages = (data.messages || []).slice(-10);
@@ -580,8 +581,8 @@ export function FloatingTechAssistant() {
           messages: messages.slice(-9),
         }),
       });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error buscando recursos");
+      const data = await safeReadJson(res, "No se pudieron buscar recursos");
+      if (!res.ok) throw new Error(data?.error || "Error buscando recursos");
       const finalMessages = (data.messages || []).slice(-10);
       setMessages(finalMessages);
       localStorage.setItem(
@@ -624,9 +625,9 @@ export function FloatingTechAssistant() {
       caseData: null,
     });
     fetch(`/api/cases/${cId}`)
-      .then((r) => r.json())
+      .then((r) => tryReadJson(r))
       .then((data) => {
-        if (data.ok && data.case) {
+        if (data?.ok && data.case) {
           setPreviewPrecedent((prev) => (prev && prev.id === cId ? { ...prev, loading: false, caseData: data.case } : prev));
         } else {
           setPreviewPrecedent((prev) => (prev && prev.id === cId ? { ...prev, loading: false } : prev));
@@ -645,9 +646,9 @@ export function FloatingTechAssistant() {
       chunks: [],
     });
     fetch(`/api/cases/manual?doc=${encodeURIComponent(docName)}`)
-      .then((r) => r.json())
+      .then((r) => tryReadJson(r))
       .then((data) => {
-        if (data.ok && Array.isArray(data.chunks)) {
+        if (data?.ok && Array.isArray(data.chunks)) {
           setPreviewManual((prev) =>
             prev && prev.docName === docName ? { ...prev, loading: false, chunks: data.chunks } : prev
           );
