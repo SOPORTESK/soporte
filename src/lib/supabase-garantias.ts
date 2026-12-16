@@ -126,3 +126,26 @@ export type GarantiaRecord = {
     estatus_nuevo?: string;
   }> | null;
 };
+
+/** Lee la totalidad de filas de `garantias` paginando de 1000 en 1000 para evitar truncamiento de PostgREST */
+export async function fetchAllGarantiasRecords<T = GarantiaRecord>(
+  client: ReturnType<typeof createGarantiasServiceClient>,
+  selectCols = "*",
+  orderBy = "fecha_creacion"
+): Promise<T[]> {
+  const rows: T[] = [];
+  let offset = 0;
+  while (true) {
+    const { data, error } = await client
+      .from("garantias")
+      .select(selectCols)
+      .order(orderBy, { ascending: false })
+      .range(offset, offset + 999);
+    if (error) throw new Error(`lectura de garantías: ${error.message}`);
+    if (!data || data.length === 0) break;
+    rows.push(...(data as T[]));
+    if (data.length < 1000) break;
+    offset += 1000;
+  }
+  return rows;
+}

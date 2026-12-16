@@ -221,7 +221,7 @@ export function GarantiasClient({
     else setIsRefreshing(true);
     lastFetchRef.current = Date.now();
     try {
-      const res = await fetch("/api/admin/garantias?limit=1000", { cache: "no-store" });
+      const res = await fetch("/api/admin/garantias?limit=5000", { cache: "no-store" });
       if (!res.ok) throw new Error("Error al consultar las garantías");
       const data = await res.json();
       if (Array.isArray(data.records)) {
@@ -555,17 +555,152 @@ export function GarantiasClient({
     return Array.from(new Set(rmaPool.map((r) => r.estatus).filter((s): s is string => Boolean(s)))).sort();
   }, [rmaPool]);
 
+  // Helper de fecha en zona horaria de Costa Rica
+  const toCRDateStr = React.useCallback((raw?: string | null): string => {
+    if (!raw) return "";
+    const d = new Date(raw);
+    if (isNaN(d.getTime())) return String(raw).slice(0, 10);
+    return d.toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+  }, []);
+
+  // Subconjunto filtrado de Análisis de Procesos RMA (respetando Período y Marca en tarjetas, gráficos, tabla y PDF)
+  const filteredRmaAnalisis = React.useMemo(() => {
+    let rmaData = [...rmaPool];
+    if (rmaAnalisisMarca) {
+      rmaData = rmaData.filter(
+        (r) => (r.marca || "").trim().toUpperCase() === rmaAnalisisMarca.trim().toUpperCase()
+      );
+    }
+
+    const now = Date.now();
+    const periodDaysMap: Record<string, number> = {
+      "7d": 7,
+      "30d": 30,
+      "90d": 90,
+      "6m": 180,
+      "1y": 365,
+    };
+    if (rmaPeriodo in periodDaysMap) {
+      const maxAgeMs = periodDaysMap[rmaPeriodo] * 864e5;
+      rmaData = rmaData.filter((r) => {
+        const f = r.fecha_rma || r.fecha_creacion;
+        if (!f) return false;
+        const t = new Date(f).getTime();
+        return !isNaN(t) && now - t <= maxAgeMs;
+      });
+    } else if (rmaPeriodo === "custom") {
+      if (rmaPeriodoDesde) {
+        rmaData = rmaData.filter((r) => {
+          const f = toCRDateStr(r.fecha_rma || r.fecha_creacion);
+          return Boolean(f) && f >= rmaPeriodoDesde;
+        });
+      }
+      if (rmaPeriodoHasta) {
+        rmaData = rmaData.filter((r) => {
+          const f = toCRDateStr(r.fecha_rma || r.fecha_creacion);
+          return Boolean(f) && f <= rmaPeriodoHasta;
+        });
+      }
+    }
+    return rmaData;
+  }, [rmaPool, rmaAnalisisMarca, rmaPeriodo, rmaPeriodoDesde, rmaPeriodoHasta, toCRDateStr]);
+
+  const rmaAnalisisMetrics = React.useMemo(() => {
+    const clean = (v: any) => (v ? v.toString().trim().replace(/^[\-\s—]+$/, "") : "");
+    const total = filteredRmaAnalisis.length;
+    const enProceso = filteredRmaAnalisis.filter((r) => r.estatus === "en_proceso").length;
+    const resueltosList = filteredRmaAnalisis.filter(
+      (r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus)
+    );
+    const resueltos = resueltosList.length;
+    const pendientesIncompletos = filteredRmaAnalisis.filter(
+      (r) =>
+        clean(r.ticket_rma) === "" ||
+        clean(r.fecha_rma) === "" ||
+        clean(r.serie_fabrica) === "" ||
+        clean(r.estatus) === ""
+    ).length;
+    const tasa = total > 0 ? ((resueltos / total) * 100).toFixed(1) : "0";
+
+    const diasResolucion = resueltosList
+      .map((r) => {
+        const startRaw = r.fecha_rma || r.fecha_creacion;
+        const endRaw = r.fecha_modificacion || r.fecha_dev;
+        if (!startRaw || !endRaw) return null;
+        const startMs = new Date(startRaw).getTime();
+        const endMs = new Date(endRaw).getTime();
+        if (isNaN(startMs) || isNaN(endMs) || endMs < startMs) return null;
+        return Math.max(0, Math.round((endMs - startMs) / 864e5));
+      })
+      .filter((d): d is number => d !== null);
+
+    const avgDias = diasResolucion.length
+      ? (diasResolucion.reduce((a, b) => a + b, 0) / diasResolucion.length).toFixed(1)
+      : "—";
+    const minDias = diasResolucion.length ? Math.min(...diasResolucion) : "—";
+    const maxDias = diasResolucion.length ? Math.max(...diasResolucion) : "—";
+
+    const marcasMap = new Map<string, GarantiaRecord[]>();
+    for (const r of filteredRmaAnalisis) {
+      const m = (r.marca || "SIN MARCA").trim().toUpperCase();
+      const arr = marcasMap.get(m) || [];
+      arr.push(r);
+      marcasMap.set(m, arr);
+    }
+    const marcasResumen = Array.from(marcasMap.entries())
+      .map(([marca, list]) => {
+        const resMarca = list.filter((r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus));
+        const pendMarca = list.length - resMarca.length;
+        const rateMarca = list.length ? ((resMarca.length / list.length) * 100).toFixed(0) : "0";
+        const diasMarca = resMarca
+          .map((r) => {
+            const f = r.fecha_rma || r.fecha_creacion;
+            const endRaw = r.fecha_modificacion || r.fecha_dev;
+            if (!f || !endRaw) return null;
+            const sMs = new Date(f).getTime();
+            const eMs = new Date(endRaw).getTime();
+            if (isNaN(sMs) || isNaN(eMs) || eMs < sMs) return null;
+            return Math.max(0, Math.round((eMs - sMs) / 864e5));
+          })
+          .filter((d): d is number => d !== null);
+        const avgMarca = diasMarca.length
+          ? (diasMarca.reduce((a, b) => a + b, 0) / diasMarca.length).toFixed(1)
+          : "—";
+        return {
+          marca,
+          total: list.length,
+          resueltos: resMarca.length,
+          pendientes: pendMarca,
+          rate: rateMarca,
+          avgDias: avgMarca,
+        };
+      })
+      .sort((a, b) => b.total - a.total || a.marca.localeCompare(b.marca));
+
+    return {
+      total,
+      enProceso,
+      resueltos,
+      pendientesIncompletos,
+      tasa,
+      avgDias,
+      minDias,
+      maxDias,
+      marcasResumen,
+    };
+  }, [filteredRmaAnalisis]);
+
   // 8 Control de Calidad KPI Calculations
   const calidadMetrics = React.useMemo(() => {
     const all = records;
     const def = rawDefinitivas;
     const temp = rawTemporales;
-    const today = new Date().toISOString().slice(0, 10);
-    const hoyCount = all.filter((r) => r.fecha_creacion && r.fecha_creacion.startsWith(today)).length;
+    const today = toCRDateStr(new Date().toISOString());
+    const hoyCount = all.filter((r) => toCRDateStr(r.fecha_creacion) === today).length;
     const porAprobar = all.filter(estaPorAprobar);
 
-    const esteMesPrefix = new Date().toISOString().slice(0, 7);
-    const esteMesCount = all.filter((r) => r.fecha_creacion && r.fecha_creacion.startsWith(esteMesPrefix)).length;
+    const esteMesPrefix = today.slice(0, 7);
+    const esteMesCount = all.filter((r) => toCRDateStr(r.fecha_creacion).startsWith(esteMesPrefix)).length;
 
     // Top Sede
     const sedeCounts: Record<string, number> = {};
@@ -602,7 +737,7 @@ export function GarantiasClient({
       maxAprob,
       aprobadosCount: diasAprob.length,
     };
-  }, [records, rawDefinitivas, rawTemporales]);
+  }, [records, rawDefinitivas, rawTemporales, toCRDateStr]);
 
   // RENDER CONTROL DE CALIDAD CHARTS
   React.useEffect(() => {
@@ -761,41 +896,7 @@ export function GarantiasClient({
   React.useEffect(() => {
     if (activeTab !== "rma" || rmaSubTab !== "analisis") return;
 
-    // Filter RMA data based on period & brand
-    let rmaData = [...rmaPool];
-    if (rmaAnalisisMarca) {
-      rmaData = rmaData.filter((r) => (r.marca || "").toUpperCase() === rmaAnalisisMarca.toUpperCase());
-    }
-
-    const now = Date.now();
-    if (rmaPeriodo === "7d") {
-      rmaData = rmaData.filter(
-        (r) => r.fecha_rma && now - new Date(r.fecha_rma).getTime() <= 7 * 864e5
-      );
-    } else if (rmaPeriodo === "30d") {
-      rmaData = rmaData.filter(
-        (r) => r.fecha_rma && now - new Date(r.fecha_rma).getTime() <= 30 * 864e5
-      );
-    } else if (rmaPeriodo === "90d") {
-      rmaData = rmaData.filter(
-        (r) => r.fecha_rma && now - new Date(r.fecha_rma).getTime() <= 90 * 864e5
-      );
-    } else if (rmaPeriodo === "6m") {
-      rmaData = rmaData.filter(
-        (r) => r.fecha_rma && now - new Date(r.fecha_rma).getTime() <= 180 * 864e5
-      );
-    } else if (rmaPeriodo === "1y") {
-      rmaData = rmaData.filter(
-        (r) => r.fecha_rma && now - new Date(r.fecha_rma).getTime() <= 365 * 864e5
-      );
-    } else if (rmaPeriodo === "custom") {
-      if (rmaPeriodoDesde) {
-        rmaData = rmaData.filter((r) => r.fecha_rma && r.fecha_rma.slice(0, 10) >= rmaPeriodoDesde);
-      }
-      if (rmaPeriodoHasta) {
-        rmaData = rmaData.filter((r) => r.fecha_rma && r.fecha_rma.slice(0, 10) <= rmaPeriodoHasta);
-      }
-    }
+    const rmaData = filteredRmaAnalisis;
 
     // Clean previous RMA chart instances
     ["rma-estatus", "rma-volumen", "rma-marcas", "rma-tiempo"].forEach((k) => {
@@ -960,7 +1061,7 @@ export function GarantiasClient({
         }
       });
     };
-  }, [activeTab, rmaSubTab, rmaPool, rmaPeriodo, rmaPeriodoDesde, rmaPeriodoHasta, rmaAnalisisMarca]);
+  }, [activeTab, rmaSubTab, filteredRmaAnalisis]);
 
   // Download chart canvas as PNG
   const downloadChartAsPng = (canvas: HTMLCanvasElement | null, filename: string) => {
@@ -975,8 +1076,8 @@ export function GarantiasClient({
   // Open audit drill-down modal
   const openAuditDetailModal = (tipo: string) => {
     const all = records;
-    const today = new Date().toISOString().slice(0, 10);
-    const esteMes = new Date().toISOString().slice(0, 7);
+    const today = toCRDateStr(new Date().toISOString());
+    const esteMes = today.slice(0, 7);
 
     let filtrados: GarantiaRecord[] = [];
     let title = "";
@@ -995,7 +1096,7 @@ export function GarantiasClient({
         title = `AUDITORÍA: Salidas Temporales (${rawTemporales.length})`;
         break;
       case "hoy":
-        filtrados = all.filter((r) => r.fecha_creacion && r.fecha_creacion.startsWith(today));
+        filtrados = all.filter((r) => toCRDateStr(r.fecha_creacion) === today);
         title = `AUDITORÍA: Registros de Hoy (${filtrados.length})`;
         break;
       case "por_aprobar":
@@ -1003,7 +1104,7 @@ export function GarantiasClient({
         title = `AUDITORÍA: Por Aprobar - Sin DEV (${filtrados.length})`;
         break;
       case "este_mes":
-        filtrados = all.filter((r) => r.fecha_creacion && r.fecha_creacion.startsWith(esteMes));
+        filtrados = all.filter((r) => toCRDateStr(r.fecha_creacion).startsWith(esteMes));
         title = `AUDITORÍA: Registros Este Mes (${filtrados.length})`;
         break;
       case "top_sede":
@@ -1116,9 +1217,11 @@ export function GarantiasClient({
       doc.setFont("helvetica", "normal");
       doc.setFontSize(10);
       const lineY = 150;
-      doc.text(`• Total Trámites: ${rmaPool.length}`, 50, lineY);
-      doc.text(`• Resueltos: ${rmaPool.filter((r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus)).length}`, 50, lineY + 18);
-      doc.text(`• Pendientes: ${rmaIncompletos.length}`, 50, lineY + 36);
+      doc.text(`• Total Trámites: ${rmaAnalisisMetrics.total}`, 50, lineY);
+      doc.text(`• En Proceso: ${rmaAnalisisMetrics.enProceso}`, 50, lineY + 18);
+      doc.text(`• Resueltos: ${rmaAnalisisMetrics.resueltos} (${rmaAnalisisMetrics.tasa}%)`, 50, lineY + 36);
+      doc.text(`• Pendientes de datos: ${rmaAnalisisMetrics.pendientesIncompletos}`, 50, lineY + 54);
+      doc.text(`• Tiempo Promedio de Resolución: ${rmaAnalisisMetrics.avgDias} días`, 50, lineY + 72);
 
       doc.save(`Reporte_RMA_${new Date().toISOString().slice(0, 10)}.pdf`);
       toast.success("PDF generado exitosamente");
@@ -2535,39 +2638,32 @@ export function GarantiasClient({
               <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-3">
                 <div className="p-3.5 rounded-xl border border-brand-500/20 bg-brand-500/5 shadow-sm">
                   <span className="text-[10px] font-bold text-brand-600 uppercase">Total Trámites</span>
-                  <div className="text-2xl font-black text-foreground mt-1">{rmaPool.length}</div>
+                  <div className="text-2xl font-black text-foreground mt-1">{rmaAnalisisMetrics.total}</div>
                 </div>
 
                 <div className="p-3.5 rounded-xl border border-amber-500/20 bg-amber-500/5 shadow-sm">
                   <span className="text-[10px] font-bold text-amber-600 uppercase">En Proceso</span>
                   <div className="text-2xl font-black text-foreground mt-1">
-                    {rmaPool.filter((r) => r.estatus === "en_proceso").length}
+                    {rmaAnalisisMetrics.enProceso}
                   </div>
                 </div>
 
                 <div className="p-3.5 rounded-xl border border-emerald-500/20 bg-emerald-500/5 shadow-sm">
                   <span className="text-[10px] font-bold text-emerald-600 uppercase">Resueltos</span>
                   <div className="text-2xl font-black text-emerald-600 mt-1">
-                    {rmaPool.filter((r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus)).length}
+                    {rmaAnalisisMetrics.resueltos}
                   </div>
                 </div>
 
                 <div className="p-3.5 rounded-xl border border-rose-500/20 bg-rose-500/5 shadow-sm">
                   <span className="text-[10px] font-bold text-rose-600 uppercase">Pendientes</span>
-                  <div className="text-2xl font-black text-rose-600 mt-1">{rmaIncompletos.length}</div>
+                  <div className="text-2xl font-black text-rose-600 mt-1">{rmaAnalisisMetrics.pendientesIncompletos}</div>
                 </div>
 
                 <div className="p-3.5 rounded-xl border border-blue-500/20 bg-blue-500/5 shadow-sm col-span-2 sm:col-span-1">
                   <span className="text-[10px] font-bold text-blue-600 uppercase">Tasa de Resolución</span>
                   <div className="text-2xl font-black text-blue-600 mt-1">
-                    {rmaPool.length
-                      ? (
-                          (rmaPool.filter((r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus)).length /
-                            rmaPool.length) *
-                          100
-                        ).toFixed(1)
-                      : "0"}
-                    %
+                    {rmaAnalisisMetrics.tasa}%
                   </div>
                 </div>
               </div>
@@ -2579,21 +2675,21 @@ export function GarantiasClient({
                     Tiempo Promedio de Resolución
                   </span>
                   <div className="text-3xl font-black text-foreground mt-2">
-                    {calidadMetrics.avgAprob !== "—" ? `${calidadMetrics.avgAprob} días` : "—"}
+                    {rmaAnalisisMetrics.avgDias !== "—" ? `${rmaAnalisisMetrics.avgDias} días` : "—"}
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl border border-border bg-card shadow-sm">
                   <span className="text-xs font-semibold text-muted-foreground uppercase">Resolución Más Rápida</span>
                   <div className="text-3xl font-black text-emerald-600 mt-2">
-                    {calidadMetrics.minAprob !== "—" ? `${calidadMetrics.minAprob} días` : "—"}
+                    {rmaAnalisisMetrics.minDias !== "—" ? `${rmaAnalisisMetrics.minDias} días` : "—"}
                   </div>
                 </div>
 
                 <div className="p-4 rounded-xl border border-border bg-card shadow-sm">
                   <span className="text-xs font-semibold text-muted-foreground uppercase">Resolución Más Lenta</span>
                   <div className="text-3xl font-black text-amber-600 mt-2">
-                    {calidadMetrics.maxAprob !== "—" ? `${calidadMetrics.maxAprob} días` : "—"}
+                    {rmaAnalisisMetrics.maxDias !== "—" ? `${rmaAnalisisMetrics.maxDias} días` : "—"}
                   </div>
                 </div>
               </div>
@@ -2687,45 +2783,32 @@ export function GarantiasClient({
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border">
-                      {distinctRmaMarcas.map((m) => {
-                        const deMarca = rmaPool.filter((r) => (r.marca || "").trim().toUpperCase() === m);
-                        const resueltos = deMarca.filter((r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus));
-                        const pendientes = deMarca.length - resueltos.length;
-                        const rate = deMarca.length ? ((resueltos.length / deMarca.length) * 100).toFixed(0) : "0";
-
-                        const dias = deMarca
-                          .filter((r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus))
-                          .map((r) => {
-                            const f = r.fecha_rma || r.fecha_creacion;
-                            if (!f || !r.fecha_modificacion) return null;
-                            return Math.max(
-                              0,
-                              Math.round(
-                                (new Date(r.fecha_modificacion).getTime() - new Date(f).getTime()) / 864e5
-                              )
-                            );
-                          })
-                          .filter((d): d is number => d !== null);
-
-                        const avgDias = dias.length ? (dias.reduce((a, b) => a + b, 0) / dias.length).toFixed(1) : "—";
-
-                        return (
-                          <tr key={m} className="hover:bg-muted/30 transition-colors">
-                            <td className="p-3 font-bold text-foreground">{m}</td>
-                            <td className="p-3 text-center font-mono">{deMarca.length}</td>
+                      {rmaAnalisisMetrics.marcasResumen.length === 0 ? (
+                        <tr>
+                          <td colSpan={6} className="p-6 text-center text-muted-foreground">
+                            No hay trámites RMA registrados para el período y marca seleccionados.
+                          </td>
+                        </tr>
+                      ) : (
+                        rmaAnalisisMetrics.marcasResumen.map((row) => (
+                          <tr key={row.marca} className="hover:bg-muted/30 transition-colors">
+                            <td className="p-3 font-bold text-foreground">{row.marca}</td>
+                            <td className="p-3 text-center font-mono">{row.total}</td>
                             <td className="p-3 text-center font-mono font-bold text-emerald-600">
-                              {resueltos.length}
+                              {row.resueltos}
                             </td>
-                            <td className="p-3 text-center font-mono font-bold text-amber-600">{pendientes}</td>
+                            <td className="p-3 text-center font-mono font-bold text-amber-600">
+                              {row.pendientes}
+                            </td>
                             <td className="p-3 text-center">
                               <span className="px-2 py-0.5 rounded text-[10px] font-bold bg-blue-500/10 text-blue-600 border border-blue-500/20">
-                                {rate}%
+                                {row.rate}%
                               </span>
                             </td>
-                            <td className="p-3 text-center font-mono font-bold">{avgDias}</td>
+                            <td className="p-3 text-center font-mono font-bold">{row.avgDias}</td>
                           </tr>
-                        );
-                      })}
+                        ))
+                      )}
                     </tbody>
                   </table>
                 </div>

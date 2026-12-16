@@ -3,7 +3,8 @@
 // lo que calcula el motor / las pantallas. No modifica datos operativos: solo lee y reporta.
 import { createHash } from "node:crypto";
 import { createServiceClient } from "@/lib/supabase/service";
-import { createGarantiasServiceClient } from "@/lib/supabase-garantias";
+import { createGarantiasServiceClient, fetchAllGarantiasRecords, type GarantiaRecord } from "@/lib/supabase-garantias";
+import { broadcastCaseEvents } from "@/lib/realtime-broadcast";
 import { getActivityTimeline } from "@/lib/activity-db";
 import { inferBrand, inferCategory } from "@/lib/inventory-classifier";
 
@@ -522,60 +523,47 @@ async function checkActivity(checks: IntegrityCheck[]) {
   });
 }
 
-// ───────────────────────── GARANTÍAS Y RMA ─────────────────────────
+// ───────────────────────── GARANTÍAS, RMA Y SINCRONIZACIÓN CON SOPORTE ─────────────────────────
 
 async function checkGarantias(checks: IntegrityCheck[]) {
   const sb = createGarantiasServiceClient();
+  const chatSb = createServiceClient();
 
-  const [{ count: total, error: totalErr }, { count: def, error: defErr }, { count: temp, error: tempErr }] =
-    await Promise.all([
-      sb.from("garantias").select("id", { count: "exact", head: true }),
-      sb.from("garantias").select("id", { count: "exact", head: true }).eq("tipo", "salida_definitiva"),
-      sb.from("garantias").select("id", { count: "exact", head: true }).eq("tipo", "salida_temporal"),
-    ]);
+  const all = await fetchAllGarantiasRecords<GarantiaRecord>(
+    sb,
+    "id, boleta, numero_consecutivo, fecha_creacion, fecha_modificacion, tipo, categoria, motivo, sede, estatus, ticket, nombre, marca, serie, numero_serie, falla, descripcion, ticket_rma, fecha_rma, serie_fabrica, excluir_rma, dev, fecha_dev",
+    "fecha_creacion"
+  );
 
-  if (totalErr) throw new Error(`conteo de garantías: ${totalErr.message}`);
-  if (defErr) throw new Error(`conteo de salidas definitivas: ${defErr.message}`);
-  if (tempErr) throw new Error(`conteo de salidas temporales: ${tempErr.message}`);
-
-  const totalEsperado = (def ?? 0) + (temp ?? 0);
-  const totalActual = total ?? 0;
-  const balanceOk = totalActual === totalEsperado;
+  const totalActual = all.length;
+  const def = all.filter((r) => r.tipo === "salida_definitiva").length;
+  const temp = all.filter((r) => r.tipo === "salida_temporal").length;
+  const invalidTipo = all.filter((r) => r.tipo !== "salida_definitiva" && r.tipo !== "salida_temporal").length;
+  const totalEsperado = def + temp;
+  const balanceOk = totalActual === totalEsperado && invalidTipo === 0;
 
   // 1. Balance de Inventario
   checks.push({
     id: "garantias_balance_total",
     label: "Garantías: Balance de inventario (Total = Definitivas + Temporales)",
     status: balanceOk ? "ok" : "error",
-    expected: `${totalEsperado} registros (${def ?? 0} def + ${temp ?? 0} temp)`,
-    actual: `${totalActual} registros en base`,
+    expected: `${totalEsperado} registros (${def} def + ${temp} temp)`,
+    actual: `${totalActual} registros en base${invalidTipo > 0 ? ` · ${invalidTipo} sin tipo válido` : ""}`,
     detail: balanceOk
       ? `Consistencia exacta: ${totalActual} en base = ${def} salidas definitivas + ${temp} salidas temporales.`
-      : `Discrepancia detectada: La suma de definitivas (${def}) y temporales (${temp}) da ${totalEsperado}, pero la base tiene ${totalActual}.`,
+      : `Discrepancia detectada: Definitivas (${def}) + Temporales (${temp}) = ${totalEsperado}, base tiene ${totalActual} (${invalidTipo} con tipo inválido).`,
   });
 
-  // Leer registros completos para validar analíticas de gráficos y procesos RMA
-  const { data: rows, error: rowsErr } = await sb
-    .from("garantias")
-    .select(
-      "id, boleta, numero_consecutivo, fecha_creacion, tipo, categoria, motivo, sede, estatus, ticket_rma, fecha_rma, serie_fabrica, excluir_rma"
-    );
-
-  if (rowsErr) throw new Error(`lectura de garantías: ${rowsErr.message}`);
-
-  const all = rows || [];
   const totalFilas = all.length;
 
   // 2. Cuadratura dimensional de analíticas (Mes, Categoría, Motivo, Sede)
   let porMes = 0;
   let porCat = 0;
   let porMot = 0;
-  let porSede = 0;
   for (const r of all) {
     if (r.fecha_creacion) porMes++;
     if (r.categoria) porCat++;
     if (r.motivo) porMot++;
-    if (r.sede || r.sede === null || r.sede === "") porSede++; // con o sin sede computada
   }
 
   const graficosCuadran = porMes === totalFilas && porCat === totalFilas && porMot === totalFilas;
@@ -586,11 +574,11 @@ async function checkGarantias(checks: IntegrityCheck[]) {
     expected: `100% registros clasificados (${totalFilas} en cada dimensión)`,
     actual: `Mes: ${porMes}/${totalFilas} · Categoría: ${porCat}/${totalFilas} · Motivo: ${porMot}/${totalFilas}`,
     detail: graficosCuadran
-      ? `Los 4 gráficos analíticos (Registros por mes, Por categoría, Por motivo y Por sede) suman exactamente el 100% de la base (${totalFilas} unidades).`
-      : "Existen registros con fecha o clasificación faltante en las analíticas.",
+      ? `Los 4 gráficos analíticos suman exactamente el 100% de la base (${totalFilas} unidades).`
+      : "Existen registros con fecha, categoría o motivo faltante en las analíticas.",
   });
 
-  // 3. Análisis de Procesos RMA
+  // 3. Análisis de Procesos RMA (global + últimos 30 días + tiempos reales de resolución)
   const cleanStr = (v: any) => (v ? v.toString().trim().replace(/^[\-\s—]+$/, "") : "");
   const rmaPool = all.filter((r) => {
     if (r.excluir_rma) return false;
@@ -611,42 +599,172 @@ async function checkGarantias(checks: IntegrityCheck[]) {
     "fuera_garantia",
     "compra_repuesto",
   ];
-  const rmaResueltos = rmaPool.filter((r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus)).length;
+  const rmaResueltosList = rmaPool.filter((r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus));
+  const rmaResueltos = rmaResueltosList.length;
   const rmaEnProceso = rmaPool.filter((r) => r.estatus === "en_proceso").length;
-  const rmaIncompletos = rmaPool.filter((r) => {
-    return (
+  const rmaIncompletos = rmaPool.filter(
+    (r) =>
       cleanStr(r.ticket_rma) === "" ||
       cleanStr(r.fecha_rma) === "" ||
       cleanStr(r.serie_fabrica) === "" ||
       cleanStr(r.estatus) === ""
-    );
-  }).length;
+  ).length;
   const rmaTasa = rmaPool.length ? ((rmaResueltos / rmaPool.length) * 100).toFixed(1) : "0";
+
+  const nowMs = Date.now();
+  const rma30 = rmaPool.filter((r) => {
+    const f = r.fecha_rma || r.fecha_creacion;
+    if (!f) return false;
+    const t = new Date(f).getTime();
+    return !isNaN(t) && nowMs - t <= 30 * 864e5;
+  });
+  const rma30Resueltos = rma30.filter((r) => r.estatus && ESTATUS_CERRADOS.includes(r.estatus)).length;
+
+  let rmaFechasInvertidas = 0;
+  const rmaDias: number[] = [];
+  for (const r of rmaResueltosList) {
+    const startRaw = r.fecha_rma || r.fecha_creacion;
+    const endRaw = r.fecha_modificacion || r.fecha_dev;
+    if (!startRaw || !endRaw) continue;
+    const sMs = new Date(startRaw).getTime();
+    const eMs = new Date(endRaw).getTime();
+    if (isNaN(sMs) || isNaN(eMs)) continue;
+    if (eMs < sMs - 864e5) {
+      rmaFechasInvertidas++;
+    } else if (eMs >= sMs) {
+      rmaDias.push(Math.max(0, Math.round((eMs - sMs) / 864e5)));
+    }
+  }
+  const rmaAvgDias = rmaDias.length ? (rmaDias.reduce((a, b) => a + b, 0) / rmaDias.length).toFixed(1) : "—";
+  const rmaCoherente = rmaResueltos + rmaEnProceso <= rmaPool.length && rmaFechasInvertidas === 0;
 
   checks.push({
     id: "garantias_rma_procesos",
-    label: "Garantías: Consistencia en Análisis de Procesos RMA y Estatus",
-    status: "ok",
-    expected: `${rmaPool.length} trámites RMA clasificados`,
-    actual: `${rmaPool.length} trámites (${rmaEnProceso} en proceso, ${rmaResueltos} resueltos [${rmaTasa}%], ${rmaIncompletos} pendientes datos)`,
-    detail: `El pool de Procesos RMA cuadra exactamente con los tableros analíticos: ${rmaPool.length} trámites totales, ${rmaEnProceso} en proceso, ${rmaResueltos} resueltos con tasa del ${rmaTasa}% y ${rmaIncompletos} registros pendientes de completar campos.`,
+    label: "Garantías: Consistencia en Análisis de Procesos RMA y Tiempos Reales",
+    status: rmaCoherente ? "ok" : "warning",
+    expected: `${rmaPool.length} RMA totales (${rma30.length} en últimos 30d) con fechas coherentes`,
+    actual: `Total: ${rmaPool.length} (${rmaEnProceso} proc, ${rmaResueltos} res [${rmaTasa}%], ${rmaIncompletos} pend) · 30d: ${rma30.length} (${rma30Resueltos} res) · Prom: ${rmaAvgDias}d`,
+    detail: rmaCoherente
+      ? `Métricas RMA verificadas: ${rmaPool.length} totales (${rmaEnProceso} en proceso, ${rmaResueltos} resueltos [${rmaTasa}%], ${rmaIncompletos} pendientes de datos), ${rma30.length} en últimos 30 días y promedio real de resolución ${rmaAvgDias} días.`
+      : `Detectados ${rmaFechasInvertidas} trámite(s) RMA resueltos con fecha de cierre anterior a fecha RMA/creación.`,
   });
 
-  // 4. Integridad de Boletas y Consecutivos
+  // 4. Control de Calidad (Aprobaciones DEV)
+  const devConFecha = all.filter((r) => Boolean(r.fecha_creacion && r.fecha_dev));
+  const devValidos = devConFecha.filter((r) => {
+    const crMs = new Date(r.fecha_creacion!).getTime();
+    const dvMs = new Date(r.fecha_dev!).getTime();
+    return !isNaN(crMs) && !isNaN(dvMs) && dvMs >= crMs - 864e5;
+  });
+  const devPreFecha = devConFecha.length - devValidos.length;
+  checks.push({
+    id: "garantias_calidad_kpis",
+    label: "Garantías: Integridad de tiempos DEV en Control de Calidad",
+    status: devConFecha.length === 0 || devValidos.length > 0 ? "ok" : "warning",
+    expected: `Cálculo válido sobre ${devValidos.length} registros con fecha DEV posterior/igual`,
+    actual: `${devValidos.length} válidos · ${devPreFecha} con fecha DEV previa (excluidos del promedio)`,
+    detail: `Control de Calidad evalúa ${devValidos.length} boletas con fecha DEV válida y excluye automáticamente ${devPreFecha} registro(s) con fecha DEV ERP previa a la digitación.`,
+  });
+
+  // 5. Integridad de Boletas, Consecutivos y Colisiones Modernas
   const sinBoletaOFecha = all.filter(
     (r) => (!r.boleta && !r.numero_consecutivo) || !r.fecha_creacion
   ).length;
+  const modernBoletaCounts = new Map<string, number>();
+  for (const r of all) {
+    const b = String(r.boleta || "").trim();
+    const n = Number(r.numero_consecutivo || 0);
+    if (b && n >= 29400 && n < 200000) {
+      modernBoletaCounts.set(b, (modernBoletaCounts.get(b) || 0) + 1);
+    }
+  }
+  const modernCollisions = Array.from(modernBoletaCounts.entries()).filter(([, c]) => c > 1);
+  const integridadCamposOk = sinBoletaOFecha === 0 && modernCollisions.length === 0;
 
-  const integridadCamposOk = sinBoletaOFecha === 0;
   checks.push({
     id: "garantias_integridad_campos",
-    label: "Garantías: Integridad de boletas y fechas de registro",
-    status: integridadCamposOk ? "ok" : "warning",
-    expected: "100% de registros con boleta/consecutivo y fecha",
-    actual: `${totalFilas - sinBoletaOFecha} / ${totalFilas}`,
+    label: "Garantías: Integridad de boletas, fechas y unicidad de consecutivos",
+    status: modernCollisions.length > 0 ? "error" : sinBoletaOFecha > 0 ? "warning" : "ok",
+    expected: "100% con boleta/fecha y 0 colisiones de consecutivo moderno (>= 29400)",
+    actual: `${totalFilas - sinBoletaOFecha}/${totalFilas} completos · ${modernCollisions.length} colisión(es) moderna(s)`,
     detail: integridadCamposOk
-      ? `Todos los registros (${totalFilas}) cuentan con identificador formal y fecha de creación.`
-      : `${sinBoletaOFecha} registros carecen de boleta o fecha de creación requerida.`,
+      ? `Todos los registros (${totalFilas}) tienen identificador, fecha válida y cero colisiones de consecutivos recientes.`
+      : `Detectados ${sinBoletaOFecha} registro(s) sin boleta/fecha y ${modernCollisions.length} colisión(es) reciente(s): ${modernCollisions.map(([b, c]) => `${b} (${c}x)`).join(", ")}.`,
+  });
+
+  // 6. Auditoría Cruzada entre Ambos Sistemas: Garantías (BD Central) <-> Soporte (sek_cases)
+  const casesRows: any[] = [];
+  let caseOffset = 0;
+  while (true) {
+    const { data: chunk, error: cErr } = await chatSb
+      .from("sek_cases")
+      .select("id, cliente, marca, modelo, problema")
+      .neq("canal", "simulator")
+      .neq("es_test", true)
+      .range(caseOffset, caseOffset + 999);
+    if (cErr) throw new Error(`lectura cruzada sek_cases: ${cErr.message}`);
+    if (!chunk || chunk.length === 0) break;
+    casesRows.push(...chunk);
+    if (chunk.length < 1000) break;
+    caseOffset += 1000;
+  }
+
+  const validBoletas = new Set(all.map((r) => String(r.boleta || "").trim()).filter(Boolean));
+  const casesByTicket = new Map<string, any[]>();
+  const orphanBoletaSamples: string[] = [];
+  let orphanBoletaCases = 0;
+
+  for (const c of casesRows) {
+    const cl = c.cliente && typeof c.cliente === "object" ? (c.cliente as any) : null;
+    if (!cl) continue;
+    const tk = String(cl.ticket || "").trim().replace(/^#/, "");
+    if (tk) {
+      const list = casesByTicket.get(tk) || [];
+      list.push(c);
+      casesByTicket.set(tk, list);
+    }
+    const cb = String(cl.boleta || "").trim();
+    if (cb && !validBoletas.has(cb)) {
+      orphanBoletaCases++;
+      if (orphanBoletaSamples.length < 5) orphanBoletaSamples.push(cb);
+    }
+  }
+
+  let linkedPairs = 0;
+  let desyncedPairs = 0;
+  const desyncSamples: string[] = [];
+  for (const rec of all) {
+    const tk = String(rec.ticket || "").trim().replace(/^#/, "");
+    if (!tk) continue;
+    const matched = casesByTicket.get(tk);
+    if (!matched) continue;
+    for (const c of matched) {
+      linkedPairs++;
+      const cl = (c.cliente && typeof c.cliente === "object" ? c.cliente : {}) as any;
+      const diffBoleta = Boolean(rec.boleta && cl.boleta !== rec.boleta);
+      const diffStatus = Boolean(rec.estatus && cl.estatus_garantia !== rec.estatus);
+      const diffDev = Boolean(rec.dev && cl.dev !== rec.dev);
+      const diffMarca = Boolean(rec.marca && c.marca !== rec.marca);
+      const diffModelo = Boolean(rec.serie && c.modelo !== rec.serie);
+      if (diffBoleta || diffStatus || diffDev || diffMarca || diffModelo) {
+        desyncedPairs++;
+        if (desyncSamples.length < 5) {
+          desyncSamples.push(`${rec.boleta || rec.id} (Ticket #${tk})`);
+        }
+      }
+    }
+  }
+
+  const crossSyncOk = desyncedPairs === 0 && orphanBoletaCases === 0;
+  checks.push({
+    id: "garantias_vs_soporte_sync",
+    label: "Sincronización Cruzada: Garantías (BD Central) <-> Soporte (sek_cases)",
+    status: crossSyncOk ? "ok" : "warning",
+    expected: `0 desfases entre ${linkedPairs} vínculos activos y 0 boletas huérfanas`,
+    actual: `${linkedPairs} vínculos · ${desyncedPairs} desfase(s) · ${orphanBoletaCases} huérfana(s)`,
+    detail: crossSyncOk
+      ? `Paridad del 100% entre ambos sistemas: ${linkedPairs} casos vinculados coinciden exactamente en boleta, estatus, DEV, marca y modelo, con 0 boletas huérfanas.`
+      : `Desfase detectado entre Garantías y Soporte: ${desyncedPairs} vínculo(s) desactualizado(s) (${desyncSamples.join(", ") || "—"}) y ${orphanBoletaCases} boleta(s) eliminada(s) aún referenciada(s) (${orphanBoletaSamples.join(", ") || "—"}). Presiona Auto-sanear para sincronizar.`,
   });
 }
 
@@ -1004,6 +1122,7 @@ export async function autoSanitizeIntegrity(): Promise<{
   sanitizedInventoryItems: number;
   closedRunawayTimers: number;
   sanitizedCases: number;
+  syncedGarantiasCases: number;
 }> {
   const sb = createServiceClient();
   const now = new Date();
@@ -1012,6 +1131,7 @@ export async function autoSanitizeIntegrity(): Promise<{
   let sanitizedInventoryItems = 0;
   let closedRunawayTimers = 0;
   let sanitizedCases = 0;
+  let syncedGarantiasCases = 0;
 
   for (const day of days) {
     const all = await getActivityTimeline(undefined, day);
@@ -1134,6 +1254,119 @@ export async function autoSanitizeIntegrity(): Promise<{
     console.error("[autoSanitizeIntegrity] error sanitizing cases:", err);
   }
 
-  return { removedDuplicates, sanitizedInventoryItems, closedRunawayTimers, sanitizedCases };
+  // Auto-reconciliación bidireccional Garantías (BD Central) -> Soporte (sek_cases)
+  try {
+    const gSb = createGarantiasServiceClient();
+    const allGarantias = await fetchAllGarantiasRecords<GarantiaRecord>(
+      gSb,
+      "id, boleta, ticket, nombre, marca, serie, numero_serie, falla, descripcion, estatus, dev",
+      "fecha_creacion"
+    );
+    const validBoletas = new Set(allGarantias.map((r) => String(r.boleta || "").trim()).filter(Boolean));
+    const allCases: any[] = [];
+    let cOffset = 0;
+    while (true) {
+      const { data: chunk } = await sb
+        .from("sek_cases")
+        .select("id, cliente, marca, modelo, problema")
+        .neq("canal", "simulator")
+        .neq("es_test", true)
+        .range(cOffset, cOffset + 999);
+      if (!chunk || chunk.length === 0) break;
+      allCases.push(...chunk);
+      if (chunk.length < 1000) break;
+      cOffset += 1000;
+    }
+
+    const casesByTicket = new Map<string, any[]>();
+    for (const c of allCases) {
+      const cl = c.cliente && typeof c.cliente === "object" ? (c.cliente as any) : null;
+      if (!cl) continue;
+      const tk = String(cl.ticket || "").trim().replace(/^#/, "");
+      if (tk) {
+        const arr = casesByTicket.get(tk) || [];
+        arr.push(c);
+        casesByTicket.set(tk, arr);
+      }
+    }
+
+    const broadcastBatch: any[] = [];
+    const nowIso = new Date().toISOString();
+
+    // Limpiar boletas huérfanas eliminadas en Garantías
+    for (const c of allCases) {
+      const cl = c.cliente && typeof c.cliente === "object" ? { ...(c.cliente as any) } : null;
+      if (!cl?.boleta || validBoletas.has(String(cl.boleta).trim())) continue;
+      delete cl.boleta;
+      delete cl.estatus_garantia;
+      delete cl.dev;
+      const { error: clrErr } = await sb.from("sek_cases").update({ cliente: cl, updated_at: nowIso }).eq("id", c.id);
+      if (!clrErr) {
+        c.cliente = cl;
+        syncedGarantiasCases++;
+        broadcastBatch.push({
+          eventType: "UPDATE",
+          action: "meta",
+          caseId: String(c.id),
+          new: { id: c.id, cliente: cl, updated_at: nowIso },
+        });
+      }
+    }
+
+    // Sincronizar campos faltantes o desfasados desde Garantías hacia Soporte
+    for (const rec of allGarantias) {
+      const tk = String(rec.ticket || "").trim().replace(/^#/, "");
+      if (!tk) continue;
+      const matched = casesByTicket.get(tk);
+      if (!matched) continue;
+      for (const c of matched) {
+        const nextCl = c.cliente && typeof c.cliente === "object" ? { ...(c.cliente as any) } : {};
+        if (rec.marca) nextCl.marca = rec.marca;
+        if (rec.serie) nextCl.modelo = rec.serie;
+        if (rec.numero_serie) nextCl.serie = rec.numero_serie;
+        if (rec.falla || rec.descripcion) nextCl.descripcion = rec.falla || rec.descripcion;
+        if (rec.ticket) nextCl.ticket = rec.ticket;
+        if (rec.boleta) nextCl.boleta = rec.boleta;
+        if (rec.estatus) nextCl.estatus_garantia = rec.estatus;
+        if (rec.dev) nextCl.dev = rec.dev;
+
+        const prevStr = JSON.stringify(c.cliente || {});
+        const nextStr = JSON.stringify(nextCl);
+        const marcaDiff = Boolean(rec.marca && rec.marca !== c.marca);
+        const modeloDiff = Boolean(rec.serie && rec.serie !== c.modelo);
+        const problemaDiff = Boolean(rec.falla && rec.falla !== c.problema);
+
+        if (prevStr === nextStr && !marcaDiff && !modeloDiff && !problemaDiff) continue;
+
+        const patch: Record<string, any> = { cliente: nextCl, updated_at: nowIso };
+        if (rec.marca) patch.marca = rec.marca;
+        if (rec.serie) patch.modelo = rec.serie;
+        if (rec.falla) patch.problema = rec.falla;
+
+        const { error: updErr } = await sb.from("sek_cases").update(patch).eq("id", c.id);
+        if (!updErr) {
+          c.cliente = nextCl;
+          if (patch.marca) c.marca = patch.marca;
+          if (patch.modelo) c.modelo = patch.modelo;
+          if (patch.problema) c.problema = patch.problema;
+          syncedGarantiasCases++;
+          broadcastBatch.push({
+            eventType: "UPDATE",
+            action: "meta",
+            caseId: String(c.id),
+            new: { id: c.id, ...patch },
+          });
+        }
+      }
+    }
+
+    if (broadcastBatch.length > 0) {
+      await broadcastCaseEvents(broadcastBatch);
+    }
+  } catch (err) {
+    console.error("[autoSanitizeIntegrity] error syncing garantias<->soporte:", err);
+  }
+
+  return { removedDuplicates, sanitizedInventoryItems, closedRunawayTimers, sanitizedCases, syncedGarantiasCases };
 }
 

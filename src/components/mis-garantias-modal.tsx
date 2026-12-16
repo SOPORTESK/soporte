@@ -121,7 +121,7 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
   const loadMyRecords = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/garantias?limit=1000", { cache: "no-store" });
+      const res = await fetch("/api/admin/garantias?limit=5000", { cache: "no-store" });
       if (!res.ok) throw new Error("No se pudo conectar con el servicio de garantías");
       const data = await res.json();
       if (Array.isArray(data.records)) {

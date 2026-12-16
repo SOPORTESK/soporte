@@ -58,6 +58,7 @@ export async function POST(req: NextRequest) {
       sanitizedInventoryItems: number;
       closedRunawayTimers: number;
       sanitizedCases: number;
+      syncedGarantiasCases: number;
     } | null = null;
     if (action === "sanitize" || action === "fix") {
       sanitizeResult = await autoSanitizeIntegrity();

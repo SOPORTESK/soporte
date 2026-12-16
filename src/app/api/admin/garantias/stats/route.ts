@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { createGarantiasServiceClient } from "@/lib/supabase-garantias";
+import { createGarantiasServiceClient, fetchAllGarantiasRecords, GarantiaRecord } from "@/lib/supabase-garantias";
 import { createClient } from "@/lib/supabase/server";
 
 export const dynamic = "force-dynamic";
@@ -14,16 +14,7 @@ export async function GET(req: NextRequest) {
     if (!user) return NextResponse.json({ error: "No autenticado" }, { status: 401 });
 
     const client = createGarantiasServiceClient();
-    const { data: allRecords, error } = await client
-      .from("garantias")
-      .select("*")
-      .order("fecha_creacion", { ascending: false });
-
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 500 });
-    }
-
-    const records = allRecords || [];
+    const records = await fetchAllGarantiasRecords<GarantiaRecord>(client, "*", "fecha_creacion");
     const total = records.length;
     const defCount = records.filter(r => r.tipo === "salida_definitiva").length;
     const tempCount = records.filter(r => r.tipo === "salida_temporal").length;

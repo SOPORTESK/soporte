@@ -1,5 +1,5 @@
 import { createClient } from "@/lib/supabase/server";
-import { createGarantiasServiceClient } from "@/lib/supabase-garantias";
+import { createGarantiasServiceClient, fetchAllGarantiasRecords } from "@/lib/supabase-garantias";
 import { GarantiasClient } from "@/components/admin/garantias/garantias-client";
 import { redirect } from "next/navigation";
 import { getUserWithTimeout, queryWithFallback } from "@/lib/supabase/resilient";
@@ -57,16 +57,12 @@ export default async function AdminGarantiasPage() {
   try {
     const garantiasClient = createGarantiasServiceClient();
 
-    // Consultar los registros de garantías con cache de alta velocidad (20s TTL)
+    // Consultar los registros de garantías con paginación completa (sin tope de 1000) y cache de alta velocidad (20s TTL)
     const { data: recordsData } = await queryWithFallback(
       "admin_garantias_records",
       async () => {
-        const { data, error } = await garantiasClient
-          .from("garantias")
-          .select("*")
-          .order("fecha_creacion", { ascending: false })
-          .limit(1000);
-        return { data, error };
+        const data = await fetchAllGarantiasRecords(garantiasClient, "*", "fecha_creacion");
+        return { data, error: null };
       },
       [],
       20000 // 20s TTL para navegación instantánea

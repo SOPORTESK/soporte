@@ -22,60 +22,58 @@ export async function GET(req: NextRequest) {
     const marca = searchParams.get("marca")?.trim() || "";
     const sede = searchParams.get("sede")?.trim() || "";
     const estatus = searchParams.get("estatus")?.trim() || "";
-    const limit = parseInt(searchParams.get("limit") || "1000", 10);
-    const offset = parseInt(searchParams.get("offset") || "0", 10);
+    const limit = Math.max(1, parseInt(searchParams.get("limit") || "5000", 10) || 5000);
+    const offset = Math.max(0, parseInt(searchParams.get("offset") || "0", 10) || 0);
 
     const client = createGarantiasServiceClient();
 
-    let dbQuery = client
-      .from("garantias")
-      .select("*", { count: "exact" });
+    const buildQuery = () => {
+      let dbQuery = client.from("garantias").select("*", { count: "exact" });
+      if (tipo === "def") {
+        dbQuery = dbQuery.eq("tipo", "salida_definitiva");
+      } else if (tipo === "temp") {
+        dbQuery = dbQuery.eq("tipo", "salida_temporal");
+      }
+      if (sede) {
+        dbQuery = dbQuery.ilike("sede", `%${sede}%`);
+      }
+      if (marca) {
+        dbQuery = dbQuery.ilike("marca", `%${marca}%`);
+      }
+      if (estatus) {
+        dbQuery = dbQuery.eq("estatus", estatus);
+      }
+      if (query) {
+        dbQuery = dbQuery.or(
+          `boleta.ilike.%${query}%,nombre.ilike.%${query}%,ticket.ilike.%${query}%,numero_serie.ilike.%${query}%,serie.ilike.%${query}%,marca.ilike.%${query}%,ticket_rma.ilike.%${query}%`
+        );
+      }
+      return dbQuery.order("fecha_creacion", { ascending: false });
+    };
 
-    // Filtrado por tipo de salida
-    if (tipo === "def") {
-      dbQuery = dbQuery.eq("tipo", "salida_definitiva");
-    } else if (tipo === "temp") {
-      dbQuery = dbQuery.eq("tipo", "salida_temporal");
-    }
-
-    // Filtrado por sede
-    if (sede) {
-      dbQuery = dbQuery.ilike("sede", `%${sede}%`);
-    }
-
-    // Filtrado por marca
-    if (marca) {
-      dbQuery = dbQuery.ilike("marca", `%${marca}%`);
-    }
-
-    // Filtrado por estatus
-    if (estatus) {
-      dbQuery = dbQuery.eq("estatus", estatus);
-    }
-
-    // Búsqueda por texto (boleta, cliente, ticket, serie, articulo, falla)
-    if (query) {
-      dbQuery = dbQuery.or(
-        `boleta.ilike.%${query}%,nombre.ilike.%${query}%,ticket.ilike.%${query}%,numero_serie.ilike.%${query}%,serie.ilike.%${query}%,marca.ilike.%${query}%,ticket_rma.ilike.%${query}%`
-      );
-    }
-
-    dbQuery = dbQuery
-      .order("fecha_creacion", { ascending: false })
-      .range(offset, offset + limit - 1);
-
-    const { data, count, error } = await dbQuery;
-
-    if (error) {
-      console.error("[garantias API] Error fetching records:", error);
-      return NextResponse.json({ error: error.message }, { status: 500 });
+    const allRows: GarantiaRecord[] = [];
+    let totalCount = 0;
+    let cursor = offset;
+    const endAt = offset + limit;
+    while (cursor < endAt) {
+      const batchEnd = Math.min(cursor + 999, endAt - 1);
+      const { data, count, error } = await buildQuery().range(cursor, batchEnd);
+      if (error) {
+        console.error("[garantias API] Error fetching records:", error);
+        return NextResponse.json({ error: error.message }, { status: 500 });
+      }
+      if (typeof count === "number") totalCount = count;
+      const chunk = (data || []) as GarantiaRecord[];
+      allRows.push(...chunk);
+      if (chunk.length < 1000) break;
+      cursor += 1000;
     }
 
     return NextResponse.json({
-      records: (data || []) as GarantiaRecord[],
-      total: count || 0,
+      records: allRows,
+      total: totalCount || allRows.length,
       limit,
-      offset
+      offset,
     });
   } catch (e: any) {
     console.error("[garantias API] Unexpected error:", e);
