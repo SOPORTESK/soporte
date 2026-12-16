@@ -3290,24 +3290,37 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
         <div className="flex items-center justify-between gap-1 px-1">
           <div className="flex items-center gap-1 flex-wrap min-w-0">
             {/* Indicadores de agentes online (desaparecen automáticamente al desconectarse) */}
-            {others.map(a => {
+            {others.map((a, idx) => {
               const n = [a?.nombre, a?.apellido].filter(Boolean).join(" ") || a?.email || "Agente";
               const effStatus = getEffectiveAgentStatus(a);
               const s = STATUS_LABELS[effStatus] || STATUS_LABELS.online;
               const peerTask = effStatus === "busy" && a?.email ? teammateTasks[a.email.toLowerCase()] : undefined;
               const tooltipStatus = peerTask ? `Ocupado · ${peerTask}` : s.label;
+              const alignLeft = idx < 3;
+              const alignRight = !alignLeft && others.length >= 4 && idx >= others.length - 2;
+              const posClass = alignLeft
+                ? "left-0"
+                : alignRight
+                  ? "right-0"
+                  : "left-1/2 -translate-x-1/2";
+              const arrowClass = alignLeft
+                ? "left-2"
+                : alignRight
+                  ? "right-2"
+                  : "left-1/2 -translate-x-1/2";
+
               return (
-                <div key={a?.email || Math.random().toString()} className="group/av relative transition-all duration-300">
+                <div key={a?.email || idx} className="group/av relative transition-all duration-300">
                   <AvatarImg url={a?.avatar_url} name={n} size={22} />
                   <span className={`absolute bottom-0 right-0 h-1.5 w-1.5 rounded-full border border-card ${s.color}`} />
-                  <div className="pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 z-[99999] opacity-0 group-hover/av:opacity-100 transition-all duration-150 translate-y-1 group-hover/av:translate-y-0">
+                  <div className={`pointer-events-none absolute bottom-[calc(100%+10px)] ${posClass} z-[99999] opacity-0 group-hover/av:opacity-100 transition-all duration-150 translate-y-1 group-hover/av:translate-y-0`}>
                     <div className="relative rounded-lg bg-slate-950/95 border border-slate-700/70 px-2.5 py-1.5 shadow-2xl text-left whitespace-nowrap">
                       <p className="text-[11px] font-bold text-white leading-tight">{n}</p>
                       <p className="text-[10px] text-slate-300 flex items-center gap-1.5 mt-0.5 leading-tight">
                         <span className={`h-1.5 w-1.5 rounded-full shrink-0 ${s.color}`} />
                         <span>{tooltipStatus}</span>
                       </p>
-                      <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-slate-950/95 border-b border-r border-slate-700/70 rotate-45" />
+                      <span className={`absolute -bottom-1 ${arrowClass} w-2 h-2 bg-slate-950/95 border-b border-r border-slate-700/70 rotate-45`} />
                     </div>
                   </div>
                 </div>
