@@ -43,7 +43,7 @@ import { toast } from "sonner";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeOracleRealtime, emitOracleTyping, broadcastLocalOracleEvent } from "@/lib/oracle-realtime-client";
 import type { InternalMessage, SavedSticker } from "@/lib/internal-chat-types";
-import { getGlobalViewedWinksSet } from "./global-internal-alerts";
+import { isMainGeneralChatWindowAlive } from "./global-internal-alerts";
 import { compressImageIfApplicable } from "@/lib/compress-media";
 
 interface InternalChatViewProps {
@@ -536,16 +536,27 @@ export function InternalChatView({
   const seenWinkIdsRef = useRef<Set<string>>(new Set());
   const winkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  const appendUniqueMessage = useCallback((msg: InternalMessage) => {
+    if (!msg?.id) return;
+    setMessages((prev) => (prev.some((m) => m.id === msg.id) ? prev : [...prev, msg]));
+  }, []);
+
   const launchStickerWink = useCallback((msg: InternalMessage, forceReplay = false) => {
     const rawType = (msg?.mediaType || "").toLowerCase();
     if (!msg?.mediaUrl || !rawType.includes("+sticker")) return;
-    const globalViewed = getGlobalViewedWinksSet();
-    if (!forceReplay && (seenWinkIdsRef.current.has(msg.id) || globalViewed.has(msg.id))) return;
-    seenWinkIdsRef.current.add(msg.id);
-
-    if (!forceReplay && msg.id) {
-      globalViewed.add(msg.id);
+    // Si GlobalInternalAlerts está activo en la ventana principal, él ya muestra los stickers entrantes a media pantalla
+    // para no robarle el ID ni duplicar overlays; aquí solo reproducimos si el usuario hace clic manual o es popout aislado.
+    if (!forceReplay && isMainGeneralChatWindowAlive()) {
+      const senderLower = String(msg.senderEmail || "").trim().toLowerCase();
+      const meLower = currentUserEmail.trim().toLowerCase();
+      const isDmFromMe = msg.channelId !== "group_general" && Boolean(senderLower && senderLower === meLower);
+      if (!isDmFromMe) {
+        seenWinkIdsRef.current.add(msg.id);
+        return;
+      }
     }
+    if (!forceReplay && seenWinkIdsRef.current.has(msg.id)) return;
+    seenWinkIdsRef.current.add(msg.id);
 
     const item = {
       id: forceReplay ? `${msg.id}_replay_${Date.now()}` : msg.id,
@@ -557,7 +568,7 @@ export function InternalChatView({
     };
 
     setWinkQueue((prev) => [...prev.slice(-7), item]);
-  }, []);
+  }, [currentUserEmail]);
 
   const closeActiveWink = useCallback(() => {
     if (winkTimerRef.current) {
@@ -1032,7 +1043,7 @@ export function InternalChatView({
       });
       const data = await res.json();
       if (res.ok && data.message) {
-        setMessages((prev) => [...prev, data.message]);
+        appendUniqueMessage(data.message);
         setTimeout(() => scrollToBottom("smooth"), 80);
         broadcastMessage(data.message);
         if (onNewMessageSent) onNewMessageSent(data.message);
@@ -1070,7 +1081,7 @@ export function InternalChatView({
       if (!res.ok) throw new Error(data.error || "Error al enviar");
 
       const saved: InternalMessage = data.message;
-      setMessages((prev) => [...prev, saved]);
+      appendUniqueMessage(saved);
       setDraft("");
       setReplyTo(null);
       setTimeout(() => scrollToBottom("smooth"), 80);
@@ -1156,7 +1167,7 @@ export function InternalChatView({
       if (!res.ok) throw new Error(data.error || "Error al registrar adjunto");
 
       const saved: InternalMessage = data.message;
-      setMessages((prev) => [...prev, saved]);
+      appendUniqueMessage(saved);
       setReplyTo(null);
       setTimeout(() => scrollToBottom("smooth"), 80);
 
@@ -1250,9 +1261,9 @@ export function InternalChatView({
       });
       const data = await res.json();
       if (res.ok && data.message) {
-        setMessages((prev) => [...prev, data.message]);
+        appendUniqueMessage(data.message);
         setReplyTo(null);
-        launchStickerWink(data.message);
+        launchStickerWink(data.message, true);
         setTimeout(() => scrollToBottom("smooth"), 80);
         broadcastMessage(data.message);
         if (onNewMessageSent) onNewMessageSent(data.message);
@@ -1289,9 +1300,9 @@ export function InternalChatView({
       const data = await res.json();
       if (!res.ok) throw new Error(data.error || "Error al enviar sticker");
       if (data.message) {
-        setMessages((prev) => [...prev, data.message]);
+        appendUniqueMessage(data.message);
         setReplyTo(null);
-        launchStickerWink(data.message);
+        launchStickerWink(data.message, true);
         setTimeout(() => scrollToBottom("smooth"), 80);
         broadcastMessage(data.message);
         if (onNewMessageSent) onNewMessageSent(data.message);
@@ -1561,7 +1572,7 @@ export function InternalChatView({
       if (!res.ok) throw new Error(data.error || "Error al registrar nota de voz");
 
       const saved: InternalMessage = data.message;
-      setMessages((prev) => [...prev, saved]);
+      appendUniqueMessage(saved);
       setReplyTo(null);
       clearAudioPreviewState();
       setTimeout(() => scrollToBottom("smooth"), 80);

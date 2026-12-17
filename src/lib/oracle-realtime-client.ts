@@ -20,7 +20,11 @@ let pollTickCount = 0;
 const typingEmitTimestamps = new Map<string, number>();
 const deliveredKeys = new Set<string>();
 
-function syncServerCursor(meta: { seq?: number; latestSeq?: number; bootId?: string; ts?: number }, hasEvents = false) {
+function syncServerCursor(
+  meta: { seq?: number; latestSeq?: number; bootId?: string; ts?: number },
+  hasEvents = false,
+  allowAdvanceSeq = false
+) {
   if (typeof meta?.ts === "number" && meta.ts > lastTs) {
     lastTs = meta.ts;
   }
@@ -42,7 +46,7 @@ function syncServerCursor(meta: { seq?: number; latestSeq?: number; bootId?: str
     if (!hasServerSeq) {
       lastSeq = srvSeq;
       hasServerSeq = true;
-    } else if (!hasEvents && srvSeq > lastSeq) {
+    } else if (allowAdvanceSeq && !hasEvents && srvSeq > lastSeq) {
       lastSeq = srvSeq;
     }
   }
@@ -169,7 +173,6 @@ function ensurePollTimer() {
   pollTimer = setInterval(async () => {
     if (listeners.size === 0) return;
     pollTickCount++;
-    if (sseHealthy && pollTickCount % 2 !== 0) return;
     try {
       const qs = new URLSearchParams({
         since: String(hasServerSeq ? lastSeq : 0),
@@ -182,10 +185,10 @@ function ensurePollTimer() {
       if (!res.ok) return;
       const data = await res.json();
       const events = Array.isArray(data?.events) ? data.events : [];
-      syncServerCursor(data, events.length > 0);
       for (const ev of events) {
         dispatchIncomingEvent(ev as OracleRealtimeEvent, false);
       }
+      syncServerCursor(data, events.length > 0, true);
     } catch {}
   }, 4000);
 }
@@ -229,7 +232,7 @@ function ensureConnected() {
       resetWatchdog();
       try {
         const meta = JSON.parse(evt.data);
-        syncServerCursor(meta, false);
+        syncServerCursor(meta, false, false);
       } catch {}
     });
 
@@ -237,7 +240,7 @@ function ensureConnected() {
       sseHealthy = true;
       resetWatchdog();
       try {
-        if (evt.data) syncServerCursor(JSON.parse(evt.data), false);
+        if (evt.data) syncServerCursor(JSON.parse(evt.data), false, false);
       } catch {}
     });
 

@@ -189,6 +189,8 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
   const activeWink = winkQueue[0] || null;
   const winkTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const seenMsgIdsRef = useRef<Set<string>>(new Set());
+  const shownGlobalWinkIdsRef = useRef<Set<string>>(new Set());
+  const lastNudgeAlertAtRef = useRef<number>(0);
 
   const closeActiveWink = useCallback(() => {
     if (winkTimerRef.current) {
@@ -267,144 +269,195 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
       } catch {}
     };
 
+    const fireNudgeAlert = (channelId: string, senderEmail: string, senderName: string) => {
+      const now = Date.now();
+      if (now - lastNudgeAlertAtRef.current < 1800) return;
+      lastNudgeAlertAtRef.current = now;
+      const isFromMe = senderEmail === myEmailLower;
+
+      triggerFullscreenMsnNudge();
+
+      try {
+        (window as any).electronAPI?.zumbidoAlerta?.();
+        if (!isFromMe) {
+          (window as any).electronAPI?.notificarMensajeInterno?.({
+            channelId,
+            senderName,
+            content: "⚡ ¡Te envió un zumbido!",
+            isGroup: channelId === "group_general",
+          });
+        }
+      } catch {}
+
+      if (!isFromMe) {
+        toast(`⚡ ¡${senderName} te acaba de enviar un zumbido!`, {
+          duration: 4500,
+          action: {
+            label: "Abrir chat",
+            onClick: () =>
+              dispatchOpenChat({
+                channelId,
+                channelName: channelId === "group_general" ? "Chat General del Equipo" : senderName,
+                isGroup: channelId === "group_general",
+              }),
+          },
+        });
+      }
+    };
+
+    const handleInternalMessageEvent = (msg: any) => {
+      if (!msg || !msg.id || !msg.channelId) return;
+      if (seenMsgIdsRef.current.has(msg.id)) return;
+      seenMsgIdsRef.current.add(msg.id);
+      if (seenMsgIdsRef.current.size > 500) {
+        const first = seenMsgIdsRef.current.values().next().value;
+        if (first) seenMsgIdsRef.current.delete(first);
+      }
+
+      const senderEmail = String(msg.senderEmail || "").trim().toLowerCase();
+      if (!senderEmail || !isChannelForMe(msg.channelId, senderEmail)) return;
+      const isFromMe = senderEmail === myEmailLower;
+
+      const senderName = String(msg.senderName || senderEmail.split("@")[0] || "Compañero").trim();
+      const isGroup = msg.channelId === "group_general";
+      const activeChan = typeof window !== "undefined" ? (window as any).__sekActiveInternalChannel : null;
+      const activeVis = typeof window !== "undefined" ? Boolean((window as any).__sekActiveInternalVisible) : false;
+      const isViewingSameChannel = Boolean(
+        activeChan === msg.channelId && activeVis && document.visibilityState === "visible"
+      );
+
+      const rawMediaType = String(msg.mediaType || "").toLowerCase();
+      const isStickerMsg = Boolean(msg.mediaUrl && rawMediaType.includes("+sticker"));
+      const isNudgeHistory = String(msg.content || "").trim() === "⚡ ¡Te envió un zumbido!";
+
+      // Respaldo de zumbido si el paquete efímero SSE se perdió pero llegó el mensaje reciente (< 25s)
+      if (!isFromMe && isNudgeHistory) {
+        const msgAgeMs = msg.createdAt ? Date.now() - new Date(msg.createdAt).getTime() : 0;
+        if (msgAgeMs <= 25000) {
+          fireNudgeAlert(msg.channelId, senderEmail, senderName);
+        }
+      }
+
+      // Expandir sticker/guiño a media pantalla global fuera de Mensajería Interna
+      // (al destinatario en chats directos 1 a 1, o a todo el equipo si es en #General)
+      if (isStickerMsg && (!isFromMe || isGroup)) {
+        if (!shownGlobalWinkIdsRef.current.has(msg.id)) {
+          shownGlobalWinkIdsRef.current.add(msg.id);
+          getGlobalViewedWinksSet().add(msg.id);
+          setWinkQueue((prev) => [
+            ...prev.slice(-7),
+            {
+              id: msg.id,
+              url: msg.mediaUrl,
+              mediaType: msg.mediaType || "image/webp+sticker",
+              audioUrl: msg.audioUrl || null,
+              label: msg.fileName || "Guiño",
+              senderName,
+              channelId: msg.channelId,
+              senderEmail,
+              senderAvatar: msg.senderAvatar || null,
+              isGroup,
+            },
+          ]);
+        }
+      }
+
+      // Notificar mensaje nuevo con remitente siempre que sea de otro agente y no esté viendo ese chat activo en pantalla
+      if (!isFromMe && !isViewingSameChannel && !isNudgeHistory) {
+        const previewText = msg.content
+          ? String(msg.content).slice(0, 120)
+          : isStickerMsg
+          ? `✨ ${msg.fileName || "Envió un sticker animado"}`
+          : msg.mediaUrl
+          ? "📎 Envió un archivo o nota de voz"
+          : "Nuevo mensaje";
+
+        playInternalMsgChime();
+
+        try {
+          (window as any).electronAPI?.notificarMensajeInterno?.({
+            channelId: msg.channelId,
+            senderName,
+            content: previewText,
+            isGroup,
+          });
+        } catch {}
+
+        if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState === "hidden") {
+          try {
+            new Notification(isGroup ? `Nuevo mensaje en #General de ${senderName}` : `Nuevo mensaje de ${senderName}`, {
+              body: previewText,
+            });
+          } catch {}
+        }
+
+        toast(isGroup ? `👥 Nuevo mensaje de ${senderName} (#General)` : `💬 Nuevo mensaje de ${senderName}`, {
+          description: previewText,
+          duration: 5500,
+          action: {
+            label: "Abrir chat",
+            onClick: () =>
+              dispatchOpenChat({
+                channelId: msg.channelId,
+                channelName: isGroup ? "Chat General del Equipo" : senderName,
+                senderAvatar: msg.senderAvatar || null,
+                isGroup,
+              }),
+          },
+        });
+      }
+    };
+
     const unsub = subscribeOracleRealtime((ev) => {
       if (ev.kind === "internal_nudge") {
         const senderEmail = String(ev.senderEmail || "").trim().toLowerCase();
         if (!senderEmail || !isChannelForMe(ev.channelId, senderEmail)) return;
-        const isFromMe = senderEmail === myEmailLower;
-
         const senderName = String(ev.senderName || senderEmail.split("@")[0] || "Compañero").trim();
-        triggerFullscreenMsnNudge();
-
-        try {
-          (window as any).electronAPI?.zumbidoAlerta?.();
-          if (!isFromMe) {
-            (window as any).electronAPI?.notificarMensajeInterno?.({
-              channelId: ev.channelId,
-              senderName,
-              content: "⚡ ¡Te envió un zumbido!",
-              isGroup: ev.channelId === "group_general",
-            });
-          }
-        } catch {}
-
-        if (!isFromMe) {
-          toast(`⚡ ¡${senderName} te acaba de enviar un zumbido!`, {
-            duration: 4500,
-            action: {
-              label: "Abrir chat",
-              onClick: () =>
-                dispatchOpenChat({
-                  channelId: ev.channelId,
-                  channelName: ev.channelId === "group_general" ? "Chat General del Equipo" : senderName,
-                  isGroup: ev.channelId === "group_general",
-                }),
-            },
-          });
-        }
+        fireNudgeAlert(ev.channelId, senderEmail, senderName);
         return;
       }
 
       if (ev.kind === "internal_message") {
-        const msg = ev.message as any;
-        if (!msg || !msg.id || !msg.channelId) return;
-        if (seenMsgIdsRef.current.has(msg.id)) return;
-        seenMsgIdsRef.current.add(msg.id);
-        if (seenMsgIdsRef.current.size > 500) {
-          const first = seenMsgIdsRef.current.values().next().value;
-          if (first) seenMsgIdsRef.current.delete(first);
-        }
-
-        const senderEmail = String(msg.senderEmail || "").trim().toLowerCase();
-        if (!senderEmail || !isChannelForMe(msg.channelId, senderEmail)) return;
-        const isFromMe = senderEmail === myEmailLower;
-
-        const senderName = String(msg.senderName || senderEmail.split("@")[0] || "Compañero").trim();
-        const isGroup = msg.channelId === "group_general";
-        const activeChan = typeof window !== "undefined" ? (window as any).__sekActiveInternalChannel : null;
-        const activeVis = typeof window !== "undefined" ? Boolean((window as any).__sekActiveInternalVisible) : false;
-        const isViewingSameChannel = Boolean(
-          activeChan === msg.channelId && activeVis && document.visibilityState === "visible"
-        );
-
-        const rawMediaType = String(msg.mediaType || "").toLowerCase();
-        const isStickerMsg = Boolean(msg.mediaUrl && rawMediaType.includes("+sticker"));
-
-        // Expandir sticker/guiño a media pantalla global fuera de Mensajería Interna
-        // (al destinatario en chats directos 1 a 1, o a todo el equipo si es en #General)
-        if (isStickerMsg && (!isFromMe || isGroup)) {
-          const viewed = getGlobalViewedWinksSet();
-          if (!viewed.has(msg.id)) {
-            viewed.add(msg.id);
-            setWinkQueue((prev) => [
-              ...prev.slice(-7),
-              {
-                id: msg.id,
-                url: msg.mediaUrl,
-                mediaType: msg.mediaType || "image/webp+sticker",
-                audioUrl: msg.audioUrl || null,
-                label: msg.fileName || "Guiño",
-                senderName,
-                channelId: msg.channelId,
-                senderEmail,
-                senderAvatar: msg.senderAvatar || null,
-                isGroup,
-              },
-            ]);
-          }
-        }
-
-        // Notificar mensaje nuevo con remitente siempre que sea de otro agente y no esté viendo ese chat activo en pantalla
-        const isNudgeHistory = String(msg.content || "").trim() === "⚡ ¡Te envió un zumbido!";
-        if (!isFromMe && !isViewingSameChannel && !isNudgeHistory) {
-          const previewText = msg.content
-            ? String(msg.content).slice(0, 120)
-            : isStickerMsg
-            ? `✨ ${msg.fileName || "Envió un sticker animado"}`
-            : msg.mediaUrl
-            ? "📎 Envió un archivo o nota de voz"
-            : "Nuevo mensaje";
-
-          playInternalMsgChime();
-
-          try {
-            (window as any).electronAPI?.notificarMensajeInterno?.({
-              channelId: msg.channelId,
-              senderName,
-              content: previewText,
-              isGroup,
-            });
-          } catch {}
-
-          if (typeof Notification !== "undefined" && Notification.permission === "granted" && document.visibilityState === "hidden") {
-            try {
-              new Notification(isGroup ? `Nuevo mensaje en #General de ${senderName}` : `Nuevo mensaje de ${senderName}`, {
-                body: previewText,
-              });
-            } catch {}
-          }
-
-          toast(isGroup ? `👥 Nuevo mensaje de ${senderName} (#General)` : `💬 Nuevo mensaje de ${senderName}`, {
-            description: previewText,
-            duration: 5500,
-            action: {
-              label: "Abrir chat",
-              onClick: () =>
-                dispatchOpenChat({
-                  channelId: msg.channelId,
-                  channelName: isGroup ? "Chat General del Equipo" : senderName,
-                  senderAvatar: msg.senderAvatar || null,
-                  isGroup,
-                }),
-            },
-          });
-        }
+        handleInternalMessageEvent(ev.message);
       }
     });
+
+    // Respaldo por HTTP al volver a primer plano / cada 12s para nunca perder stickers ni zumbidos fuera de Mensajería Interna
+    let lastConvSyncAt = 0;
+    const syncMissedInternalAlerts = async () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (Date.now() - lastConvSyncAt < 8000) return;
+      lastConvSyncAt = Date.now();
+      try {
+        const res = await fetch(`/api/internal-chat/conversations?_t=${Date.now()}`, { cache: "no-store" });
+        if (!res.ok) return;
+        const data = await res.json();
+        const convs = Array.isArray(data?.conversations) ? data.conversations : [];
+        const now = Date.now();
+        for (const c of convs) {
+          const lm = c?.lastMessage;
+          if (!lm?.id || !lm?.createdAt) continue;
+          const age = now - new Date(lm.createdAt).getTime();
+          if (age <= 25000) {
+            handleInternalMessageEvent(lm);
+          }
+        }
+      } catch {}
+    };
+
+    const onVisSync = () => {
+      if (document.visibilityState === "visible") syncMissedInternalAlerts();
+    };
+    window.addEventListener("focus", syncMissedInternalAlerts);
+    document.addEventListener("visibilitychange", onVisSync);
+    const convSyncTimer = setInterval(syncMissedInternalAlerts, 12000);
 
     return () => {
       _isThisMainWindow = false;
       _lastMainAliveAt = 0;
+      clearInterval(convSyncTimer);
+      window.removeEventListener("focus", syncMissedInternalAlerts);
+      document.removeEventListener("visibilitychange", onVisSync);
       if (mainHeartbeat) clearInterval(mainHeartbeat);
       if (mainPresenceCh) {
         try {
