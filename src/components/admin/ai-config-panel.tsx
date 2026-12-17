@@ -528,19 +528,26 @@ export function AiConfigPanel() {
           )}
         </div>
 
-        {/* ── PROVEEDORES COMPACTOS (SIN LISTA DE MODELOS) ─────────────── */}
+        {/* ── PROVEEDORES COMPACTOS EN LISTA UNIFORME (CERO TARJETAS HUÉRFANAS) ── */}
         <div className="p-4 sm:p-5">
+          <div className="flex items-center justify-between gap-2 mb-2.5">
+            <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+              Proveedores Conectados ({providers.length})
+            </span>
+            <span className="text-[10px] text-muted-foreground hidden sm:inline">
+              Clave API · Endpoint · Modelos inyectados
+            </span>
+          </div>
+
           {loading ? (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {[1, 2, 3, 4].map((i) => (
-                <div key={i} className="h-32 rounded-2xl bg-muted/40 animate-pulse" />
+            <div className="rounded-xl border border-border/80 divide-y divide-border/60 overflow-hidden">
+              {[1, 2, 3, 4, 5].map((i) => (
+                <div key={i} className="h-14 bg-muted/30 animate-pulse" />
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {providers.map((p, idx) => {
-                const isFullRowCard = providers.length % 2 === 1 && idx === providers.length - 1;
-                const maxChips = isFullRowCard ? 5 : 2;
+            <div className="rounded-xl border border-border/80 bg-background/60 divide-y divide-border/60 overflow-hidden">
+              {providers.map((p) => {
                 const st = PROVIDER_STYLE[p.id] || fallbackStyle;
                 const live = keyResult[p.id];
                 const ks = live
@@ -560,12 +567,12 @@ export function AiConfigPanel() {
                 return (
                   <div
                     key={p.id}
-                    className={`rounded-xl border border-border bg-background/60 p-3.5 space-y-2.5 transition-opacity ${
-                      isFullRowCard ? "lg:col-span-2" : ""
-                    } ${!p.activo ? "opacity-55" : ""}`}
+                    className={`px-3.5 py-2.5 transition-colors hover:bg-muted/20 ${
+                      !p.activo ? "opacity-55" : ""
+                    }`}
                   >
-                    {/* Cabecera compacta */}
-                    <div className="flex items-center justify-between gap-2">
+                    <div className="grid grid-cols-1 lg:grid-cols-[minmax(210px,1.15fr)_minmax(240px,1.15fr)_minmax(230px,1.35fr)_auto] items-center gap-2.5 lg:gap-3">
+                      {/* 1. Identidad + conteo */}
                       <div className="flex items-center gap-2.5 min-w-0">
                         <span
                           className={`inline-flex h-8 w-8 rounded-lg bg-gradient-to-br ${st.grad} text-white items-center justify-center shrink-0 shadow-xs`}
@@ -596,7 +603,166 @@ export function AiConfigPanel() {
                         </div>
                       </div>
 
-                      <div className="flex items-center gap-1.5 shrink-0">
+                      {/* 2. API Key compacta */}
+                      <div className="rounded-lg border border-border/70 bg-card px-2.5 py-1.5 min-w-0">
+                        {isEditingKey ? (
+                          <div className="flex items-center gap-1.5">
+                            <div className="relative flex-1 min-w-0">
+                              <input
+                                type={showKey ? "text" : "password"}
+                                value={keyValue}
+                                onChange={(e) => setKeyValue(e.target.value)}
+                                onKeyDown={(e) => {
+                                  if (e.key === "Enter") saveKey(p.id);
+                                  if (e.key === "Escape") setEditKey(null);
+                                }}
+                                placeholder="Pegue API key (o varias separadas por coma)..."
+                                autoFocus
+                                className="w-full pl-2 pr-7 py-1 rounded-md border border-border bg-background text-[11px] font-mono focus:outline-none focus:ring-1 focus:ring-brand-500"
+                              />
+                              <button
+                                type="button"
+                                onClick={() => setShowKey((v) => !v)}
+                                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                              >
+                                {showKey ? <EyeOff className="h-3 w-3" /> : <Eye className="h-3 w-3" />}
+                              </button>
+                            </div>
+                            <button
+                              type="button"
+                              onClick={() => saveKey(p.id)}
+                              disabled={savingKey}
+                              className="p-1 rounded-md bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25 disabled:opacity-50"
+                              title="Guardar y auto-inyectar"
+                            >
+                              {savingKey ? <Loader2 className="h-3 w-3 animate-spin" /> : <Save className="h-3 w-3" />}
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditKey(null);
+                                setKeyValue("");
+                              }}
+                              className="p-1 rounded-md bg-muted text-muted-foreground hover:bg-muted/70"
+                              title="Cancelar"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <div className="flex items-center justify-between gap-2">
+                            <span
+                              className={`text-[11px] font-mono truncate ${
+                                p.has_key ? "text-foreground" : "text-amber-500 italic"
+                              }`}
+                            >
+                              {p.has_key ? p.api_key_masked : "Sin key configurada"}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0">
+                              {p.has_key && (
+                                <button
+                                  type="button"
+                                  onClick={() => testKey(p.id)}
+                                  disabled={testingKey === p.id}
+                                  className="text-[10px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
+                                >
+                                  {testingKey === p.id ? (
+                                    <Loader2 className="h-3 w-3 animate-spin" />
+                                  ) : (
+                                    <ShieldCheck className="h-3 w-3" />
+                                  )}
+                                  Probar
+                                </button>
+                              )}
+                              <button
+                                type="button"
+                                onClick={() => {
+                                  setEditKey(p.id);
+                                  setKeyValue("");
+                                  setShowKey(false);
+                                }}
+                                className="text-[10px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 cursor-pointer"
+                              >
+                                <Pencil className="h-3 w-3" />
+                                {p.has_key ? "Cambiar" : "Agregar"}
+                              </button>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* 3. Endpoint + Modelos activos */}
+                      <div className="flex flex-col gap-1 min-w-0 text-[10px]">
+                        {isEditingUrl ? (
+                          <div className="flex items-center gap-1.5">
+                            <input
+                              value={baseUrlValue}
+                              onChange={(e) => setBaseUrlValue(e.target.value)}
+                              onKeyDown={(e) => {
+                                if (e.key === "Enter") saveBaseUrl(p.id);
+                                if (e.key === "Escape") setEditBaseUrl(null);
+                              }}
+                              placeholder="https://api.proveedor.com/v1"
+                              autoFocus
+                              className="flex-1 min-w-0 px-2 py-1 rounded border border-border bg-background text-[11px] font-mono focus:outline-none focus:ring-1 focus:ring-brand-500"
+                            />
+                            <button
+                              type="button"
+                              onClick={() => saveBaseUrl(p.id)}
+                              className="p-1 rounded bg-emerald-500/15 text-emerald-600"
+                            >
+                              <Save className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => setEditBaseUrl(null)}
+                              className="p-1 rounded bg-muted text-muted-foreground"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          </div>
+                        ) : (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setEditBaseUrl(p.id);
+                                setBaseUrlValue(p.base_url || "");
+                              }}
+                              className="font-mono text-muted-foreground hover:text-foreground truncate text-left flex items-center gap-1 min-w-0 cursor-pointer"
+                              title={`Base URL: ${p.base_url || "Sin configurar"} (clic para editar)`}
+                            >
+                              <Pencil className="h-2.5 w-2.5 shrink-0 opacity-60" />
+                              <span className="truncate">{p.base_url || "Sin Base URL"}</span>
+                            </button>
+
+                            {injectedActive.length > 0 && (
+                              <div className="flex items-center gap-1 flex-wrap">
+                                {injectedActive.slice(0, 2).map((m) => (
+                                  <span
+                                    key={m.id}
+                                    title={m.proposito || m.modelo}
+                                    className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono text-[9px] font-semibold max-w-[140px] truncate"
+                                  >
+                                    {m.modelo.replace(/^@cf\/[^/]+\//, "")}
+                                  </span>
+                                ))}
+                                {injectedActive.length > 2 && (
+                                  <span
+                                    className="text-[9px] font-bold text-muted-foreground px-1"
+                                    title={injectedActive.map((m) => m.modelo).join(", ")}
+                                  >
+                                    +{injectedActive.length - 2}
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </>
+                        )}
+                      </div>
+
+                      {/* 4. Estado + Acciones */}
+                      <div className="flex items-center justify-between lg:justify-end gap-1.5 shrink-0">
                         <span
                           className={`inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full border ${ks.chip}`}
                         >
@@ -607,199 +773,44 @@ export function AiConfigPanel() {
                           )}
                         </span>
 
-                        <button
-                          type="button"
-                          onClick={() => deleteProvider(p)}
-                          disabled={deletingProvider === p.id}
-                          className="p-1 rounded-md text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-40"
-                          title="Eliminar proveedor"
-                        >
-                          {deletingProvider === p.id ? (
-                            <Loader2 className="h-3.5 w-3.5 animate-spin" />
-                          ) : (
-                            <Trash2 className="h-3.5 w-3.5" />
-                          )}
-                        </button>
+                        <div className="flex items-center gap-1.5">
+                          <button
+                            type="button"
+                            onClick={() => deleteProvider(p)}
+                            disabled={deletingProvider === p.id}
+                            className="p-1 rounded-md text-muted-foreground hover:text-rose-500 hover:bg-rose-500/10 transition-colors cursor-pointer disabled:opacity-40"
+                            title="Eliminar proveedor"
+                          >
+                            {deletingProvider === p.id ? (
+                              <Loader2 className="h-3.5 w-3.5 animate-spin" />
+                            ) : (
+                              <Trash2 className="h-3.5 w-3.5" />
+                            )}
+                          </button>
 
-                        <button
-                          type="button"
-                          onClick={() => toggleProvider(p)}
-                          className={`relative shrink-0 h-5 w-9 rounded-full transition-colors cursor-pointer ${
-                            p.activo ? "bg-emerald-500" : "bg-muted-foreground/30"
-                          }`}
-                          title={p.activo ? "Desactivar proveedor" : "Activar proveedor"}
-                        >
-                          <span
-                            className={`absolute top-0.5 left-0 h-4 w-4 rounded-full bg-white shadow transition-transform ${
-                              p.activo ? "translate-x-4" : "translate-x-0.5"
+                          <button
+                            type="button"
+                            onClick={() => toggleProvider(p)}
+                            className={`relative shrink-0 h-5 w-9 rounded-full transition-colors cursor-pointer ${
+                              p.activo ? "bg-emerald-500" : "bg-muted-foreground/30"
                             }`}
-                          />
-                        </button>
+                            title={p.activo ? "Desactivar proveedor" : "Activar proveedor"}
+                          >
+                            <span
+                              className={`absolute top-0.5 left-0 h-4 w-4 rounded-full bg-white shadow transition-transform ${
+                                p.activo ? "translate-x-4" : "translate-x-0.5"
+                              }`}
+                            />
+                          </button>
+                        </div>
                       </div>
                     </div>
 
-                    {/* Fila API Key */}
-                    <div className="rounded-lg border border-border/70 bg-card px-2.5 py-2">
-                      {isEditingKey ? (
-                        <div className="flex items-center gap-1.5">
-                          <div className="relative flex-1">
-                            <input
-                              type={showKey ? "text" : "password"}
-                              value={keyValue}
-                              onChange={(e) => setKeyValue(e.target.value)}
-                              onKeyDown={(e) => {
-                                if (e.key === "Enter") saveKey(p.id);
-                                if (e.key === "Escape") setEditKey(null);
-                              }}
-                              placeholder="Pegue API key (o varias separadas por coma)..."
-                              autoFocus
-                              className="w-full pl-2.5 pr-8 py-1.5 rounded-md border border-border bg-background text-xs font-mono focus:outline-none focus:ring-1 focus:ring-brand-500"
-                            />
-                            <button
-                              type="button"
-                              onClick={() => setShowKey((v) => !v)}
-                              className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
-                            >
-                              {showKey ? <EyeOff className="h-3.5 w-3.5" /> : <Eye className="h-3.5 w-3.5" />}
-                            </button>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() => saveKey(p.id)}
-                            disabled={savingKey}
-                            className="p-1.5 rounded-md bg-emerald-500/15 text-emerald-600 hover:bg-emerald-500/25 disabled:opacity-50"
-                            title="Guardar y auto-inyectar"
-                          >
-                            {savingKey ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditKey(null);
-                              setKeyValue("");
-                            }}
-                            className="p-1.5 rounded-md bg-muted text-muted-foreground hover:bg-muted/70"
-                            title="Cancelar"
-                          >
-                            <X className="h-3.5 w-3.5" />
-                          </button>
-                        </div>
-                      ) : (
-                        <div className="flex items-center justify-between gap-2">
-                          <span
-                            className={`text-[11px] font-mono truncate ${
-                              p.has_key ? "text-foreground" : "text-amber-500 italic"
-                            }`}
-                          >
-                            {p.has_key ? p.api_key_masked : "Sin key configurada"}
-                          </span>
-                          <div className="flex items-center gap-2 shrink-0">
-                            {p.has_key && (
-                              <button
-                                type="button"
-                                onClick={() => testKey(p.id)}
-                                disabled={testingKey === p.id}
-                                className="text-[10px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 cursor-pointer disabled:opacity-50"
-                              >
-                                {testingKey === p.id ? (
-                                  <Loader2 className="h-3 w-3 animate-spin" />
-                                ) : (
-                                  <ShieldCheck className="h-3 w-3" />
-                                )}
-                                Probar
-                              </button>
-                            )}
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setEditKey(p.id);
-                                setKeyValue("");
-                                setShowKey(false);
-                              }}
-                              className="text-[10px] font-bold text-brand-600 dark:text-brand-400 hover:underline flex items-center gap-1 cursor-pointer"
-                            >
-                              <Pencil className="h-3 w-3" />
-                              {p.has_key ? "Cambiar" : "Agregar"}
-                            </button>
-                          </div>
-                        </div>
-                      )}
-
-                      {live?.error && !isEditingKey && (
-                        <p className="text-[10px] text-rose-500 font-mono mt-1 truncate" title={live.error}>
-                          {live.error}
-                        </p>
-                      )}
-                    </div>
-
-                    {/* Fila compacta Endpoint + Top Inyectados */}
-                    <div className="flex items-center justify-between gap-2 text-[10px]">
-                      {isEditingUrl ? (
-                        <div className="flex items-center gap-1.5 flex-1">
-                          <input
-                            value={baseUrlValue}
-                            onChange={(e) => setBaseUrlValue(e.target.value)}
-                            onKeyDown={(e) => {
-                              if (e.key === "Enter") saveBaseUrl(p.id);
-                              if (e.key === "Escape") setEditBaseUrl(null);
-                            }}
-                            placeholder="https://api.proveedor.com/v1"
-                            autoFocus
-                            className="flex-1 px-2 py-1 rounded border border-border bg-background text-[11px] font-mono focus:outline-none focus:ring-1 focus:ring-brand-500"
-                          />
-                          <button
-                            type="button"
-                            onClick={() => saveBaseUrl(p.id)}
-                            className="p-1 rounded bg-emerald-500/15 text-emerald-600"
-                          >
-                            <Save className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => setEditBaseUrl(null)}
-                            className="p-1 rounded bg-muted text-muted-foreground"
-                          >
-                            <X className="h-3 w-3" />
-                          </button>
-                        </div>
-                      ) : (
-                        <>
-                          <button
-                            type="button"
-                            onClick={() => {
-                              setEditBaseUrl(p.id);
-                              setBaseUrlValue(p.base_url || "");
-                            }}
-                            className="font-mono text-muted-foreground hover:text-foreground truncate text-left flex items-center gap-1 min-w-0 cursor-pointer"
-                            title={`Base URL: ${p.base_url || "Sin configurar"} (clic para editar)`}
-                          >
-                            <Pencil className="h-2.5 w-2.5 shrink-0 opacity-60" />
-                            <span className="truncate">{p.base_url || "Sin Base URL"}</span>
-                          </button>
-
-                          {injectedActive.length > 0 && (
-                            <div className="flex items-center gap-1 shrink-0">
-                              {injectedActive.slice(0, maxChips).map((m) => (
-                                <span
-                                  key={m.id}
-                                  title={m.proposito || m.modelo}
-                                  className={`px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono text-[9px] font-semibold truncate ${
-                                    isFullRowCard ? "max-w-[165px]" : "max-w-[130px]"
-                                  }`}
-                                >
-                                  {m.modelo.replace(/^@cf\/[^/]+\//, "")}
-                                </span>
-                              ))}
-                              {injectedActive.length > maxChips && (
-                                <span className="text-[9px] font-bold text-muted-foreground">
-                                  +{injectedActive.length - maxChips}
-                                </span>
-                              )}
-                            </div>
-                          )}
-                        </>
-                      )}
-                    </div>
+                    {live?.error && !isEditingKey && (
+                      <p className="text-[10px] text-rose-500 font-mono mt-1.5 truncate" title={live.error}>
+                        {live.error}
+                      </p>
+                    )}
                   </div>
                 );
               })}
