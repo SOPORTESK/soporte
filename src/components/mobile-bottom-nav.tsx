@@ -232,9 +232,16 @@ function MobileBottomNavInner({
     return () => window.removeEventListener("sek-open-case-change", syncChatState);
   }, [pathname]);
 
+  const lastLiveSyncAtRef = useRef(0);
+
   // Sincronización en tiempo real de la labor manual activa + no leídos incluso cuando el drawer está cerrado
-  const syncLiveSummaryFromServer = useCallback(async () => {
+  // En escritorio (>= 1024px) SidebarUserPanel ya gestiona estas consultas; evitar duplicar ráfagas HTTP.
+  const syncLiveSummaryFromServer = useCallback(async (force = false) => {
     if (!agentEmail) return;
+    if (typeof window !== "undefined" && window.innerWidth >= 1024) return;
+    const now = Date.now();
+    if (!force && now - lastLiveSyncAtRef.current < 10000) return;
+    lastLiveSyncAtRef.current = now;
     try {
       const today = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
       const [tlRes, chatRes] = await Promise.all([
@@ -1004,8 +1011,11 @@ export function MobileProfileDrawer({
       }
     };
 
+    let lastDrawerResumeAt = 0;
     const handleResume = () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      if (Date.now() - lastDrawerResumeAt < 10000) return;
+      lastDrawerResumeAt = Date.now();
       checkServerTimeline();
       fetchManualTasks();
       fetchTeamAndStatus();

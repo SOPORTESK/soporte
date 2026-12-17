@@ -17,10 +17,10 @@ app.prepare().then(() => {
     handle(req, res, parsedUrl);
   });
 
-  server.on('upgrade', (req, socket) => {
+  server.on('upgrade', (req, socket, head) => {
     const parsedUrl = parse(req.url || '', true);
     if (parsedUrl.pathname === '/ws/realtime') {
-      handleRealtimeUpgrade(req, socket, parsedUrl);
+      handleRealtimeUpgrade(req, socket, parsedUrl, head);
     }
   });
 

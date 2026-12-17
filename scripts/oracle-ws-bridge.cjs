@@ -144,7 +144,7 @@ function sendJson(socket, obj) {
   }
 }
 
-function handleRealtimeUpgrade(req, socket, parsedUrl) {
+function handleRealtimeUpgrade(req, socket, parsedUrl, head) {
   if (String(req.headers.upgrade || "").toLowerCase() !== "websocket") {
     socket.write("HTTP/1.1 400 Bad Request\r\nConnection: close\r\n\r\n");
     socket.destroy();
@@ -174,7 +174,8 @@ function handleRealtimeUpgrade(req, socket, parsedUrl) {
       "Upgrade: websocket",
       "Connection: Upgrade",
       `Sec-WebSocket-Accept: ${acceptKey}`,
-      "\r\n",
+      "",
+      "",
     ].join("\r\n")
   );
 
@@ -185,7 +186,7 @@ function handleRealtimeUpgrade(req, socket, parsedUrl) {
 
   let cleaned = false;
   let pingTimer = null;
-  let buffer = Buffer.alloc(0);
+  let buffer = head && head.length ? Buffer.from(head) : Buffer.alloc(0);
   let fragChunks = [];
 
   const listener = (ev) => {

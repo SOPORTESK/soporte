@@ -120,8 +120,12 @@ export function useAutoReloadOnDeploy(): void {
       }, 900);
     };
 
-    const checkVersion = async () => {
+    let lastVersionCheckAt = 0;
+    const checkVersion = async (force = false) => {
       if (cancelled) return;
+      const now = Date.now();
+      if (!force && now - lastVersionCheckAt < 12000) return;
+      lastVersionCheckAt = now;
       try {
         const res = await fetch(`/api/app-version?t=${Date.now()}`, { cache: "no-store" });
         if (!res.ok) return;
@@ -156,17 +160,19 @@ export function useAutoReloadOnDeploy(): void {
       }
     };
 
-    checkVersion();
+    checkVersion(true);
     const interval = setInterval(() => {
       if (pendingBuildId) {
         tryPendingReload();
       } else {
         checkVersion();
       }
-    }, 35000);
+    }, 45000);
 
-    window.addEventListener("focus", checkVersion);
-    window.addEventListener("sek_server_boot_changed", checkVersion);
+    const onFocusVersion = () => checkVersion();
+    const onBootChanged = () => checkVersion(true);
+    window.addEventListener("focus", onFocusVersion);
+    window.addEventListener("sek_server_boot_changed", onBootChanged);
     document.addEventListener("visibilitychange", onVisibility);
     document.addEventListener("focusout", tryPendingReload);
 
@@ -174,8 +180,8 @@ export function useAutoReloadOnDeploy(): void {
       cancelled = true;
       clearInterval(interval);
       if (reloadTimer) clearTimeout(reloadTimer);
-      window.removeEventListener("focus", checkVersion);
-      window.removeEventListener("sek_server_boot_changed", checkVersion);
+      window.removeEventListener("focus", onFocusVersion);
+      window.removeEventListener("sek_server_boot_changed", onBootChanged);
       document.removeEventListener("visibilitychange", onVisibility);
       document.removeEventListener("focusout", tryPendingReload);
     };
@@ -422,8 +428,8 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
       }
     });
 
-    // Respaldo por HTTP al volver a primer plano / cada 12s para nunca perder stickers ni zumbidos fuera de Mensajería Interna
-    let lastConvSyncAt = 0;
+    // Respaldo por HTTP al volver a primer plano / cada 30s para nunca perder stickers ni zumbidos fuera de Mensajería Interna
+    let lastConvSyncAt = Date.now();
     const syncMissedInternalAlerts = async () => {
       if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       if (Date.now() - lastConvSyncAt < 8000) return;

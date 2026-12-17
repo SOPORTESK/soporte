@@ -10,6 +10,7 @@ let wsConnecting = false;
 let wsHealthy = false;
 let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let wsPingTimer: ReturnType<typeof setInterval> | null = null;
+let wsFallbackTimer: ReturnType<typeof setTimeout> | null = null;
 let wsReconnectAttempt = 0;
 
 let eventSource: EventSource | null = null;
@@ -292,9 +293,10 @@ function cleanupWs() {
   }
 }
 
-function scheduleWsReconnect() {
+function scheduleWsReconnect(minDelayMs = 0) {
   if (listeners.size === 0 || wsReconnectTimer) return;
-  const delay = Math.min(1200 * Math.pow(1.8, wsReconnectAttempt), 15000);
+  const exp = Math.min(1500 * Math.pow(1.8, wsReconnectAttempt), 20000);
+  const delay = Math.max(exp, minDelayMs);
   wsReconnectAttempt++;
   wsReconnectTimer = setTimeout(() => {
     wsReconnectTimer = null;
@@ -313,7 +315,7 @@ async function ensureWebSocket() {
     if (!tRes.ok) {
       wsConnecting = false;
       ensureSseFallback();
-      scheduleWsReconnect();
+      scheduleWsReconnect(tRes.status === 429 ? 20000 : 3000);
       return;
     }
     const tData = await tRes.json().catch(() => null);
@@ -339,6 +341,10 @@ async function ensureWebSocket() {
       wsConnecting = false;
       wsHealthy = true;
       wsReconnectAttempt = 0;
+      if (wsFallbackTimer) {
+        clearTimeout(wsFallbackTimer);
+        wsFallbackTimer = null;
+      }
       // Al quedar el WebSocket activo en Oracle, apagamos el fallback SSE/poll para ahorrar carga
       cleanupSse();
       if (wsPingTimer) clearInterval(wsPingTimer);
@@ -409,9 +415,14 @@ function ensureConnected() {
   if (typeof window === "undefined" || listeners.size === 0) return;
   ensureLocalBus();
   ensureLifecycleHooks();
-  // Iniciar SSE+poll mientras negocia WebSocket y apagarlo automáticamente en ws.onopen
-  if (!wsHealthy) {
-    ensureSseFallback();
+  // Dar 2.5s al WebSocket antes de abrir SSE/poll para no duplicar conexiones al cargar ni disparar 429 en túnel
+  if (!wsHealthy && !wsFallbackTimer && !eventSource) {
+    wsFallbackTimer = setTimeout(() => {
+      wsFallbackTimer = null;
+      if (!wsHealthy && listeners.size > 0) {
+        ensureSseFallback();
+      }
+    }, 2500);
   }
   ensureWebSocket();
 }
@@ -423,6 +434,10 @@ export function subscribeOracleRealtime(listener: ClientListener): () => void {
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0) {
+      if (wsFallbackTimer) {
+        clearTimeout(wsFallbackTimer);
+        wsFallbackTimer = null;
+      }
       cleanupWs();
       cleanupSse();
       stopPollTimer();
