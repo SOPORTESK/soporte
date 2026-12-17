@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { createClient } from "@/lib/supabase/server";
+import { cacheDelete } from "@/lib/supabase/cache";
 import { createWorker } from "tesseract.js";
 import { extractWordText } from "@/lib/extract-word-text";
 
@@ -197,6 +199,12 @@ export async function POST(req: NextRequest) {
       }
 
       processedDocs.push({ name: file.name, chunks: chunkCount });
+    }
+
+    if (processedDocs.length > 0) {
+      cacheDelete("admin_manuales_docs");
+      cacheDelete("admin_manuales_chunks_sample");
+      revalidatePath("/admin/manuales");
     }
 
     return NextResponse.json({ 

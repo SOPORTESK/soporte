@@ -237,7 +237,12 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
                     <p className="text-xs font-semibold truncate">{d.name}</p>
                     <p suppressHydrationWarning className="text-[10px] text-muted-foreground">
                       {d.size ? `${(d.size / 1024).toFixed(1)} KB` : ""}
-                      {(d.date || d.created_at) && ` · ${new Date(d.date || d.created_at!).toLocaleDateString("es-CR")}`}
+                      {(() => {
+                        const raw = d.date && !Number.isNaN(new Date(d.date).getTime()) ? d.date : d.created_at;
+                        if (!raw) return "";
+                        const parsed = new Date(raw);
+                        return Number.isNaN(parsed.getTime()) ? "" : ` · ${parsed.toLocaleDateString("es-CR")}`;
+                      })()}
                     </p>
                   </div>
                 </div>

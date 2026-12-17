@@ -16,8 +16,8 @@ export default async function AdminManualesPage() {
       async () => {
         const { data, error } = await supabase
           .from("sek_docs")
-          .select("id,name,size,date")
-          .order("date", { ascending: false });
+          .select("id,name,size,date,created_at")
+          .order("created_at", { ascending: false });
         return { data: data || [], error };
       },
       [],
