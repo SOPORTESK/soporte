@@ -20,43 +20,95 @@ export function AuthStateProvider({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     const supabase = createClient();
+    let lastRefreshAttempt = 0;
+
+    const ensureFreshSession = async (force = false) => {
+      if (redirectingRef.current) return;
+      if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+      const nowMs = Date.now();
+      if (!force && nowMs - lastRefreshAttempt < 20_000) return;
+      lastRefreshAttempt = nowMs;
+
+      try {
+        const { data: { session } } = await supabase.auth.getSession();
+        if (!session) return;
+        const expiresAt = session.expires_at ?? 0;
+        const nowSec = Math.floor(nowMs / 1000);
+        // En móvil, los timers se congelan en segundo plano; refrescamos si falta <25 min o ya venció
+        if (force || expiresAt - nowSec < 1500) {
+          await supabase.auth.refreshSession().catch(() => {});
+        }
+      } catch {
+        // Error de red temporal en móvil; conservar cookies para el siguiente intento online
+      }
+    };
 
     // 1. Listener para cambios de estado de auth
     const { data: { subscription } } = supabase.auth.onAuthStateChange(
-      (event, session) => {
+      async (event, session) => {
         if (redirectingRef.current) return;
 
         if (event === "SIGNED_OUT" && !session) {
-          // La sesión expiró de verdad (token refresh falló o signOut explícito)
+          let explicitLogout = false;
+          try {
+            explicitLogout = sessionStorage.getItem("sek_explicit_logout") === "1";
+          } catch {}
+
+          if (!explicitLogout) {
+            if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+            try {
+              const { data } = await supabase.auth.refreshSession();
+              if (data?.session) return;
+            } catch {
+              if (typeof navigator !== "undefined" && navigator.onLine === false) return;
+            }
+          } else {
+            try {
+              sessionStorage.removeItem("sek_explicit_logout");
+            } catch {}
+          }
+
           redirectingRef.current = true;
           router.replace("/login");
         }
-        // TOKEN_REFRESHED: no hacer nada, el token se renovó correctamente.
-        // INITIAL_SESSION: no hacer nada, la sesión inicial ya se manejó.
       }
     );
 
-    // 2. Refrescar el token cada 10 minutos para mantener la sesión viva.
-    //    Supabase refresca automáticamente, pero en Electron a veces no
-    //    dispara el refresh si la app está inactiva en segundo plano.
-    const refreshInterval = setInterval(async () => {
+    // 2. Activar auto-refresh y dispararlo al volver de suspensión / bloqueo / cambio de app en móvil
+    try {
+      (supabase.auth as any).startAutoRefresh?.();
+    } catch {}
+    ensureFreshSession(false);
+
+    const handleResume = () => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
       try {
-        const { data: { session } } = await supabase.auth.getSession();
-        if (session) {
-          // Solo refrescar si el token expira en menos de 15 minutos
-          const expiresAt = session.expires_at ?? 0;
-          const now = Math.floor(Date.now() / 1000);
-          if (expiresAt - now < 900) {
-            await supabase.auth.refreshSession();
-          }
-        }
-      } catch {
-        // Error silencioso — el listener de onAuthStateChange maneja SIGNED_OUT
-      }
-    }, 10 * 60 * 1000); // 10 minutos
+        (supabase.auth as any).startAutoRefresh?.();
+      } catch {}
+      ensureFreshSession(false);
+    };
+
+    const handleOnline = () => {
+      ensureFreshSession(true);
+    };
+
+    window.addEventListener("focus", handleResume);
+    window.addEventListener("pageshow", handleResume);
+    window.addEventListener("online", handleOnline);
+    document.addEventListener("visibilitychange", handleResume);
+
+    // 3. Respaldo periódico cada 5 minutos cuando la app sigue activa
+    const refreshInterval = setInterval(() => {
+      if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+      ensureFreshSession(false);
+    }, 5 * 60 * 1000);
 
     return () => {
       subscription?.unsubscribe();
+      window.removeEventListener("focus", handleResume);
+      window.removeEventListener("pageshow", handleResume);
+      window.removeEventListener("online", handleOnline);
+      document.removeEventListener("visibilitychange", handleResume);
       clearInterval(refreshInterval);
     };
   }, [router]);

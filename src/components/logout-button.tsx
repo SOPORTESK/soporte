@@ -24,6 +24,9 @@ export function LogoutButton() {
         }).catch(() => {});
       }
     } catch {}
+    try {
+      sessionStorage.setItem("sek_explicit_logout", "1");
+    } catch {}
     await supabase.auth.signOut();
     router.replace("/login");
     router.refresh();

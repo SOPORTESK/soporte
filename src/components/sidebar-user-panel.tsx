@@ -1735,6 +1735,9 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
       });
     } catch {}
     await fetch("/api/profile/status", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ status: "offline", manualTaskLabel: null }) }).catch(() => {});
+    try {
+      sessionStorage.setItem("sek_explicit_logout", "1");
+    } catch {}
     await supabase.auth.signOut();
     router.push("/login");
   };

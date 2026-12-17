@@ -657,9 +657,9 @@ export function ConversationList({
       "border-r border-border bg-card flex flex-col min-h-0",
       selectedId ? "hidden md:flex" : "flex"
     )} aria-label="Lista de conversaciones">
-      <div className="p-3 sm:p-4 pt-safe border-b border-border space-y-2.5 sm:space-y-3 px-safe">
+      <div className="p-2.5 sm:p-4 pt-safe border-b border-border space-y-2 sm:space-y-3 px-safe">
         <div className="flex items-center justify-between">
-          <h1 className="text-lg sm:text-xl font-bold">Conversaciones</h1>
+          <h1 className="text-base sm:text-xl font-bold tracking-tight">Conversaciones</h1>
           {canOutboundChat && (
             <button
               onClick={() => setOpen(true)}
@@ -746,7 +746,7 @@ export function ConversationList({
             spellCheck={false}
             autoComplete="off"
             autoCorrect="off"
-            className="pl-10 pr-9 h-9 sm:h-10 text-sm"
+            className="pl-10 pr-9 h-9 sm:h-10 text-base sm:text-sm"
             aria-label="Buscar conversaciones"
           />
           {searchingRemote && (
@@ -1011,54 +1011,60 @@ export function ConversationList({
                     <MoreVertical className="h-4 w-4" />
                   </button>
                   {mobileMenuId === id && (
-                    <div
-                      className="absolute right-2 top-10 z-40 w-44 rounded-xl border border-border bg-card shadow-xl py-1"
-                      onClick={(e) => e.stopPropagation()}
-                    >
-                      {canPinCases && (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            setMobileMenuId(null);
-                            handleTogglePinCase(e, id);
-                          }}
-                          className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium hover:bg-muted text-left"
-                        >
-                          <Pin className={cn("h-3.5 w-3.5", isCasePinned && "fill-amber-500 text-amber-500")} />
-                          <span>{isCasePinned ? "Desfijar chat" : "Fijar arriba"}</span>
-                        </button>
-                      )}
-                      {canDeleteCases && (
-                        confirmId === id ? (
-                          <div className="px-3 py-2 flex items-center gap-1.5">
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); setMobileMenuId(null); handleDelete(id); }}
-                              disabled={deletingId === id}
-                              className="flex-1 text-[11px] py-1 rounded bg-red-600 text-white font-semibold"
-                            >
-                              {deletingId === id ? "..." : "Confirmar"}
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => { e.stopPropagation(); setConfirmId(null); setMobileMenuId(null); }}
-                              className="flex-1 text-[11px] py-1 rounded bg-muted"
-                            >
-                              No
-                            </button>
-                          </div>
-                        ) : (
+                    <>
+                      <div
+                        className="fixed inset-0 z-30"
+                        onClick={(e) => { e.stopPropagation(); setMobileMenuId(null); setConfirmId(null); }}
+                      />
+                      <div
+                        className="absolute right-2 top-10 z-40 w-44 rounded-xl border border-border bg-card shadow-xl py-1"
+                        onClick={(e) => e.stopPropagation()}
+                      >
+                        {canPinCases && (
                           <button
                             type="button"
-                            onClick={(e) => { e.stopPropagation(); setConfirmId(id); }}
-                            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-500 hover:bg-muted text-left"
+                            onClick={(e) => {
+                              setMobileMenuId(null);
+                              handleTogglePinCase(e, id);
+                            }}
+                            className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium hover:bg-muted text-left"
                           >
-                            <Trash2 className="h-3.5 w-3.5" />
-                            <span>Eliminar chat</span>
+                            <Pin className={cn("h-3.5 w-3.5", isCasePinned && "fill-amber-500 text-amber-500")} />
+                            <span>{isCasePinned ? "Desfijar chat" : "Fijar arriba"}</span>
                           </button>
-                        )
-                      )}
-                    </div>
+                        )}
+                        {canDeleteCases && (
+                          confirmId === id ? (
+                            <div className="px-3 py-2 flex items-center gap-1.5">
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); setMobileMenuId(null); handleDelete(id); }}
+                                disabled={deletingId === id}
+                                className="flex-1 text-[11px] py-1 rounded bg-red-600 text-white font-semibold"
+                              >
+                                {deletingId === id ? "..." : "Confirmar"}
+                              </button>
+                              <button
+                                type="button"
+                                onClick={(e) => { e.stopPropagation(); setConfirmId(null); setMobileMenuId(null); }}
+                                className="flex-1 text-[11px] py-1 rounded bg-muted"
+                              >
+                                No
+                              </button>
+                            </div>
+                          ) : (
+                            <button
+                              type="button"
+                              onClick={(e) => { e.stopPropagation(); setConfirmId(id); }}
+                              className="w-full flex items-center gap-2 px-3 py-2 text-xs font-medium text-rose-500 hover:bg-muted text-left"
+                            >
+                              <Trash2 className="h-3.5 w-3.5" />
+                              <span>Eliminar chat</span>
+                            </button>
+                          )
+                        )}
+                      </div>
+                    </>
                   )}
                 </div>
               )}

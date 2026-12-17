@@ -9,7 +9,7 @@ import {
   Download, X, ChevronDown, ChevronUp, History, HandMetal, Star, Tag, AlertTriangle,
   Mic, Play, Pause, Square, Smile, Trash2, UserCheck,
   Info, Copy, Forward, Pin, Edit, Clock, RotateCcw, Search, Globe, Loader2,
-  FileArchive, FileCode, FileSpreadsheet, Eye, ShieldCheck, Cpu, Plus, Ticket, Briefcase, Ban
+  FileArchive, FileCode, FileSpreadsheet, Eye, ShieldCheck, Cpu, Plus, Ticket, Briefcase, Ban, Sparkles
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeCasesRealtime, emitCaseBroadcastClient, isTabVisible } from "@/lib/cases-realtime-bus";
@@ -1787,15 +1787,14 @@ export function ChatView({
       doPoll(false);
     }, 10000);
 
-    /* Refetch al volver a la pestaña con enfriamiento de 30s para evitar spam al cambiar de ventana */
+    /* Refetch rápido al volver a la pestaña/móvil o reconectar la red */
     const handleVisibility = () => {
-      if (document.visibilityState === "visible") {
-        const est = String(sekCaseRef.current?.estado || initialCaseRef.current?.estado || "").toLowerCase();
-        const initEst = String(initialCaseRef.current?.estado || "").toLowerCase();
-        if ((est === "cerrado" || est === "resuelto") && est === initEst) return;
-        if (Date.now() - lastPollAt < 30000) return;
-        doPoll(false);
-      }
+      if (typeof document !== "undefined" && document.visibilityState !== "visible") return;
+      const est = String(sekCaseRef.current?.estado || initialCaseRef.current?.estado || "").toLowerCase();
+      const initEst = String(initialCaseRef.current?.estado || "").toLowerCase();
+      if ((est === "cerrado" || est === "resuelto") && est === initEst) return;
+      if (Date.now() - lastPollAt < 4000) return;
+      doPoll(false);
     };
     const handleReconnected = () => {
       doPoll(false);
@@ -1814,6 +1813,8 @@ export function ChatView({
     };
     document.addEventListener("visibilitychange", handleVisibility);
     window.addEventListener("focus", handleVisibility);
+    window.addEventListener("pageshow", handleVisibility);
+    window.addEventListener("online", handleReconnected);
     window.addEventListener("cases_realtime_reconnected", handleReconnected);
     window.addEventListener("sek-case-poll-dirty", handlePollDirty);
 
@@ -1836,6 +1837,8 @@ export function ChatView({
       clearInterval(poll);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("focus", handleVisibility);
+      window.removeEventListener("pageshow", handleVisibility);
+      window.removeEventListener("online", handleReconnected);
       window.removeEventListener("cases_realtime_reconnected", handleReconnected);
       window.removeEventListener("sek-case-poll-dirty", handlePollDirty);
       unsubscribeCaseBus();
@@ -3749,8 +3752,8 @@ export function ChatView({
   return (
     <div className="flex flex-col h-full min-h-0 min-w-0">
       {/* ── Header ── */}
-      <header className="px-3 sm:px-4 py-2.5 sm:py-3 pt-safe border-b border-border bg-card flex-shrink-0 px-safe">
-        <div className="flex items-center gap-2 sm:gap-3">
+      <header className="px-2.5 sm:px-4 py-2 sm:py-3 pt-safe border-b border-border bg-card flex-shrink-0 px-safe">
+        <div className="flex items-center gap-1.5 sm:gap-3">
           <button onClick={onBack} className="md:hidden p-2 -ml-1 rounded-xl hover:bg-muted active:bg-muted/80 touch-target" aria-label="Volver">
             <ArrowLeft className="h-5 w-5" />
           </button>
@@ -3804,7 +3807,7 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={startEditingCliente}
-                  className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted hover:bg-muted/80 text-muted-foreground border border-dashed border-border transition-colors cursor-pointer shrink-0"
+                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted hover:bg-muted/80 text-muted-foreground border border-dashed border-border transition-colors cursor-pointer shrink-0"
                   title="Asignar marca y modelo al caso"
                 >
                   <Plus className="h-2.5 w-2.5" /> Equipo
@@ -3915,6 +3918,21 @@ export function ChatView({
             <User className="h-4 w-4" />
           </button>
 
+          {/* Botón Copiloto IA directo en móvil (despeja el área inferior) */}
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof window !== "undefined") {
+                window.dispatchEvent(new CustomEvent("sek-open-tech-assistant", { detail: { caseId: targetId } }));
+              }
+            }}
+            className="sm:hidden p-2 rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-300 border border-violet-500/25 hover:bg-violet-500/20 active:scale-95 transition-all touch-target shrink-0"
+            aria-label="Abrir Asistente Técnico"
+            title="Asistente Técnico (Copiloto)"
+          >
+            <Sparkles className="h-4 w-4" />
+          </button>
+
           {/* Acciones rápidas */}
           <div className="relative">
             <button
@@ -3925,19 +3943,48 @@ export function ChatView({
               <MoreVertical className="h-4 w-4" />
             </button>
             {showActions && (
-              <div className="absolute right-0 top-10 z-50 w-56 max-h-[75dvh] overflow-y-auto rounded-xl border border-border bg-card shadow-xl py-1">
+              <>
+              <div
+                className="sm:hidden fixed inset-0 z-[79] bg-black/50 backdrop-blur-xs"
+                onClick={() => setShowActions(false)}
+              />
+              <div className="fixed inset-x-0 bottom-0 z-[80] max-h-[82dvh] rounded-t-3xl border-t sm:border border-border bg-card shadow-2xl pb-safe pt-2 sm:pt-1 sm:pb-1 sm:absolute sm:inset-x-auto sm:bottom-auto sm:right-0 sm:top-10 sm:w-56 sm:max-h-[75dvh] sm:rounded-xl sm:shadow-xl overflow-y-auto py-1">
+                <div className="sm:hidden flex items-center justify-between px-4 pb-2 mb-1 border-b border-border/60">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="text-xs font-bold text-foreground truncate">{display}</span>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => setShowActions(false)}
+                    className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground"
+                    aria-label="Cerrar menú"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
                 {/* Opciones agrupadas en móvil para despejar el header */}
                 <div className="sm:hidden">
                   <button
+                    onClick={() => {
+                      setShowActions(false);
+                      if (typeof window !== "undefined") {
+                        window.dispatchEvent(new CustomEvent("sek-open-tech-assistant", { detail: { caseId: targetId } }));
+                      }
+                    }}
+                    className="w-full flex items-center gap-2.5 px-4 py-3 text-sm font-semibold text-violet-600 dark:text-violet-300 hover:bg-muted transition-colors"
+                  >
+                    <Sparkles className="h-4 w-4 text-violet-500" /> Asistente Técnico (Copiloto)
+                  </button>
+                  <button
                     onClick={() => { startEditingCliente(); setShowActions(false); }}
-                    className="w-full flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-muted transition-colors"
+                    className="w-full flex items-center gap-2.5 px-4 py-3 text-sm hover:bg-muted transition-colors"
                   >
                     <User className="h-4 w-4 text-brand-500" /> Editar cliente / Equipo
                   </button>
                   {canViewHistoryDrawer && (
                     <button
                       onClick={() => { setShowHistory(true); setShowActions(false); }}
-                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-muted transition-colors"
+                      className="w-full flex items-center gap-2.5 px-4 py-3 text-sm hover:bg-muted transition-colors"
                     >
                       <History className="h-4 w-4 text-sky-500" /> Historial de casos
                     </button>
@@ -3945,7 +3992,7 @@ export function ChatView({
                   {canInternalNotes && (
                     <button
                       onClick={() => { handleTogglePinChat(); setShowActions(false); }}
-                      className="w-full flex items-center gap-2 px-4 py-2.5 text-sm hover:bg-muted transition-colors"
+                      className="w-full flex items-center gap-2.5 px-4 py-3 text-sm hover:bg-muted transition-colors"
                     >
                       <Pin className={cn("h-4 w-4", isChatPinned ? "fill-amber-500 text-amber-500" : "text-muted-foreground")} />
                       {isChatPinned ? "Desfijar chat" : "Fijar chat arriba"}
@@ -4044,6 +4091,7 @@ export function ChatView({
                     : <><Ban className="h-4 w-4 text-rose-500" /> Bloquear contacto</>}
                 </button>
               </div>
+              </>
             )}
 
             {/* Modal de confirmación para bloquear contacto */}
@@ -4825,13 +4873,13 @@ export function ChatView({
       {!iaAtendiendo && !(isEscalado && !sekCase.assigned_to) && (!isSupervisorViewing || canInterveneSupervised) && (canReplyMessages || canInternalNotes) && (
       <div className="flex-shrink-0 border-t border-border bg-card px-safe pb-safe">
         {/* Modo: Responder / Nota interna */}
-        <div className="flex items-center gap-1 px-3 pt-2">
+        <div className="flex items-center gap-1.5 px-2.5 sm:px-3 pt-2">
           {canReplyMessages && (
             <button
               onClick={() => setMode("reply")}
               className={cn(
-                "inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors",
-                mode === "reply" ? "bg-brand-700 text-white" : "text-muted-foreground hover:bg-muted"
+                "inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-xs font-semibold sm:font-medium transition-colors",
+                mode === "reply" ? "bg-brand-700 text-white shadow-xs" : "text-muted-foreground hover:bg-muted"
               )}
             >
               <Send className="h-3 w-3" /> Responder
@@ -4841,8 +4889,8 @@ export function ChatView({
             <button
               onClick={() => setMode("nota")}
               className={cn(
-                "inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium transition-colors",
-                mode === "nota" ? "bg-amber-500 text-white" : "text-muted-foreground hover:bg-muted"
+                "inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-xs font-semibold sm:font-medium transition-colors",
+                mode === "nota" ? "bg-amber-500 text-white shadow-xs" : "text-muted-foreground hover:bg-muted"
               )}
             >
               <StickyNote className="h-3 w-3" /> Nota interna
@@ -4851,7 +4899,10 @@ export function ChatView({
           <div className="flex-1" />
           <button
             onClick={() => setShowPlantillas(p => !p)}
-            className="inline-flex items-center gap-1.5 px-3 py-1 rounded-md text-xs font-medium text-muted-foreground hover:bg-muted transition-colors"
+            className={cn(
+              "inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-xs font-semibold sm:font-medium transition-colors",
+              showPlantillas ? "bg-brand-500/15 text-brand-600 dark:text-brand-300" : "text-muted-foreground hover:bg-muted"
+            )}
             title="Respuestas rápidas"
           >
             <Zap className="h-3 w-3" /> Plantillas

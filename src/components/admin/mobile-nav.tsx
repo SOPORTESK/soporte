@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useState, useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -9,6 +9,7 @@ import {
   Workflow, Clock, User,
 } from "lucide-react";
 import { MobileProfileDrawer, type MobileAgentData, type OnlineAgent } from "@/components/mobile-bottom-nav";
+import { getManualTaskStorageKey, normalizeAgentEmail, readScopedManualTask } from "@/lib/manual-task-storage";
 
 export interface AdminMobileNavProps {
   isAdmin?: boolean;
@@ -61,7 +62,28 @@ export function MobileNav({
 }: AdminMobileNavProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [hubOpen, setHubOpen] = useState(false);
+  const [hasActiveTask, setHasActiveTask] = useState(false);
   const pathname = usePathname();
+  const normEmail = normalizeAgentEmail(agent?.email);
+
+  useEffect(() => {
+    if (!normEmail) return;
+    const scopedKey = getManualTaskStorageKey(normEmail);
+    const sync = () => setHasActiveTask(Boolean(readScopedManualTask(normEmail)?.label));
+    sync();
+    const onStorage = (e: StorageEvent) => { if (!e.key || e.key === scopedKey) sync(); };
+    const onCustom = (e: Event) => {
+      const detail = (e as CustomEvent)?.detail;
+      if (detail?.email && normalizeAgentEmail(detail.email) !== normEmail) return;
+      setHasActiveTask(Boolean(detail?.task?.label));
+    };
+    window.addEventListener("storage", onStorage);
+    window.addEventListener("sek-mobile-manual-task-sync", onCustom);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      window.removeEventListener("sek-mobile-manual-task-sync", onCustom);
+    };
+  }, [normEmail]);
 
   const showResumen = canViewResumen ?? !isTecnico;
   const showActividad = canViewActividad ?? !isTecnico;
@@ -118,11 +140,14 @@ export function MobileNav({
         <button
           type="button"
           onClick={() => setHubOpen(true)}
-          className="lg:hidden flex items-center gap-1.5 px-2.5 h-9 rounded-xl bg-brand-500/10 text-brand-700 dark:text-brand-300 border border-brand-500/20 text-xs font-bold touch-target"
+          className="relative lg:hidden flex items-center gap-1.5 px-2.5 h-9 rounded-xl bg-brand-500/10 text-brand-700 dark:text-brand-300 border border-brand-500/20 text-xs font-bold touch-target"
           aria-label="Mi Hub y Labores"
         >
           <User className="h-3.5 w-3.5" />
           <span className="hidden xs:inline">Mi Hub</span>
+          {hasActiveTask && (
+            <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse" />
+          )}
         </button>
       )}
 

@@ -76,6 +76,7 @@ export function FloatingTechAssistant() {
   const [loading, setLoading] = React.useState(false);
   const [sessionId, setSessionId] = React.useState<string | null>(null);
   const [caseId, setCaseId] = React.useState<string | null>(null);
+  const [isMobileViewport, setIsMobileViewport] = React.useState(false);
   const [pendingAttachment, setPendingAttachment] = React.useState<PendingAttachment | null>(null);
   const [bubblePosition, setBubblePosition] = React.useState<Position>({ x: 0, y: 0 });
   const [panelPosition, setPanelPosition] = React.useState<Position>({ x: 0, y: 0 });
@@ -100,6 +101,13 @@ export function FloatingTechAssistant() {
   const inputRef = React.useRef<HTMLTextAreaElement>(null);
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const dragMovedRef = React.useRef(false);
+
+  React.useEffect(() => {
+    const syncVp = () => setIsMobileViewport(window.innerWidth < 640);
+    syncVp();
+    window.addEventListener("resize", syncVp);
+    return () => window.removeEventListener("resize", syncVp);
+  }, []);
 
   React.useEffect(() => {
     const bubbleSize = 56;
@@ -162,6 +170,23 @@ export function FloatingTechAssistant() {
     }
     return null;
   }, []);
+
+  React.useEffect(() => {
+    const handleOpenExternal = (ev: Event) => {
+      const detail = (ev as CustomEvent)?.detail;
+      if (detail?.caseId) {
+        const raw = String(detail.caseId).trim();
+        setCaseId(/^\+?\d{8,15}$/.test(raw) ? `tel:${raw}` : raw.startsWith("case:") || raw.startsWith("tel:") ? raw : `case:${raw}`);
+      } else {
+        const resolved = resolveCurrentCaseId();
+        if (resolved) setCaseId(resolved);
+      }
+      setIsMinimized(false);
+      setIsOpen(true);
+    };
+    window.addEventListener("sek-open-tech-assistant", handleOpenExternal);
+    return () => window.removeEventListener("sek-open-tech-assistant", handleOpenExternal);
+  }, [resolveCurrentCaseId]);
 
   React.useEffect(() => {
     const readCaseId = () => {
@@ -720,6 +745,10 @@ export function FloatingTechAssistant() {
   };
 
   if (!isOpen) {
+    // En móvil con un chat abierto, el botón del Copiloto vive limpio en la cabecera del chat para no tapar "Enviar" ni mensajes
+    if (isMobileViewport && caseId) {
+      return null;
+    }
     return (
       <Draggable
         nodeRef={bubbleRef as any}
@@ -758,7 +787,8 @@ export function FloatingTechAssistant() {
     <>
       <Draggable
         nodeRef={panelRef as any}
-        position={panelPosition}
+        disabled={isMobileViewport && !isMinimized}
+        position={isMobileViewport && !isMinimized ? { x: 0, y: 0 } : panelPosition}
         onDrag={handlePanelDrag}
         onStop={handlePanelDragStop}
         bounds={
@@ -778,10 +808,16 @@ export function FloatingTechAssistant() {
           suppressHydrationWarning
           style={
             isMinimized
-              ? { width: typeof window !== "undefined" && window.innerWidth < 640 ? "calc(100vw - 24px)" : 320, height: 52 }
+              ? { width: isMobileViewport ? "calc(100vw - 24px)" : 320, height: 52 }
+              : isMobileViewport
+              ? undefined
               : { width: activeW, height: activeH, maxHeight: "calc(100dvh - 24px)", maxWidth: "calc(100vw - 16px)" }
           }
-          className="fixed top-0 left-0 z-50 flex flex-col rounded-2xl border border-border/80 bg-card/98 backdrop-blur-md shadow-2xl overflow-hidden transition-[width,height] duration-150"
+          className={
+            isMobileViewport && !isMinimized
+              ? "fixed inset-x-2 top-[max(env(safe-area-inset-top),8px)] bottom-[max(env(safe-area-inset-bottom),8px)] z-50 flex flex-col rounded-2xl border border-border/80 bg-card/98 backdrop-blur-md shadow-2xl overflow-hidden"
+              : "fixed top-0 left-0 z-50 flex flex-col rounded-2xl border border-border/80 bg-card/98 backdrop-blur-md shadow-2xl overflow-hidden transition-[width,height] duration-150"
+          }
         >
           {/* Header responsivo (sin solapamientos ni cortes en móvil) */}
           <div className="sek-tech-drag-handle flex items-center justify-between gap-2 px-3 min-h-[50px] py-1.5 shrink-0 bg-gradient-to-r from-violet-600 via-violet-600 to-indigo-600 text-white cursor-grab active:cursor-grabbing select-none border-b border-white/10">

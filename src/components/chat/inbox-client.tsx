@@ -1388,21 +1388,21 @@ export function InboxClient({
       doRefetch(false);
     }, 10000);
 
-    /* Refetch al volver a la ventana con enfriamiento de 30s para no disparar consultas en cada Alt-Tab */
+    /* Refetch rápido al volver de segundo plano o reconectar (especialmente al desbloquear el móvil) */
     const handleFocus = () => {
-      if (containerType === "soporte-avanzado" && Date.now() - lastSoporteSyncAt >= 45000) {
+      if (containerType === "soporte-avanzado" && Date.now() - lastSoporteSyncAt >= 15000) {
         syncSoporteAvanzadoIds();
       }
-      if (Date.now() - lastRefetch >= 30000) {
+      if (Date.now() - lastRefetch >= 4000) {
         doRefetch(false);
       }
     };
     const handleVisibility = () => {
       if (document.visibilityState === "visible") {
-        if (containerType === "soporte-avanzado" && Date.now() - lastSoporteSyncAt >= 45000) {
+        if (containerType === "soporte-avanzado" && Date.now() - lastSoporteSyncAt >= 15000) {
           syncSoporteAvanzadoIds();
         }
-        if (Date.now() - lastRefetch >= 30000) {
+        if (Date.now() - lastRefetch >= 4000) {
           doRefetch(false);
         }
       }
@@ -1413,6 +1413,8 @@ export function InboxClient({
     };
     window.addEventListener("cases_realtime_reconnected", handleRealtimeReconnected);
     window.addEventListener("focus", handleFocus);
+    window.addEventListener("pageshow", handleFocus);
+    window.addEventListener("online", handleFocus);
     document.addEventListener("visibilitychange", handleVisibility);
 
     const handleCaseUpdated = (e: any) => {
@@ -1484,6 +1486,8 @@ export function InboxClient({
       if (soporteTimer) clearInterval(soporteTimer);
       clearInterval(poll);
       window.removeEventListener("focus", handleFocus);
+      window.removeEventListener("pageshow", handleFocus);
+      window.removeEventListener("online", handleFocus);
       document.removeEventListener("visibilitychange", handleVisibility);
       window.removeEventListener("cases_realtime_reconnected", handleRealtimeReconnected);
       window.removeEventListener("sek-case-updated", handleCaseUpdated);
