@@ -538,7 +538,9 @@ export function AiConfigPanel() {
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-3">
-              {providers.map((p) => {
+              {providers.map((p, idx) => {
+                const isFullRowCard = providers.length % 2 === 1 && idx === providers.length - 1;
+                const maxChips = isFullRowCard ? 5 : 2;
                 const st = PROVIDER_STYLE[p.id] || fallbackStyle;
                 const live = keyResult[p.id];
                 const ks = live
@@ -559,8 +561,8 @@ export function AiConfigPanel() {
                   <div
                     key={p.id}
                     className={`rounded-xl border border-border bg-background/60 p-3.5 space-y-2.5 transition-opacity ${
-                      !p.activo ? "opacity-55" : ""
-                    }`}
+                      isFullRowCard ? "lg:col-span-2" : ""
+                    } ${!p.activo ? "opacity-55" : ""}`}
                   >
                     {/* Cabecera compacta */}
                     <div className="flex items-center justify-between gap-2">
@@ -777,18 +779,20 @@ export function AiConfigPanel() {
 
                           {injectedActive.length > 0 && (
                             <div className="flex items-center gap-1 shrink-0">
-                              {injectedActive.slice(0, 2).map((m) => (
+                              {injectedActive.slice(0, maxChips).map((m) => (
                                 <span
                                   key={m.id}
                                   title={m.proposito || m.modelo}
-                                  className="px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono text-[9px] font-semibold max-w-[130px] truncate"
+                                  className={`px-1.5 py-0.5 rounded bg-emerald-500/10 border border-emerald-500/20 text-emerald-700 dark:text-emerald-300 font-mono text-[9px] font-semibold truncate ${
+                                    isFullRowCard ? "max-w-[165px]" : "max-w-[130px]"
+                                  }`}
                                 >
                                   {m.modelo.replace(/^@cf\/[^/]+\//, "")}
                                 </span>
                               ))}
-                              {injectedActive.length > 2 && (
+                              {injectedActive.length > maxChips && (
                                 <span className="text-[9px] font-bold text-muted-foreground">
-                                  +{injectedActive.length - 2}
+                                  +{injectedActive.length - maxChips}
                                 </span>
                               )}
                             </div>
