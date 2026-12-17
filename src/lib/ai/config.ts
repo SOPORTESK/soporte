@@ -13,7 +13,8 @@ import { createClient } from "@supabase/supabase-js";
 
 export type AiRole =
   | "chat" | "web_search" | "vision" | "transcribe"
-  | "meta_chat" | "learn" | "auto_close" | "extract" | "activity";
+  | "meta_chat" | "learn" | "auto_close" | "extract" | "activity"
+  | "tech_assistant";
 
 export interface ResolvedModel {
   provider: string;
@@ -41,6 +42,16 @@ const DEFAULT_BASE: Record<string, string> = {
   serper: "https://google.serper.dev",
   "67d3697263e070f885c00bb2aff07a0c": "https://api.cloudflare.com/client/v4/accounts/67d3697263e070f885c00bb2aff07a0c/ai/v1",
 };
+
+const TOOL_CALLING_CANDIDATES: { provider: string; modelo: string }[] = [
+  { provider: "groq", modelo: "openai/gpt-oss-120b" },
+  { provider: "nvidia", modelo: "nvidia/nemotron-3.5-super-vl-120b-a12b" },
+  { provider: "67d3697263e070f885c00bb2aff07a0c", modelo: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { provider: "cloudflare", modelo: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
+  { provider: "groq", modelo: "qwen/qwen3.8-27b" },
+  { provider: "67d3697263e070f885c00bb2aff07a0c", modelo: "@cf/mistralai/mistral-small-3.1-24b-instruct" },
+  { provider: "cloudflare", modelo: "@cf/mistralai/mistral-small-3.1-24b-instruct" },
+];
 
 /** Red de seguridad si la BD no tiene configuración para un rol. */
 const FALLBACK_CHAINS: Record<AiRole, { provider: string; modelo: string }[]> = {
@@ -73,6 +84,7 @@ const FALLBACK_CHAINS: Record<AiRole, { provider: string; modelo: string }[]> = 
   auto_close: [{ provider: "google", modelo: "gemini-3.5-flash-lite" }, { provider: "groq", modelo: "openai/gpt-oss-120b" }],
   extract: [{ provider: "google", modelo: "gemini-3.5-flash-lite" }, { provider: "groq", modelo: "openai/gpt-oss-20b" }],
   activity: [{ provider: "google", modelo: "gemini-3.5-flash-lite" }, { provider: "groq", modelo: "openai/gpt-oss-120b" }],
+  tech_assistant: TOOL_CALLING_CANDIDATES,
 };
 
 function envKey(provider: string): string | undefined {
@@ -639,20 +651,23 @@ export interface ToolTurnResult {
   finishReason?: string;
 }
 
-const TOOL_CALLING_CANDIDATES: { provider: string; modelo: string }[] = [
-  { provider: "groq", modelo: "openai/gpt-oss-120b" },
-  { provider: "nvidia", modelo: "nvidia/nemotron-3.5-super-vl-120b-a12b" },
-  { provider: "67d3697263e070f885c00bb2aff07a0c", modelo: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
-  { provider: "cloudflare", modelo: "@cf/meta/llama-3.3-70b-instruct-fp8-fast" },
-  { provider: "groq", modelo: "qwen/qwen3.8-27b" },
-  { provider: "67d3697263e070f885c00bb2aff07a0c", modelo: "@cf/mistralai/mistral-small-3.1-24b-instruct" },
-  { provider: "cloudflare", modelo: "@cf/mistralai/mistral-small-3.1-24b-instruct" },
-];
-
 export async function getToolCallingChain(): Promise<ResolvedModel[]> {
-  const provs = await getProviderConfigs();
+  const [provs, configured] = await Promise.all([
+    getProviderConfigs(),
+    getChain("tech_assistant"),
+  ]);
   const expanded: ResolvedModel[] = [];
   const seen = new Set<string>();
+
+  // Priorizar modelos activos configurados en BD para tech_assistant (solo endpoints /chat/completions)
+  for (const m of configured) {
+    if (m.provider === "google" || m.provider === "serper") continue;
+    if (!provs.has(m.provider)) continue;
+    const dedupKey = `${m.provider}#${m.keyIdx ?? 0}/${m.modelo}`;
+    if (seen.has(dedupKey)) continue;
+    seen.add(dedupKey);
+    expanded.push(m);
+  }
 
   for (const cand of TOOL_CALLING_CANDIDATES) {
     const cfg = provs.get(cand.provider);

@@ -28,6 +28,7 @@ import {
   Timer,
   FileSearch,
   Activity,
+  Wrench,
 } from "lucide-react";
 
 interface Provider {
@@ -71,15 +72,16 @@ interface ProviderProbeState {
 }
 
 const ROLE_META: Record<string, { label: string; Icon: React.ComponentType<{ className?: string }> }> = {
-  chat:       { label: "Chat Principal",       Icon: MessageSquare },
-  meta_chat:  { label: "Chat Entrenamiento",   Icon: Brain },
-  vision:     { label: "Visión y Archivos",    Icon: ImageIcon },
-  transcribe: { label: "Audio / Voz",          Icon: Mic },
-  web_search: { label: "Búsqueda Web",         Icon: Globe },
-  learn:      { label: "Aprendizaje RAG",      Icon: BookOpen },
-  auto_close: { label: "Cierre Automático",    Icon: Timer },
-  extract:    { label: "Extracción de Datos",  Icon: FileSearch },
-  activity:   { label: "Análisis Actividad",   Icon: Activity },
+  chat:           { label: "Chat Principal",       Icon: MessageSquare },
+  tech_assistant: { label: "Asistente Técnico",    Icon: Wrench },
+  meta_chat:      { label: "Chat Entrenamiento",   Icon: Brain },
+  vision:         { label: "Visión y Archivos",    Icon: ImageIcon },
+  transcribe:     { label: "Audio / Voz",          Icon: Mic },
+  web_search:     { label: "Búsqueda Web",         Icon: Globe },
+  learn:          { label: "Aprendizaje RAG",      Icon: BookOpen },
+  auto_close:     { label: "Cierre Automático",    Icon: Timer },
+  extract:        { label: "Extracción de Datos",  Icon: FileSearch },
+  activity:       { label: "Análisis Actividad",   Icon: Activity },
 };
 
 const PROVIDER_STYLE: Record<string, { grad: string; dot: string; name: string }> = {
@@ -466,13 +468,13 @@ export function AiConfigPanel() {
           </div>
 
           {loading ? (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {[1, 2, 3, 4, 5, 6].map((i) => (
                 <div key={i} className="h-14 rounded-xl bg-muted/50 animate-pulse" />
               ))}
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-2.5">
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
               {roleAssignments.map(({ role, primary, backups, chainTooltip }) => {
                 const meta = ROLE_META[role.id] || { label: role.nombre, Icon: Cpu };
                 const RoleIcon = meta.Icon;

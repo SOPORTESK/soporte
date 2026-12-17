@@ -344,5 +344,19 @@ export function selectTopModelsForProvider(
     register(audioTop, ["transcribe"], "Audio / Transcripción");
   }
 
+  // 5. Asistente Técnico / Copiloto (solo proveedores OpenAI-compatible con tool calling estable)
+  if (providerId !== "google") {
+    const toolPool = chatCandidates
+      .filter((c) => !/gemma|llava|deepseek-r1|qwq|lfm-/i.test(c.id))
+      .slice(0, 2);
+    for (const toolCand of toolPool) {
+      register(
+        toolCand,
+        ["tech_assistant"],
+        toolCand.meta.isFastTier ? "Asistente Técnico ágil" : "Asistente Técnico · Herramientas"
+      );
+    }
+  }
+
   return Array.from(chosen.values()).sort((a, b) => b.priorityScore - a.priorityScore);
 }

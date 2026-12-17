@@ -291,6 +291,7 @@ export async function POST(req: NextRequest) {
     "auto_close",
     "extract",
     "activity",
+    "tech_assistant",
   ];
   const assignmentsByRole: Record<string, { primary: string | null; provider: string | null; backups: number }> = {};
   for (const role of roleKeys) {

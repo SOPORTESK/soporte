@@ -81,7 +81,17 @@ export async function GET() {
     };
   });
 
-  return NextResponse.json({ providers: safeProviders, models: models ?? [], roles: roles ?? [] });
+  const normalizedRoles = [...(roles ?? [])];
+  if (!normalizedRoles.some((r) => r.id === "tech_assistant")) {
+    normalizedRoles.push({
+      id: "tech_assistant",
+      nombre: "Asistente Técnico",
+      descripcion: "Copiloto de ingeniería para técnicos con búsqueda y herramientas",
+      orden: 10,
+    });
+  }
+
+  return NextResponse.json({ providers: safeProviders, models: models ?? [], roles: normalizedRoles });
 }
 
 // PATCH: actualizar API key o estado de un proveedor
