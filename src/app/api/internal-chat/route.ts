@@ -7,6 +7,25 @@ import { randomUUID } from "crypto";
 
 export const runtime = "nodejs";
 
+const agentProfileCache = new Map<string, { fullName: string; avatarUrl: string | null; expiresAt: number }>();
+
+async function resolveAgentProfile(supabase: ReturnType<typeof createClient>, email: string) {
+  const key = email.trim().toLowerCase();
+  const cached = agentProfileCache.get(key);
+  if (cached && Date.now() < cached.expiresAt) {
+    return { fullName: cached.fullName, avatarUrl: cached.avatarUrl };
+  }
+  const { data: agent } = await supabase
+    .from("sek_agent_config")
+    .select("nombre, apellido, avatar_url")
+    .ilike("email", email)
+    .maybeSingle();
+  const fullName = [agent?.nombre, agent?.apellido].filter(Boolean).join(" ") || email;
+  const avatarUrl = agent?.avatar_url || null;
+  agentProfileCache.set(key, { fullName, avatarUrl, expiresAt: Date.now() + 5 * 60_000 });
+  return { fullName, avatarUrl };
+}
+
 export async function GET(req: NextRequest) {
   try {
     const supabase = createClient();
@@ -40,13 +59,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: "No autenticado" }, { status: 401 });
     }
 
-    const { data: agent } = await supabase
-      .from("sek_agent_config")
-      .select("nombre, apellido, avatar_url")
-      .ilike("email", user.email)
-      .maybeSingle();
-
-    const fullName = [agent?.nombre, agent?.apellido].filter(Boolean).join(" ") || user.email;
+    const { fullName, avatarUrl } = await resolveAgentProfile(supabase, user.email);
 
     const body = await req.json();
     const { channelId, content, mediaUrl, mediaType, audioUrl, fileName, fileSize, replyTo } = body;
@@ -64,7 +77,7 @@ export async function POST(req: NextRequest) {
       channelId,
       senderEmail: user.email.toLowerCase(),
       senderName: fullName,
-      senderAvatar: agent?.avatar_url || null,
+      senderAvatar: avatarUrl,
       content: (content || "").trim(),
       mediaUrl: mediaUrl || null,
       mediaType: mediaType || null,
@@ -76,12 +89,14 @@ export async function POST(req: NextRequest) {
       replyTo: replyTo || null,
     };
 
-    const saved = await saveChannelMessage(channelId, newMessage);
+    // Emitir primero en tiempo real por WebSocket/SSE de Oracle (< 50ms) sin esperar escritura en BD
     publishOracleEvent({
       kind: "internal_message",
-      message: saved as unknown as Record<string, any>,
+      message: newMessage as unknown as Record<string, any>,
       ts: Date.now(),
     });
+
+    const saved = await saveChannelMessage(channelId, newMessage);
 
     return NextResponse.json({ success: true, message: saved });
   } catch (err: any) {

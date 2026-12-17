@@ -103,6 +103,35 @@ export function getOracleBootId(): string {
   return getState().bootId;
 }
 
+const WS_TICKETS_KEY = "__sekOracleWsTickets";
+
+type WsTicketEntry = {
+  email: string;
+  expiresAt: number;
+};
+
+/** Emite un ticket efímero de un solo uso para autenticar WebSockets directos en server.js. */
+export function issueOracleWsTicket(email: string, ttlMs = 60_000): string {
+  const g = globalThis as Record<string, any>;
+  if (!g[WS_TICKETS_KEY]) {
+    g[WS_TICKETS_KEY] = new Map<string, WsTicketEntry>();
+  }
+  const map = g[WS_TICKETS_KEY] as Map<string, WsTicketEntry>;
+  const now = Date.now();
+  for (const [k, v] of map.entries()) {
+    if (!v || v.expiresAt < now) map.delete(k);
+  }
+  const ticket =
+    typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+      ? `${crypto.randomUUID().replace(/-/g, "")}${Math.random().toString(36).slice(2, 10)}`
+      : `${now.toString(36)}${Math.random().toString(36).slice(2)}${Math.random().toString(36).slice(2)}`;
+  map.set(ticket, {
+    email: email.trim().toLowerCase(),
+    expiresAt: now + ttlMs,
+  });
+  return ticket;
+}
+
 function pruneHistory(state: OracleRealtimeState, now = Date.now()) {
   const cutoff = now - HISTORY_TTL_MS;
   while (state.history.length > 0 && state.history[0].ts < cutoff) {

@@ -450,7 +450,7 @@ export function GlobalInternalAlerts({ agentEmail }: { agentEmail: string }) {
     };
     window.addEventListener("focus", syncMissedInternalAlerts);
     document.addEventListener("visibilitychange", onVisSync);
-    const convSyncTimer = setInterval(syncMissedInternalAlerts, 12000);
+    const convSyncTimer = setInterval(syncMissedInternalAlerts, 30000);
 
     return () => {
       _isThisMainWindow = false;

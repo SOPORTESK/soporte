@@ -5,16 +5,26 @@ const { createServer } = require('http');
 const { parse } = require('url');
 const next = require('next');
 const path = require('path');
+const { handleRealtimeUpgrade } = require('./scripts/oracle-ws-bridge.cjs');
 
 const dev = false;
 const app = next({ dev, dir: __dirname });
 const handle = app.getRequestHandler();
 
 app.prepare().then(() => {
-  createServer((req, res) => {
+  const server = createServer((req, res) => {
     const parsedUrl = parse(req.url, true);
     handle(req, res, parsedUrl);
-  }).listen(3100, '0.0.0.0', (err) => {
+  });
+
+  server.on('upgrade', (req, socket) => {
+    const parsedUrl = parse(req.url || '', true);
+    if (parsedUrl.pathname === '/ws/realtime') {
+      handleRealtimeUpgrade(req, socket, parsedUrl);
+    }
+  });
+
+  server.listen(3100, '0.0.0.0', (err) => {
     if (err) throw err;
     console.log('> Ready on http://localhost:3100 (Production)');
 

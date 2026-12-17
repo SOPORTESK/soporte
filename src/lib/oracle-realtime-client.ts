@@ -5,6 +5,13 @@ import type { OracleRealtimeEvent } from "./oracle-realtime";
 type ClientListener = (event: OracleRealtimeEvent) => void;
 
 const listeners = new Set<ClientListener>();
+let ws: WebSocket | null = null;
+let wsConnecting = false;
+let wsHealthy = false;
+let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
+let wsPingTimer: ReturnType<typeof setInterval> | null = null;
+let wsReconnectAttempt = 0;
+
 let eventSource: EventSource | null = null;
 let reconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let watchdogTimer: ReturnType<typeof setTimeout> | null = null;
@@ -16,7 +23,8 @@ let hasServerSeq = false;
 let knownBootId = "";
 let lastTs = 0;
 let sseHealthy = false;
-let pollTickCount = 0;
+let lifecycleHooked = false;
+
 const typingEmitTimestamps = new Map<string, number>();
 const deliveredKeys = new Set<string>();
 
@@ -132,7 +140,7 @@ function clearWatchdog() {
 
 function resetWatchdog() {
   clearWatchdog();
-  if (listeners.size === 0) return;
+  if (listeners.size === 0 || wsHealthy) return;
   watchdogTimer = setTimeout(() => {
     watchdogTimer = null;
     sseHealthy = false;
@@ -142,11 +150,11 @@ function resetWatchdog() {
       } catch {}
       eventSource = null;
     }
-    scheduleReconnect();
+    scheduleSseReconnect();
   }, 32000);
 }
 
-function cleanupSource() {
+function cleanupSse() {
   clearWatchdog();
   sseHealthy = false;
   if (reconnectTimer) {
@@ -171,8 +179,7 @@ function stopPollTimer() {
 function ensurePollTimer() {
   if (typeof window === "undefined" || pollTimer) return;
   pollTimer = setInterval(async () => {
-    if (listeners.size === 0) return;
-    pollTickCount++;
+    if (listeners.size === 0 || wsHealthy) return;
     try {
       const qs = new URLSearchParams({
         since: String(hasServerSeq ? lastSeq : 0),
@@ -193,24 +200,22 @@ function ensurePollTimer() {
   }, 4000);
 }
 
-function scheduleReconnect() {
-  if (listeners.size === 0 || reconnectTimer) return;
+function scheduleSseReconnect() {
+  if (listeners.size === 0 || reconnectTimer || wsHealthy) return;
   const delay = Math.min(1000 * Math.pow(2, reconnectAttempt), 15000);
   reconnectAttempt++;
   reconnectTimer = setTimeout(() => {
     reconnectTimer = null;
-    ensureConnected();
+    ensureSseFallback();
   }, delay);
 }
 
-function ensureConnected() {
-  if (typeof window === "undefined") return;
-  if (listeners.size === 0) return;
-  ensureLocalBus();
+function ensureSseFallback() {
+  if (typeof window === "undefined" || listeners.size === 0 || wsHealthy) return;
   ensurePollTimer();
   if (eventSource && eventSource.readyState !== EventSource.CLOSED) return;
 
-  cleanupSource();
+  cleanupSse();
   try {
     const qs = new URLSearchParams({
       since: String(hasServerSeq ? lastSeq : 0),
@@ -261,21 +266,165 @@ function ensureConnected() {
         es.close();
       } catch {}
       if (eventSource === es) eventSource = null;
-      scheduleReconnect();
+      scheduleSseReconnect();
     };
   } catch {
-    scheduleReconnect();
+    scheduleSseReconnect();
   }
 }
 
-/** Suscribe un componente cliente al stream SSE nativo de Oracle. */
+function cleanupWs() {
+  wsHealthy = false;
+  wsConnecting = false;
+  if (wsPingTimer) {
+    clearInterval(wsPingTimer);
+    wsPingTimer = null;
+  }
+  if (wsReconnectTimer) {
+    clearTimeout(wsReconnectTimer);
+    wsReconnectTimer = null;
+  }
+  if (ws) {
+    try {
+      ws.close();
+    } catch {}
+    ws = null;
+  }
+}
+
+function scheduleWsReconnect() {
+  if (listeners.size === 0 || wsReconnectTimer) return;
+  const delay = Math.min(1200 * Math.pow(1.8, wsReconnectAttempt), 15000);
+  wsReconnectAttempt++;
+  wsReconnectTimer = setTimeout(() => {
+    wsReconnectTimer = null;
+    ensureWebSocket();
+  }, delay);
+}
+
+async function ensureWebSocket() {
+  if (typeof window === "undefined" || typeof WebSocket === "undefined") return;
+  if (listeners.size === 0 || wsConnecting) return;
+  if (ws && (ws.readyState === WebSocket.OPEN || ws.readyState === WebSocket.CONNECTING)) return;
+
+  wsConnecting = true;
+  try {
+    const tRes = await fetch(`/api/realtime/ws-ticket?t=${Date.now()}`, { cache: "no-store" });
+    if (!tRes.ok) {
+      wsConnecting = false;
+      ensureSseFallback();
+      scheduleWsReconnect();
+      return;
+    }
+    const tData = await tRes.json().catch(() => null);
+    const ticket = typeof tData?.ticket === "string" ? tData.ticket : "";
+    if (!ticket || listeners.size === 0) {
+      wsConnecting = false;
+      ensureSseFallback();
+      return;
+    }
+
+    const proto = window.location.protocol === "https:" ? "wss:" : "ws:";
+    const qs = new URLSearchParams({
+      ticket,
+      since: String(hasServerSeq ? lastSeq : 0),
+      sinceTs: String(lastTs || 0),
+    });
+    if (knownBootId) qs.set("bootId", knownBootId);
+
+    const socket = new WebSocket(`${proto}//${window.location.host}/ws/realtime?${qs.toString()}`);
+    ws = socket;
+
+    socket.onopen = () => {
+      wsConnecting = false;
+      wsHealthy = true;
+      wsReconnectAttempt = 0;
+      // Al quedar el WebSocket activo en Oracle, apagamos el fallback SSE/poll para ahorrar carga
+      cleanupSse();
+      if (wsPingTimer) clearInterval(wsPingTimer);
+      wsPingTimer = setInterval(() => {
+        if (socket.readyState === WebSocket.OPEN) {
+          try {
+            socket.send(JSON.stringify({ type: "ping" }));
+          } catch {}
+        }
+      }, 25_000);
+    };
+
+    socket.onmessage = (evt) => {
+      if (!evt?.data || typeof evt.data !== "string") return;
+      try {
+        const msg = JSON.parse(evt.data);
+        if (msg?.type === "ready") {
+          syncServerCursor(msg, false, false);
+        } else if (msg?.type === "event" && msg.event) {
+          dispatchIncomingEvent(msg.event as OracleRealtimeEvent, false);
+        }
+      } catch {}
+    };
+
+    socket.onerror = () => {
+      wsConnecting = false;
+      wsHealthy = false;
+    };
+
+    socket.onclose = () => {
+      wsConnecting = false;
+      wsHealthy = false;
+      if (wsPingTimer) {
+        clearInterval(wsPingTimer);
+        wsPingTimer = null;
+      }
+      if (ws === socket) ws = null;
+      if (listeners.size > 0) {
+        ensureSseFallback();
+        scheduleWsReconnect();
+      }
+    };
+  } catch {
+    wsConnecting = false;
+    wsHealthy = false;
+    ensureSseFallback();
+    scheduleWsReconnect();
+  }
+}
+
+function ensureLifecycleHooks() {
+  if (typeof window === "undefined" || lifecycleHooked) return;
+  lifecycleHooked = true;
+  const wakeRealtime = () => {
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (listeners.size === 0) return;
+    if (!ws || ws.readyState !== WebSocket.OPEN) {
+      wsReconnectAttempt = 0;
+      ensureWebSocket();
+    }
+  };
+  window.addEventListener("focus", wakeRealtime);
+  window.addEventListener("online", wakeRealtime);
+  document.addEventListener("visibilitychange", wakeRealtime);
+}
+
+function ensureConnected() {
+  if (typeof window === "undefined" || listeners.size === 0) return;
+  ensureLocalBus();
+  ensureLifecycleHooks();
+  // Iniciar SSE+poll mientras negocia WebSocket y apagarlo automáticamente en ws.onopen
+  if (!wsHealthy) {
+    ensureSseFallback();
+  }
+  ensureWebSocket();
+}
+
+/** Suscribe un componente cliente al bus en tiempo real de Oracle (WebSocket directo + respaldo SSE/poll). */
 export function subscribeOracleRealtime(listener: ClientListener): () => void {
   listeners.add(listener);
   ensureConnected();
   return () => {
     listeners.delete(listener);
     if (listeners.size === 0) {
-      cleanupSource();
+      cleanupWs();
+      cleanupSse();
       stopPollTimer();
     }
   };
@@ -304,7 +453,7 @@ export type EmitOracleTypingPayload =
       senderName: string;
     };
 
-/** Envía presencia de escritura o zumbido al bus SSE de Oracle sin usar egresos de Supabase. */
+/** Envía presencia de escritura o zumbido directo por WebSocket en Oracle (con respaldo HTTP). */
 export function emitOracleTyping(payload: EmitOracleTypingPayload, throttleMs = 1500): void {
   if (typeof window === "undefined") return;
 
@@ -335,6 +484,13 @@ export function emitOracleTyping(payload: EmitOracleTypingPayload, throttleMs = 
       senderName: payload.senderName,
       ts: now,
     });
+  }
+
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    try {
+      ws.send(JSON.stringify({ type: "publish", event: payload }));
+      return;
+    } catch {}
   }
 
   fetch("/api/realtime/typing", {
