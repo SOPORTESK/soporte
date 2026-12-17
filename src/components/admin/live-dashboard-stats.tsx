@@ -156,26 +156,26 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
 
   const kpis = [
     {
-      label: "Casos abiertos", value: stats.casosAbiertos.toString(),
+      label: "Casos abiertos", shortLabel: "Abiertos", value: stats.casosAbiertos.toString(),
       sub: `${stats.casosEscalados} escalados`, icon: AlertCircle,
       color: "text-amber-500", ring: "ring-amber-500/20", bg: "bg-amber-500/10",
       href: "/inbox"
     },
     {
-      label: "Tasa resolución", value: liveTasaResolucionStr,
+      label: "Tasa resolución", shortLabel: "Resolución", value: liveTasaResolucionStr,
       sub: `${resueltosCount} de ${totalCount} casos`, icon: CheckCircle,
       color: "text-emerald-500", ring: "ring-emerald-500/20", bg: "bg-emerald-500/10",
       href: "/admin/estadisticas/atencion"
     },
     {
-      label: "Tiempo de resolución", value: initial.avgResolucion > 0 ? `${initial.avgResolucion} min` : "—",
+      label: "Tiempo de resolución", shortLabel: "Tiempo prom.", value: initial.avgResolucion > 0 ? `${initial.avgResolucion} min` : "—",
       sub: "tiempo global del caso", icon: Clock,
       color: "text-sky-500", ring: "ring-sky-500/20", bg: "bg-sky-500/10",
       href: "/admin/estadisticas/atencion"
     },
     {
-      label: "Satisfacción", value: initial.avgSat ? `${initial.avgSat} / 5` : "—",
-      sub: initial.avgSat ? `${initial.calsCount} calificaciones de clientes` : `Muestra insuficiente (${initial.calsCount}/20)`, icon: Star,
+      label: "Satisfacción", shortLabel: "Satisfacción", value: initial.avgSat ? `${initial.avgSat} / 5` : "—",
+      sub: initial.avgSat ? `${initial.calsCount} calificaciones` : `Muestra (${initial.calsCount}/20)`, icon: Star,
       color: "text-amber-400", ring: "ring-amber-400/20", bg: "bg-amber-400/10",
       href: "/admin/estadisticas/atencion"
     },
@@ -192,16 +192,19 @@ export function LiveDashboardStats({ initial }: { initial: InitialData }) {
       </div>
 
       {/* KPIs PRINCIPALES COMPACTOS */}
-      <section className="grid gap-3 grid-cols-2 lg:grid-cols-4">
+      <section className="grid gap-2.5 sm:gap-3 grid-cols-2 lg:grid-cols-4">
         {kpis.map((k) => (
           <Link key={k.label} href={k.href}
-            className="group relative rounded-xl border border-border/60 bg-card p-3.5 hover:border-brand-500/40 hover:bg-muted/15 transition-all shadow-xs">
-            <div className="flex items-center justify-between gap-2 mb-1.5">
-              <div className="flex items-center gap-2 min-w-0">
-                <div className={`inline-flex items-center justify-center h-7 w-7 rounded-lg shrink-0 ${k.bg} ${k.color}`}>
+            className="group relative rounded-xl border border-border/60 bg-card p-3 sm:p-3.5 hover:border-brand-500/40 hover:bg-muted/15 transition-all shadow-xs min-w-0">
+            <div className="flex items-center justify-between gap-1.5 sm:gap-2 mb-1.5">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0">
+                <div className={`inline-flex items-center justify-center h-6 w-6 sm:h-7 sm:w-7 rounded-lg shrink-0 ${k.bg} ${k.color}`}>
                   <k.icon className="h-3.5 w-3.5" />
                 </div>
-                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">{k.label}</p>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">
+                  <span className="sm:hidden">{k.shortLabel}</span>
+                  <span className="hidden sm:inline">{k.label}</span>
+                </p>
               </div>
               <ArrowUpRight className="h-3.5 w-3.5 text-muted-foreground/40 group-hover:text-foreground transition-colors shrink-0" />
             </div>

@@ -354,21 +354,21 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
   return (
     <div className="flex-1 flex flex-col min-h-0 bg-background text-foreground overflow-hidden">
       {/* ── Encabezado Premium ── */}
-      <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-border/70 bg-card/60 backdrop-blur-sm shrink-0 space-y-3">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <div className="p-2 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white shadow-lg shadow-violet-500/20">
-                <CalendarIcon className="h-5 w-5" />
+      <div className="px-3 sm:px-6 py-3 sm:py-4 border-b border-border/70 bg-card/60 backdrop-blur-sm shrink-0 space-y-2.5 sm:space-y-3">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 sm:gap-3">
+          <div className="pr-11 sm:pr-0 min-w-0">
+            <div className="flex items-center gap-2.5 min-w-0">
+              <div className="p-2 rounded-xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white shadow-lg shadow-violet-500/20 shrink-0">
+                <CalendarIcon className="h-4 w-4 sm:h-5 sm:w-5" />
               </div>
-              <div>
-                <h1 className="text-lg font-black tracking-tight text-foreground flex items-center gap-2">
-                  Calendario & Agenda
-                  <span className="text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-400 border border-violet-500/20">
+              <div className="min-w-0 flex-1">
+                <h1 className="text-base sm:text-lg font-black tracking-tight text-foreground flex items-center gap-2 truncate">
+                  <span className="truncate">Calendario & Agenda</span>
+                  <span className="hidden sm:inline-block text-[10px] uppercase font-bold tracking-widest px-2 py-0.5 rounded-full bg-violet-500/10 text-violet-400 border border-violet-500/20 shrink-0">
                     Productividad Sekunet
                   </span>
                 </h1>
-                <p className="text-xs text-muted-foreground">
+                <p className="hidden sm:block text-xs text-muted-foreground truncate">
                   Organización unificada de eventos, citas y lista de tareas para todo el equipo
                 </p>
               </div>
@@ -376,15 +376,15 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
           </div>
 
           {/* Botones de acción rápida */}
-          <div className="flex items-center gap-2 shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2 shrink-0 w-full sm:w-auto">
             <button
               onClick={() => {
                 setEditingEvent(null);
                 setShowEventModal(true);
               }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white hover:from-violet-500 hover:to-indigo-500 font-bold text-xs shadow-md shadow-violet-600/20 transition-all active:scale-[0.98]"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-gradient-to-r from-violet-600 to-indigo-600 text-white hover:from-violet-500 hover:to-indigo-500 font-bold text-xs shadow-md shadow-violet-600/20 transition-all active:scale-[0.98] whitespace-nowrap"
             >
-              <Plus className="h-3.5 w-3.5" />
+              <Plus className="h-3.5 w-3.5 shrink-0" />
               <span>Nuevo Evento</span>
             </button>
             <button
@@ -392,16 +392,16 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
                 setEditingTask(null);
                 setShowTaskModal(true);
               }}
-              className="flex items-center gap-1.5 px-3 py-2 rounded-xl bg-secondary hover:bg-secondary/80 border border-border text-foreground font-bold text-xs transition-all active:scale-[0.98]"
+              className="flex-1 sm:flex-initial flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-secondary hover:bg-secondary/80 border border-border text-foreground font-bold text-xs transition-all active:scale-[0.98] whitespace-nowrap"
             >
-              <Plus className="h-3.5 w-3.5 text-violet-400" />
+              <Plus className="h-3.5 w-3.5 text-violet-400 shrink-0" />
               <span>Nueva Tarea</span>
             </button>
             <button
               onClick={loadData}
               disabled={loading}
               title="Actualizar datos"
-              className="p-2 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
+              className="p-2 rounded-xl border border-border bg-card hover:bg-muted text-muted-foreground hover:text-foreground transition-colors shrink-0"
             >
               <RefreshCw className={`h-3.5 w-3.5 ${loading ? "animate-spin" : ""}`} />
             </button>
@@ -409,18 +409,18 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
         </div>
 
         {/* Barra de métricas y pestañas */}
-        <div className="flex flex-wrap items-center justify-between gap-3 pt-1">
+        <div className="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2 sm:gap-3 pt-0.5">
           {/* Métricas rápidas */}
-          <div className="flex items-center gap-3">
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/40 border border-border/50 text-xs">
-              <Clock className="h-3.5 w-3.5 text-sky-400" />
-              <span className="text-muted-foreground">Eventos hoy:</span>
-              <span className="font-bold text-foreground">{eventsTodayCount}</span>
+          <div className="grid grid-cols-2 sm:flex items-center gap-2 sm:gap-3 w-full sm:w-auto">
+            <div className="flex items-center justify-center sm:justify-start gap-1.5 px-2.5 py-1.5 rounded-xl bg-muted/40 border border-border/50 text-xs min-w-0">
+              <Clock className="h-3.5 w-3.5 text-sky-400 shrink-0" />
+              <span className="text-muted-foreground truncate">Hoy:</span>
+              <span className="font-bold text-foreground shrink-0">{eventsTodayCount}</span>
             </div>
-            <div className="flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/40 border border-border/50 text-xs">
-              <Flame className="h-3.5 w-3.5 text-amber-400" />
-              <span className="text-muted-foreground">Tareas pendientes:</span>
-              <span className="font-bold text-foreground">{pendingTasksCount}</span>
+            <div className="flex items-center justify-center sm:justify-start gap-1.5 px-2.5 py-1.5 rounded-xl bg-muted/40 border border-border/50 text-xs min-w-0">
+              <Flame className="h-3.5 w-3.5 text-amber-400 shrink-0" />
+              <span className="text-muted-foreground truncate">Pendientes:</span>
+              <span className="font-bold text-foreground shrink-0">{pendingTasksCount}</span>
             </div>
             <div className="hidden md:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-muted/40 border border-border/50 text-xs">
               <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />
@@ -430,28 +430,29 @@ export function AgendaView({ currentAgent, canManageGlobal = false }: AgendaView
           </div>
 
           {/* Selector de Pestañas Principales */}
-          <div className="flex items-center gap-1 p-1 rounded-xl bg-muted/50 border border-border/60">
+          <div className="grid grid-cols-2 sm:flex items-center gap-1 p-1 rounded-xl bg-muted/50 border border-border/60 w-full sm:w-auto">
             <button
               onClick={() => setActiveTab("calendar")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                 activeTab === "calendar"
                   ? "bg-card text-foreground shadow-sm border border-border/80"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <CalendarIcon className="h-3.5 w-3.5 text-violet-400" />
-              <span>Calendario & Agenda</span>
+              <CalendarIcon className="h-3.5 w-3.5 text-violet-400 shrink-0" />
+              <span className="sm:hidden">Calendario</span>
+              <span className="hidden sm:inline">Calendario & Agenda</span>
             </button>
             <button
               onClick={() => setActiveTab("tasks")}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all ${
+              className={`flex items-center justify-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-bold transition-all whitespace-nowrap ${
                 activeTab === "tasks"
                   ? "bg-card text-foreground shadow-sm border border-border/80"
                   : "text-muted-foreground hover:text-foreground"
               }`}
             >
-              <ListTodo className="h-3.5 w-3.5 text-emerald-400" />
-              <span>Tareas To-Do</span>
+              <ListTodo className="h-3.5 w-3.5 text-emerald-400 shrink-0" />
+              <span>Tareas</span>
               {pendingTasksCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-amber-500/20 text-amber-400 text-[10px] font-black">
                   {pendingTasksCount}

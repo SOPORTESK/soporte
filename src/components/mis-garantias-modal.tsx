@@ -270,22 +270,23 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
         aria-modal={embedded ? undefined : "true"}
       >
         {/* ── Encabezado nativo de la ventana ── */}
-        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border bg-muted/20 flex items-center justify-between shrink-0 gap-2 sm:gap-3">
-          <div className="flex items-center gap-3.5 min-w-0">
-            <div className="h-11 w-11 rounded-2xl bg-brand-500/10 text-brand-500 border border-brand-500/20 flex items-center justify-center shrink-0 shadow-sm">
-              <ShieldCheck className="h-6 w-6" />
+        <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-border bg-muted/20 flex items-center justify-between shrink-0 gap-2 sm:gap-3">
+          <div className="flex items-center gap-2.5 sm:gap-3.5 min-w-0 flex-1">
+            <div className="h-9 w-9 sm:h-11 sm:w-11 rounded-xl sm:rounded-2xl bg-brand-500/10 text-brand-500 border border-brand-500/20 flex items-center justify-center shrink-0 shadow-sm">
+              <ShieldCheck className="h-5 w-5 sm:h-6 sm:w-6" />
             </div>
-            <div className="min-w-0">
-              <div className="flex items-center gap-2.5 flex-wrap">
-                <h2 className="text-lg font-bold tracking-tight text-foreground truncate">
-                  Mis Procesos de Garantías
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2.5 flex-wrap">
+                <h2 className="text-sm sm:text-lg font-bold tracking-tight text-foreground truncate">
+                  <span className="sm:hidden">Mis Garantías</span>
+                  <span className="hidden sm:inline">Mis Procesos de Garantías</span>
                 </h2>
-                <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-brand-500/10 text-brand-500 border border-brand-500/25 shrink-0">
-                  <User className="h-3.5 w-3.5" />
-                  Propietario: {agentDisplayName}
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-bold bg-brand-500/10 text-brand-500 border border-brand-500/25 max-w-[155px] sm:max-w-none truncate">
+                  <User className="h-3 w-3 shrink-0" />
+                  <span className="truncate">{agentDisplayName}</span>
                 </span>
               </div>
-              <p className="text-xs text-muted-foreground mt-0.5 truncate">
+              <p className="hidden sm:block text-xs text-muted-foreground mt-0.5 truncate">
                 Vista nativa exclusiva · Únicamente registros generados a tu nombre
               </p>
             </div>

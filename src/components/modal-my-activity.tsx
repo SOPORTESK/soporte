@@ -670,29 +670,32 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
         onClick={(e) => e.stopPropagation()}
       >
         {/* ── HEADER DEL MODAL ── */}
-        <div className="px-4 sm:px-6 py-3 sm:py-4 border-b border-border/70 flex items-center justify-between gap-2 bg-card/60">
-          <div className="flex items-center gap-3">
-            <div className="h-10 w-10 rounded-2xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white grid place-items-center shadow-md">
-              <Activity className="h-5 w-5" />
+        <div className="px-3.5 sm:px-6 py-3 sm:py-4 border-b border-border/70 flex items-center justify-between gap-2 bg-card/60 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0 flex-1">
+            <div className="h-9 w-9 sm:h-10 sm:w-10 rounded-xl sm:rounded-2xl bg-gradient-to-tr from-violet-600 to-indigo-600 text-white grid place-items-center shadow-md shrink-0">
+              <Activity className="h-4 w-4 sm:h-5 sm:w-5" />
             </div>
-            <div>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="text-base font-black text-foreground">Mi Actividad Diaria</h2>
-                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/20 text-violet-300 font-mono">
+            <div className="min-w-0 flex-1">
+              <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 flex-wrap">
+                <h2 className="text-sm sm:text-base font-black text-foreground truncate">Mi Actividad</h2>
+                <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/20 text-violet-300 font-mono shrink-0">
                   {getDateRange(rangeMode, customDate).label}
                 </span>
-                <DataAuditBadge
-                  label="Jornada"
-                  totalEsperado={Math.round((officialActiveMs + officialBreakMs + officialSanitaryMs + officialIdleMs) / 60000)}
-                  totalCalculado={Math.round((metrics.pcWorkMs + metrics.manualJustificationMs + officialBreakMs + officialSanitaryMs + officialIdleMs) / 60000)}
-                  detalle={`Jornada total: ${formatMinHours(officialActiveMs + officialBreakMs + officialSanitaryMs + officialIdleMs)}. Comprobación cruzada sin solapamientos (PC + Manuales + Descanso + SS.HH. + Inactivo) contra PostgreSQL activity_log.`}
-                  size="xs"
-                  tolerancia={1}
-                  unidad="min"
-                />
+                <span className="hidden sm:inline-flex">
+                  <DataAuditBadge
+                    label="Jornada"
+                    totalEsperado={Math.round((officialActiveMs + officialBreakMs + officialSanitaryMs + officialIdleMs) / 60000)}
+                    totalCalculado={Math.round((metrics.pcWorkMs + metrics.manualJustificationMs + officialBreakMs + officialSanitaryMs + officialIdleMs) / 60000)}
+                    detalle={`Jornada total: ${formatMinHours(officialActiveMs + officialBreakMs + officialSanitaryMs + officialIdleMs)}. Comprobación cruzada sin solapamientos (PC + Manuales + Descanso + SS.HH. + Inactivo) contra PostgreSQL activity_log.`}
+                    size="xs"
+                    tolerancia={1}
+                    unidad="min"
+                  />
+                </span>
               </div>
-              <p className="text-xs text-muted-foreground">
-                Consolidado de: <span className="font-semibold text-foreground">{agentName}</span>
+              <p className="text-[11px] sm:text-xs text-muted-foreground truncate mt-0.5">
+                <span className="hidden sm:inline">Consolidado de: </span>
+                <span className="font-semibold text-foreground">{agentName}</span>
               </p>
             </div>
           </div>
@@ -714,6 +717,7 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
               <button
                 onClick={onClose}
                 className="h-8 w-8 rounded-xl bg-muted/60 hover:bg-muted text-muted-foreground hover:text-foreground grid place-items-center transition-colors cursor-pointer"
+                aria-label="Cerrar"
               >
                 <X className="h-4 w-4" />
               </button>
@@ -722,73 +726,76 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
         </div>
 
         {/* ── SELECTOR DE RANGO TEMPORAL (Días, Semana, Mes) ── */}
-        <div className="px-4 sm:px-6 py-2 sm:py-2.5 bg-muted/30 border-b border-border/60 flex flex-wrap items-center justify-between gap-2 text-xs">
-          <div className="flex items-center gap-1.5 text-muted-foreground font-semibold">
-            <Calendar className="h-3.5 w-3.5 text-violet-400" />
-            <span>Rango / Período:</span>
-          </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
+        <div className="px-3.5 sm:px-6 py-2 sm:py-2.5 bg-muted/30 border-b border-border/60 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs shrink-0">
+          <div className="grid grid-cols-4 sm:flex items-center gap-1.5 w-full sm:w-auto">
             {[
-              { id: "hoy" as const, label: "Hoy" },
-              { id: "ayer" as const, label: "Ayer" },
-              { id: "semana" as const, label: "Esta Semana" },
-              { id: "mes" as const, label: "Este Mes" },
+              { id: "hoy" as const, short: "Hoy", label: "Hoy" },
+              { id: "ayer" as const, short: "Ayer", label: "Ayer" },
+              { id: "semana" as const, short: "Semana", label: "Esta Semana" },
+              { id: "mes" as const, short: "Mes", label: "Este Mes" },
             ].map((item) => (
               <button
                 key={item.id}
                 type="button"
                 onClick={() => setRangeMode(item.id)}
-                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all ${
+                className={`px-2 sm:px-3 py-1.5 sm:py-1 rounded-xl text-[11px] sm:text-xs font-bold transition-all text-center whitespace-nowrap ${
                   rangeMode === item.id
                     ? "bg-violet-600 text-white shadow-sm shadow-violet-600/25"
                     : "bg-background border border-border text-muted-foreground hover:text-foreground hover:bg-muted"
                 }`}
               >
-                {item.label}
+                <span className="sm:hidden">{item.short}</span>
+                <span className="hidden sm:inline">{item.label}</span>
               </button>
             ))}
-            <div className="flex items-center gap-1 pl-1">
-              <input
-                type="date"
-                value={customDate}
-                onChange={(e) => {
-                  setCustomDate(e.target.value);
-                  setRangeMode("custom");
-                }}
-                className={`px-2 py-0.5 rounded-xl text-xs font-semibold border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-violet-500 ${
-                  rangeMode === "custom" ? "border-violet-500 ring-1 ring-violet-500" : "border-border"
-                }`}
-              />
+          </div>
+          <div className="flex items-center justify-between sm:justify-end gap-2 w-full sm:w-auto">
+            <div className="flex items-center gap-1.5 text-muted-foreground font-semibold shrink-0">
+              <Calendar className="h-3.5 w-3.5 text-violet-400" />
+              <span className="text-[11px] sm:text-xs">Fecha:</span>
             </div>
+            <input
+              type="date"
+              value={customDate}
+              onChange={(e) => {
+                setCustomDate(e.target.value);
+                setRangeMode("custom");
+              }}
+              className={`flex-1 sm:flex-initial h-8 px-2.5 rounded-xl text-xs font-semibold border bg-background text-foreground focus:outline-none focus:ring-2 focus:ring-violet-500 ${
+                rangeMode === "custom" ? "border-violet-500 ring-1 ring-violet-500" : "border-border"
+              }`}
+            />
           </div>
         </div>
 
 
         {/* ── PESTAÑAS ── */}
-        <div className="px-4 sm:px-6 pt-2.5 sm:pt-3 flex gap-2 border-b border-border/50 bg-muted/20 overflow-x-auto scrollbar-none">
+        <div className="px-3.5 sm:px-6 pt-2 sm:pt-3 flex gap-1.5 sm:gap-2 border-b border-border/50 bg-muted/20 overflow-x-auto scrollbar-none shrink-0">
           <button
             onClick={() => setActiveTab("resumen")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-t-2xl font-bold text-xs transition-all ${
+            className={`flex-1 sm:flex-initial shrink-0 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-t-2xl font-bold text-xs transition-all ${
               activeTab === "resumen"
                 ? "bg-card text-violet-400 border-t border-x border-border shadow-sm -mb-px"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <BarChart3 className="h-4 w-4" />
-            Resumen & Categorías
+            <BarChart3 className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+            <span className="sm:hidden">Resumen</span>
+            <span className="hidden sm:inline">Resumen & Categorías</span>
           </button>
           <button
             onClick={() => setActiveTab("justificar")}
-            className={`flex items-center gap-2 px-4 py-2.5 rounded-t-2xl font-bold text-xs transition-all ${
+            className={`flex-1 sm:flex-initial shrink-0 whitespace-nowrap flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-4 py-2 sm:py-2.5 rounded-t-2xl font-bold text-xs transition-all ${
               activeTab === "justificar"
                 ? "bg-card text-violet-400 border-t border-x border-border shadow-sm -mb-px"
                 : "text-muted-foreground hover:text-foreground"
             }`}
           >
-            <FileEdit className="h-4 w-4" />
-            Justificar Tiempo Perdido
+            <FileEdit className="h-3.5 w-3.5 sm:h-4 sm:w-4 shrink-0" />
+            <span className="sm:hidden">Justificar</span>
+            <span className="hidden sm:inline">Justificar Tiempo Perdido</span>
             {detectedLostMin > 0 && (
-              <span className="ml-1 px-2 py-0.5 rounded-full bg-muted border border-border text-muted-foreground text-[10px] font-semibold font-mono">
+              <span className="px-1.5 py-0.5 rounded-full bg-muted border border-border text-muted-foreground text-[10px] font-semibold font-mono shrink-0">
                 {detectedLostMin}m
               </span>
             )}
@@ -796,7 +803,7 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
         </div>
 
         {/* ── CONTENIDO SCROLLABLE ── */}
-        <div className="flex-1 overflow-y-auto p-3.5 sm:p-6 space-y-5 sm:space-y-6">
+        <div className="flex-1 min-h-0 overflow-y-auto p-3 sm:p-6 space-y-4 sm:space-y-6">
           {activeTab === "resumen" ? (
             loading ? (
               <div className="py-16 text-center space-y-3">
@@ -804,9 +811,9 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                 <p className="text-xs text-muted-foreground">Cargando métricas de actividad...</p>
               </div>
             ) : (
-              <div className="space-y-4">
-                {/* 1. Tarjetas KPI de la Jornada - 6 métricas claras en una sola fila */}
-                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              <div className="space-y-3.5 sm:space-y-4">
+                {/* 1. Tarjetas KPI de la Jornada */}
+                <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2 sm:gap-2.5">
                   {/* Meta */}
                   <div className="p-3 rounded-2xl bg-card border border-border/70 flex flex-col justify-between gap-1.5 shadow-2xs hover:border-border transition-all">
                     <div className="flex items-center justify-between">
@@ -929,30 +936,30 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
 
                 {/* Panel Consolidado de Sesión y Progreso */}
                 <div className="p-3 rounded-2xl bg-muted/20 border border-border/60 space-y-2.5">
-                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
-                    <div className="flex items-center gap-2 font-mono">
-                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px]">
-                        <LogIn className="h-3 w-3" />
-                        <span className="text-[9.5px] uppercase font-sans font-bold text-emerald-500/80">Entrada:</span>
-                        <span className="font-bold">{firstLoginTime || "--:--"}</span>
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+                    <div className="grid grid-cols-2 sm:flex sm:items-center gap-2 font-mono w-full sm:w-auto">
+                      <div className="flex items-center justify-center sm:justify-start gap-1.5 px-2 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-emerald-500/10 border border-emerald-500/20 text-emerald-400 text-[11px] min-w-0">
+                        <LogIn className="h-3 w-3 shrink-0" />
+                        <span className="text-[9.5px] uppercase font-sans font-bold text-emerald-500/80 shrink-0">Entrada:</span>
+                        <span className="font-bold truncate">{firstLoginTime || "--:--"}</span>
                       </div>
-                      <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-slate-500/10 border border-slate-500/20 text-slate-300 text-[11px]">
-                        <LogOut className="h-3 w-3" />
-                        <span className="text-[9.5px] uppercase font-sans font-bold text-slate-400">Última marca:</span>
-                        <span className="font-bold">{lastLogoutTime || "--:--"}</span>
+                      <div className="flex items-center justify-center sm:justify-start gap-1.5 px-2 py-1.5 sm:py-1 rounded-xl sm:rounded-lg bg-slate-500/10 border border-slate-500/20 text-slate-300 text-[11px] min-w-0">
+                        <LogOut className="h-3 w-3 shrink-0" />
+                        <span className="text-[9.5px] uppercase font-sans font-bold text-slate-400 shrink-0">Salida:</span>
+                        <span className="font-bold truncate">{lastLogoutTime || "--:--"}</span>
                       </div>
                     </div>
 
                     {rawOvertimeMs > 0 && (
-                      <div>
+                      <div className="w-full sm:w-auto">
                         {isOvertimeApproved ? (
-                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-bold text-[11px] flex items-center gap-1.5">
-                            <CheckCircle2 className="h-3 w-3" />
+                          <span className="px-2.5 py-1 rounded-lg bg-emerald-500/15 border border-emerald-500/30 text-emerald-400 font-bold text-[11px] flex items-center justify-center sm:justify-start gap-1.5">
+                            <CheckCircle2 className="h-3 w-3 shrink-0" />
                             Extra Aprobado: +{formatMinHours(rawOvertimeMs)}
                           </span>
                         ) : (
-                          <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold text-[11px] flex items-center gap-1.5" title="Requiere autorización">
-                            <Clock className="h-3 w-3 animate-pulse" />
+                          <span className="px-2.5 py-1 rounded-lg bg-amber-500/15 border border-amber-500/30 text-amber-400 font-bold text-[11px] flex items-center justify-center sm:justify-start gap-1.5" title="Requiere autorización">
+                            <Clock className="h-3 w-3 animate-pulse shrink-0" />
                             +{formatMinHours(rawOvertimeMs)} extra en revisión
                           </span>
                         )}
@@ -961,9 +968,9 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                   </div>
 
                   {/* Barra de Progreso */}
-                  <div className="space-y-1">
-                    <div className="flex flex-wrap justify-between items-center text-xs font-bold gap-2">
-                      <div className="flex items-center gap-2">
+                  <div className="space-y-1.5">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between text-xs font-bold gap-1 sm:gap-2">
+                      <div className="flex items-center gap-1.5 flex-wrap">
                         <span className="text-emerald-400 text-[11px]">
                           Cumplimiento: {officialCompliancePercent}% ({formatMinHours(officialWorkdayMs)} / {targetDailyHours}h)
                         </span>
@@ -991,42 +998,48 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                 </div>
 
                 {/* 2. Distribución Gráfica de Tiempo con Gráfico Donut y Leyenda Inteligente */}
-                <div className="p-4 rounded-2xl bg-card border border-border/70 space-y-3.5 shadow-2xs">
+                <div className="p-3 sm:p-4 rounded-2xl bg-card border border-border/70 space-y-3 shadow-2xs">
                   {/* Selector y contador */}
-                  <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-border/40">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <BarChart3 className="h-4 w-4 text-violet-400" />
-                      <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground">
-                        Distribución de Tiempo
-                      </h3>
-                      <DataAuditBadge
-                        label="Categorías"
-                        totalEsperado={Math.round(chartData.totalDurationMs / 60000)}
-                        totalCalculado={chartData.items.reduce((acc, it) => acc + Math.round(it.durationMs / 60000), 0)}
-                        detalle={`Comprobación matemática: Las ${chartData.items.length} categorías activas suman exactamente ${formatMinHours(chartData.totalDurationMs)}.`}
-                        size="xs"
-                        tolerancia={2}
-                        unidad="min"
-                      />
+                  <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-border/40">
+                    <div className="flex items-center justify-between sm:justify-start gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <BarChart3 className="h-4 w-4 text-violet-400 shrink-0" />
+                        <h3 className="text-xs font-black uppercase tracking-wider text-muted-foreground truncate">
+                          Distribución
+                        </h3>
+                        <DataAuditBadge
+                          label="Categorías"
+                          totalEsperado={Math.round(chartData.totalDurationMs / 60000)}
+                          totalCalculado={chartData.items.reduce((acc, it) => acc + Math.round(it.durationMs / 60000), 0)}
+                          detalle={`Comprobación matemática: Las ${chartData.items.length} categorías activas suman exactamente ${formatMinHours(chartData.totalDurationMs)}.`}
+                          size="xs"
+                          tolerancia={2}
+                          unidad="min"
+                        />
+                      </div>
+                      <span className="sm:hidden text-[11px] font-mono text-muted-foreground shrink-0">
+                        {chartData.items.length} {chartData.items.length === 1 ? "activa" : "activas"}
+                      </span>
                     </div>
-                    <div className="flex flex-wrap items-center gap-2">
+                    <div className="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
                       {/* Ámbito si estamos en categorías */}
                       {categoryViewMode === "categories" && (
-                        <div className="flex bg-muted/60 p-0.5 rounded-lg border border-border/50 text-[10px] font-bold">
+                        <div className="grid grid-cols-2 sm:flex bg-muted/60 p-0.5 rounded-xl sm:rounded-lg border border-border/50 text-[10.5px] sm:text-[10px] font-bold w-full sm:w-auto gap-0.5">
                           <button
                             type="button"
                             onClick={() => {
                               setCategoryScope("all");
                               setHoveredDonutItem(null);
                             }}
-                            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                            className={`px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md transition-all cursor-pointer truncate text-center ${
                               categoryScope === "all"
                                 ? "bg-violet-600 text-white shadow-xs"
                                 : "text-muted-foreground hover:text-foreground"
                             }`}
                             title="Muestra toda la jornada registrada (incluye descansos y almuerzo)"
                           >
-                            Jornada Completa ({formatMinHours(officialActiveMs + officialBreakMs + officialSanitaryMs)})
+                            <span className="sm:hidden">Completa ({formatMinHours(officialActiveMs + officialBreakMs + officialSanitaryMs)})</span>
+                            <span className="hidden sm:inline">Jornada Completa ({formatMinHours(officialActiveMs + officialBreakMs + officialSanitaryMs)})</span>
                           </button>
                           <button
                             type="button"
@@ -1034,26 +1047,27 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                               setCategoryScope("active");
                               setHoveredDonutItem(null);
                             }}
-                            className={`px-2.5 py-1 rounded-md transition-all cursor-pointer ${
+                            className={`px-2 sm:px-2.5 py-1.5 sm:py-1 rounded-lg sm:rounded-md transition-all cursor-pointer truncate text-center ${
                               categoryScope === "active"
                                 ? "bg-emerald-600 text-white shadow-xs"
                                 : "text-muted-foreground hover:text-foreground"
                             }`}
                             title="Muestra únicamente las categorías de trabajo productivo"
                           >
-                            Solo Trabajo Activo ({formatMinHours(officialActiveMs)})
+                            <span className="sm:hidden">Activo ({formatMinHours(officialActiveMs)})</span>
+                            <span className="hidden sm:inline">Solo Trabajo Activo ({formatMinHours(officialActiveMs)})</span>
                           </button>
                         </div>
                       )}
 
-                      <div className="flex bg-muted/60 p-0.5 rounded-lg border border-border/50 text-[10px] font-bold">
+                      <div className="grid grid-cols-2 sm:flex bg-muted/60 p-0.5 rounded-xl sm:rounded-lg border border-border/50 text-[10.5px] sm:text-[10px] font-bold w-full sm:w-auto gap-0.5">
                         <button
                           type="button"
                           onClick={() => {
                             setCategoryViewMode("categories");
                             setHoveredDonutItem(null);
                           }}
-                          className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
+                          className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md transition-all cursor-pointer text-center ${
                             categoryViewMode === "categories"
                               ? "bg-background text-foreground shadow-sm"
                               : "text-muted-foreground hover:text-foreground"
@@ -1067,7 +1081,7 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                             setCategoryViewMode("software");
                             setHoveredDonutItem(null);
                           }}
-                          className={`px-3 py-1 rounded-md transition-all cursor-pointer ${
+                          className={`px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md transition-all cursor-pointer text-center ${
                             categoryViewMode === "software"
                               ? "bg-background text-foreground shadow-sm"
                               : "text-muted-foreground hover:text-foreground"
@@ -1076,7 +1090,7 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                           Por Software
                         </button>
                       </div>
-                      <span className="text-[11px] font-mono text-muted-foreground">
+                      <span className="hidden sm:inline text-[11px] font-mono text-muted-foreground shrink-0">
                         {chartData.items.length} {chartData.items.length === 1 ? "activa" : "activas"}
                       </span>
                     </div>
@@ -1153,7 +1167,7 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
 
                       {/* LEYENDA Y BARRAS COMPACTAS (2 Columnas) */}
                       <div className="flex-1 w-full space-y-2">
-                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 max-h-[260px] overflow-y-auto pr-1">
+                        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:max-h-[260px] sm:overflow-y-auto sm:pr-1">
                           {chartData.items.map((item) => {
                             const isHovered = hoveredDonutItem?.label === item.label;
                             return (
@@ -1347,9 +1361,9 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
               {/* Lista de Lagunas si hay más de 1 */}
               {activeDetectedGaps.length > 1 && (
                 <div className="space-y-2.5 p-3.5 rounded-xl bg-muted/20 border border-border/80">
-                  <div className="flex items-center justify-between">
+                  <div className="flex flex-wrap items-center justify-between gap-1">
                     <span className="text-xs font-bold text-foreground">¿Cómo deseas justificar?</span>
-                    <span className="text-[11px] text-muted-foreground font-medium">Puedes justificar todo junto o por partes</span>
+                    <span className="text-[11px] text-muted-foreground font-medium">Todo junto o por partes</span>
                   </div>
 
                   {/* Opción 1: Todo junto en 1 solo paso */}
@@ -1406,8 +1420,8 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
               {(detectedLostMin > 0 || showManualJustify) && (
                 <form onSubmit={handleSendJustification} className="space-y-3.5 pt-1">
                   {/* Rango de Fecha y Horas Específicas en 1 sola fila compacta */}
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3 rounded-xl bg-muted/20 border border-border/70">
-                    <div className="space-y-1">
+                  <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5 sm:gap-3 p-3 rounded-xl bg-muted/20 border border-border/70">
+                    <div className="col-span-2 sm:col-span-1 space-y-1">
                       <label className="text-[10px] font-bold text-muted-foreground flex items-center gap-1 uppercase tracking-wider">
                         <Calendar className="h-3 w-3 text-violet-400" />
                         Fecha:
@@ -1416,18 +1430,18 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                         type="date"
                         value={justDate}
                         onChange={(e) => setJustDate(e.target.value)}
-                        className="w-full h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-violet-500"
+                        className="w-full h-9 sm:h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-sm sm:text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-violet-500"
                       />
                     </div>
                     {selectedGapId === "all" ? (
-                      <div className="sm:col-span-2 space-y-1">
+                      <div className="col-span-2 space-y-1">
                         <label className="text-[10px] font-bold text-muted-foreground flex items-center gap-1 uppercase tracking-wider">
                           <Clock className="h-3 w-3 text-violet-400" />
                           Lapso a Cubrir:
                         </label>
-                        <div className="w-full h-8 px-2.5 py-1 rounded-lg border border-border/60 bg-muted/40 text-xs font-semibold text-foreground flex items-center justify-between">
-                          <span>Todas las lagunas pendientes de la jornada</span>
-                          <span className="font-mono font-bold text-violet-400">{justMinutes} min</span>
+                        <div className="w-full h-9 sm:h-8 px-2.5 py-1 rounded-lg border border-border/60 bg-muted/40 text-xs font-semibold text-foreground flex items-center justify-between gap-2">
+                          <span className="truncate">Todas las lagunas del día</span>
+                          <span className="font-mono font-bold text-violet-400 shrink-0">{justMinutes} min</span>
                         </div>
                       </div>
                     ) : (
@@ -1435,25 +1449,25 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                         <div className="space-y-1">
                           <label className="text-[10px] font-bold text-muted-foreground flex items-center gap-1 uppercase tracking-wider">
                             <Clock className="h-3 w-3 text-violet-400" />
-                            Hora Inicio:
+                            Inicio:
                           </label>
                           <input
                             type="time"
                             value={justStartTime}
                             onChange={(e) => handleTimeChange(e.target.value, justEndTime)}
-                            className="w-full h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-violet-500"
+                            className="w-full h-9 sm:h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-sm sm:text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-violet-500"
                           />
                         </div>
                         <div className="space-y-1">
                           <label className="text-[10px] font-bold text-muted-foreground flex items-center gap-1 uppercase tracking-wider">
                             <Clock className="h-3 w-3 text-violet-400" />
-                            Hora Fin:
+                            Fin:
                           </label>
                           <input
                             type="time"
                             value={justEndTime}
                             onChange={(e) => handleTimeChange(justStartTime, e.target.value)}
-                            className="w-full h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-violet-500"
+                            className="w-full h-9 sm:h-8 px-2.5 py-1 rounded-lg border border-border bg-background text-sm sm:text-xs font-semibold focus:outline-none focus:ring-1 focus:ring-violet-500"
                           />
                         </div>
                       </>
@@ -1550,7 +1564,7 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                           </button>
                         );
                       })}
-                      <div className="flex items-center gap-1.5 ml-auto">
+                      <div className="flex items-center gap-1.5 w-full sm:w-auto sm:ml-auto pt-1 sm:pt-0">
                         <span className="text-[11px] text-muted-foreground">Otro:</span>
                         <input
                           type="number"
@@ -1558,7 +1572,7 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                           max="10080"
                           value={justMinutes}
                           onChange={(e) => setJustMinutes(e.target.value)}
-                          className="w-20 px-2 py-1 rounded-lg border border-border bg-background text-xs font-mono font-bold text-foreground text-center focus:ring-1 focus:ring-violet-500 focus:outline-none"
+                          className="w-20 px-2 py-1 rounded-lg border border-border bg-background text-sm sm:text-xs font-mono font-bold text-foreground text-center focus:ring-1 focus:ring-violet-500 focus:outline-none"
                         />
                         <span className="text-[11px] text-muted-foreground font-semibold">min</span>
                       </div>
@@ -1580,28 +1594,28 @@ export function ModalMyActivity({ isOpen, onClose, agentEmail, agentName, embedd
                   </div>
 
                   {/* Botones de Acción */}
-                  <div className="pt-2 flex items-center justify-between border-t border-border/50">
+                  <div className="pt-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 border-t border-border/50">
                     <p className="text-[11px] text-muted-foreground">
                       Se computará como labor oficial en tus métricas.
                     </p>
-                    <div className="flex items-center gap-2">
+                    <div className="grid grid-cols-2 sm:flex items-center gap-2 w-full sm:w-auto">
                       <button
                         type="button"
                         onClick={() => {
                           setShowManualJustify(false);
                           if (detectedLostMin === 0) setActiveTab("resumen");
                         }}
-                        className="px-3.5 py-2 rounded-xl border border-border hover:bg-muted text-xs font-semibold text-muted-foreground transition-colors cursor-pointer"
+                        className="px-3.5 py-2.5 sm:py-2 rounded-xl border border-border hover:bg-muted text-xs font-semibold text-muted-foreground transition-colors cursor-pointer text-center"
                       >
                         Cancelar
                       </button>
                       <button
                         type="submit"
                         disabled={savingJust}
-                        className="flex items-center gap-1.5 px-4 py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-600/25 transition-all disabled:opacity-50 active:scale-95 cursor-pointer"
+                        className="flex items-center justify-center gap-1.5 px-3.5 sm:px-4 py-2.5 sm:py-2 rounded-xl bg-violet-600 hover:bg-violet-700 text-white text-xs font-bold shadow-sm shadow-violet-600/25 transition-all disabled:opacity-50 active:scale-95 cursor-pointer whitespace-nowrap"
                       >
-                        <Send className="h-3.5 w-3.5" />
-                        {savingJust ? "Guardando..." : `Guardar Justificación (${justMinutes} min)`}
+                        <Send className="h-3.5 w-3.5 shrink-0" />
+                        <span>{savingJust ? "Guardando..." : `Guardar (${justMinutes}m)`}</span>
                       </button>
                     </div>
                   </div>

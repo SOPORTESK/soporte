@@ -28,7 +28,7 @@ export function ModalAgenda({ isOpen, onClose, currentAgent }: ModalAgendaProps)
         className="w-full max-w-6xl h-[94dvh] sm:h-[92dvh] bg-card border border-border rounded-t-3xl sm:rounded-3xl shadow-2xl flex flex-col overflow-hidden relative pb-safe"
         onClick={(e) => e.stopPropagation()}
       >
-        <div className="absolute top-4 right-4 z-20 flex items-center gap-1.5">
+        <div className="absolute top-3 right-3 sm:top-4 sm:right-4 z-20 flex items-center gap-1.5">
           <button
             type="button"
             onClick={() => {

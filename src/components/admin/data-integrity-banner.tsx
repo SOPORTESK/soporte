@@ -108,20 +108,24 @@ export function DataIntegrityBanner() {
   if (isOk) {
     if (dismissedOk) return null;
     return (
-      <div className="w-full bg-emerald-500/10 border-b border-emerald-500/20 text-xs px-4 py-1.5 flex items-center justify-between transition-colors">
-        <div className="flex items-center gap-2 text-emerald-600 dark:text-emerald-400 font-medium">
+      <div className="relative w-full bg-emerald-500/10 border-b border-emerald-500/20 text-xs px-3 sm:px-4 py-1.5 flex items-center justify-between gap-2 transition-colors">
+        <div className="flex items-center gap-1.5 sm:gap-2 text-emerald-600 dark:text-emerald-400 font-medium min-w-0 flex-1">
           <ShieldCheck className="h-4 w-4 shrink-0" />
-          <span>
+          <span className="sm:hidden truncate">
+            Integridad 100% · {report.summary.ok} OK ({timeText})
+          </span>
+          <span className="hidden sm:inline truncate">
             Integridad verificada al 100% contra base de datos real ({timeText} · {report.summary.ok} pruebas aprobadas)
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 shrink-0">
           <button
             onClick={() => setExpanded(!expanded)}
-            className="text-[11px] text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-0.5"
+            className="text-[11px] text-emerald-700 dark:text-emerald-300 hover:underline flex items-center gap-0.5 whitespace-nowrap"
           >
-            {expanded ? "Ocultar detalle" : "Ver pruebas"}
-            {expanded ? <ChevronUp className="h-3 w-3" /> : <ChevronDown className="h-3 w-3" />}
+            <span className="sm:hidden">{expanded ? "Ocultar" : "Ver"}</span>
+            <span className="hidden sm:inline">{expanded ? "Ocultar detalle" : "Ver pruebas"}</span>
+            {expanded ? <ChevronUp className="h-3 w-3 shrink-0" /> : <ChevronDown className="h-3 w-3 shrink-0" />}
           </button>
           <button
             onClick={handleRefresh}
@@ -172,22 +176,22 @@ export function DataIntegrityBanner() {
           : "bg-amber-500/15 border-amber-500/30 text-amber-700 dark:text-amber-300"
       }`}
     >
-      <div className="flex items-center justify-between">
-        <div className="flex items-center gap-2 font-medium">
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex items-center gap-2 font-medium min-w-0">
           {isError ? (
             <AlertOctagon className="h-4 w-4 shrink-0 text-rose-600 dark:text-rose-400" />
           ) : (
             <AlertTriangle className="h-4 w-4 shrink-0 text-amber-600 dark:text-amber-400" />
           )}
-          <span>
-            {isError ? "Discrepancia detectada en auditoría automática" : "Advertencia de consistencia de datos"}
+          <span className="truncate">
+            {isError ? "Discrepancia en auditoría" : "Aviso de consistencia"}
             {" · "}
-            {report.summary.errors > 0 && `${report.summary.errors} error(es) `}
-            {report.summary.warnings > 0 && `${report.summary.warnings} aviso(s)`}
-            {" "}({timeText})
+            {report.summary.errors > 0 && `${report.summary.errors} err `}
+            {report.summary.warnings > 0 && `${report.summary.warnings} av `}
+            ({timeText})
           </span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 flex-wrap shrink-0">
           <button
             onClick={() => setExpanded(!expanded)}
             className="text-[11px] font-semibold underline flex items-center gap-0.5"

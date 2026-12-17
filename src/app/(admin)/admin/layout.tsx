@@ -245,7 +245,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
             </div>
           </aside>
 
-          <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 pt-safe px-safe border-b border-border bg-card/95 backdrop-blur-md">
+          <header className="lg:hidden sticky top-0 z-30 flex items-center justify-between gap-2 px-3 py-2.5 pt-safe px-safe border-b border-border bg-card">
             <div className="flex items-center gap-1.5 min-w-0">
               <MobileNav
                 isAdmin={isAdmin}

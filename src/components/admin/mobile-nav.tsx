@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, useEffect } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import {
@@ -151,15 +152,15 @@ export function MobileNav({
         </button>
       )}
 
-      {isOpen && (
-        <div className="lg:hidden fixed inset-0 z-50">
+      {isOpen && typeof document !== "undefined" && createPortal(
+        <div className="lg:hidden fixed inset-0 z-[95]">
           <div
-            className="absolute inset-0 bg-black/60 backdrop-blur-sm"
+            className="absolute inset-0 bg-black/65 backdrop-blur-sm"
             onClick={() => setIsOpen(false)}
           />
 
           <div
-            className="absolute left-0 top-0 bottom-0 w-[285px] max-w-[85vw] bg-card border-r border-border shadow-2xl flex flex-col animate-in slide-in-from-left"
+            className="absolute left-0 top-0 bottom-0 w-[285px] max-w-[85vw] bg-card text-foreground border-r border-border shadow-2xl flex flex-col animate-in slide-in-from-left"
             style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
           >
             {/* Header */}
@@ -250,10 +251,11 @@ export function MobileNav({
               </Link>
             </div>
           </div>
-        </div>
+        </div>,
+        document.body
       )}
 
-      {hubOpen && agent && (
+      {hubOpen && agent && typeof document !== "undefined" && createPortal(
         <MobileProfileDrawer
           agent={agent}
           agentName={agentName || agent.email}
@@ -269,7 +271,8 @@ export function MobileNav({
           canEditGarantias={canEditGarantias}
           canManageManualTasks={canManageManualTasks}
           canViewInternalChat={canViewInternalChat}
-        />
+        />,
+        document.body
       )}
     </>
   );
