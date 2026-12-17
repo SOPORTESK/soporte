@@ -684,6 +684,10 @@ export function InboxClient({
   const handleCaseDeleted = React.useCallback((id: string) => {
     if (selectedId === id) {
       setSelectedId(null);
+      if (typeof window !== "undefined") {
+        (window as any).__CURRENT_OPEN_CASE_ID__ = null;
+        window.dispatchEvent(new CustomEvent("sek-open-case-change", { detail: { open: false, caseId: null } }));
+      }
     }
     setCases(prev => prev.filter(c => {
       const caseIdStr = String(c.id);
@@ -1527,6 +1531,31 @@ export function InboxClient({
     || matchCaseBySel(cases, selectedId)
     || matchCaseBySel(allCases, selectedId);
 
+  // Sincronizar en vivo con MobileBottomNav si hay chat abierto o no (incluye volver atrás o cambiar de vista)
+  React.useEffect(() => {
+    if (typeof window === "undefined") return;
+    const isOpen = Boolean(selected);
+    if (!isOpen) {
+      (window as any).__CURRENT_OPEN_CASE_ID__ = null;
+    } else {
+      (window as any).__CURRENT_OPEN_CASE_ID__ = String(selected!.id);
+    }
+    window.dispatchEvent(
+      new CustomEvent("sek-open-case-change", {
+        detail: { open: isOpen, caseId: isOpen ? String(selected!.id) : null },
+      })
+    );
+  }, [selected]);
+
+  React.useEffect(() => {
+    return () => {
+      if (typeof window !== "undefined") {
+        (window as any).__CURRENT_OPEN_CASE_ID__ = null;
+        window.dispatchEvent(new CustomEvent("sek-open-case-change", { detail: { open: false, caseId: null } }));
+      }
+    };
+  }, []);
+
   /* Título dinámico de la pestaña:
      Cuando hay un chat abierto, ChatView se encarga activamente de mantener el nombre del perfil del contacto.
      Al volver a la lista o no tener ningún chat abierto, regresa al título general ("Chat Sekunet - Atención al cliente"). */
@@ -1610,7 +1639,7 @@ export function InboxClient({
   }, []);
 
   return (
-    <div ref={containerRef} className="flex flex-1 overflow-hidden flex-col">
+    <div ref={containerRef} className="flex flex-1 min-h-0 overflow-hidden flex-col">
       {/* Banner de Modo Dios */}
       {godModeEmail && (
         <div className="shrink-0 bg-gradient-to-r from-amber-500 via-orange-500 to-rose-500 text-white px-4 py-2 flex items-center justify-between z-50 relative">
@@ -1634,7 +1663,7 @@ export function InboxClient({
         </div>
       )}
 
-      <div className="flex flex-1 overflow-hidden">
+      <div className="flex flex-1 min-h-0 overflow-hidden">
       {/* Lista: visible en móvil solo cuando NO hay caso seleccionado */}
       <div
         className={`${selected ? "hidden md:flex" : "flex"} md:flex flex-col shrink-0 overflow-hidden w-full md:w-auto`}

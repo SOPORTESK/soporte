@@ -3753,9 +3753,15 @@ export function ChatView({
     <div className="flex flex-col h-full min-h-0 min-w-0">
       {/* ── Header ── */}
       <header className="px-2.5 sm:px-4 py-2 sm:py-3 pt-safe border-b border-border bg-card flex-shrink-0 px-safe">
-        <div className="flex items-center gap-1.5 sm:gap-3">
-          <button onClick={onBack} className="md:hidden p-2 -ml-1 rounded-xl hover:bg-muted active:bg-muted/80 touch-target" aria-label="Volver">
-            <ArrowLeft className="h-5 w-5" />
+        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+          <button
+            type="button"
+            onClick={onBack}
+            className="md:hidden shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 -ml-0.5 rounded-xl bg-muted/80 hover:bg-muted active:bg-muted/90 border border-border/70 text-foreground touch-target"
+            aria-label="Volver a la bandeja"
+          >
+            <ArrowLeft className="h-4 w-4 shrink-0" />
+            <span className="text-xs font-semibold">Volver</span>
           </button>
           <Avatar
             src={ci.avatar_url || null}

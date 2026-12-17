@@ -202,6 +202,7 @@ function MobileBottomNavInner({
   const [profileOpen, setProfileOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<"profile" | "activity" | "team" | "agenda">("activity");
   const [hasLiveChatOpen, setHasLiveChatOpen] = useState(false);
+  const [explicitChatOpen, setExplicitChatOpen] = useState<boolean | null>(null);
   const [liveTask, setLiveTask] = useState<StoredManualTask | null>(null);
   const [liveElapsedMs, setLiveElapsedMs] = useState(0);
   const [totalChatUnread, setTotalChatUnread] = useState(0);
@@ -214,9 +215,11 @@ function MobileBottomNavInner({
     pathname.startsWith("/smart-inbox");
 
   useEffect(() => {
+    setExplicitChatOpen(null);
     const syncChatState = (ev?: Event) => {
       const detail = (ev as CustomEvent | undefined)?.detail;
       if (detail && typeof detail.open === "boolean") {
+        setExplicitChatOpen(detail.open);
         setHasLiveChatOpen(detail.open);
         return;
       }
@@ -436,7 +439,9 @@ function MobileBottomNavInner({
     setTimeout(() => setStoppingQuickTask(false), 350);
   };
 
-  const hasChatOpen = isInboxRoute && (searchParams.has("c") || hasLiveChatOpen);
+  const hasChatOpen =
+    isInboxRoute &&
+    (explicitChatOpen !== null ? explicitChatOpen : (searchParams.has("c") || hasLiveChatOpen));
 
   const navItems = [
     ...(canViewSmartInbox ? [{ href: "/smart-inbox", label: "Smart", icon: Bot, badgeType: "smart" as const }] : []),
@@ -481,11 +486,11 @@ function MobileBottomNavInner({
         </div>
       )}
 
-      {/* ── Bottom navigation bar compacta y premium ── */}
+      {/* ── Bottom navigation bar compacta y premium (en tablets md+ siempre visible porque la lista está al lado) ── */}
       <nav
         className={cn(
           "lg:hidden shrink-0 border-t border-border/80 bg-card/95 backdrop-blur-xl px-safe transition-all z-30",
-          hasChatOpen && "hidden"
+          hasChatOpen && "max-md:hidden"
         )}
         style={{ paddingBottom: "env(safe-area-inset-bottom, 0px)" }}
         aria-label="Navegación principal"
