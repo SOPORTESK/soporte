@@ -271,19 +271,19 @@ export default async function AdminLayout({ children }: { children: React.ReactN
                 canManageManualTasks={canManageManualTasks}
                 canViewInternalChat={canViewInternalChat}
               />
-              <Link href="/mi-gestion" className="flex items-center gap-1 text-xs font-medium text-muted-foreground hover:text-foreground px-2 py-1.5 rounded-lg hover:bg-muted">
-                <ArrowLeft className="h-3.5 w-3.5" />
-                <span className="hidden sm:inline">Bandejas</span>
-              </Link>
-            </div>
-            <div className="flex items-center gap-1.5 font-semibold text-sm truncate">
-              <ShieldCheck className="h-4 w-4 text-brand-700 dark:text-brand-300 shrink-0" />
-              <span className="truncate">Admin</span>
-            </div>
-            <div className="flex items-center gap-1.5 shrink-0">
-              <ThemeToggle />
-              <LogoutButton />
-            </div>
+          <Link href="/mi-gestion" className="flex items-center gap-1 text-xs font-semibold text-muted-foreground hover:text-foreground px-2 py-1.5 rounded-lg hover:bg-muted shrink-0">
+            <ArrowLeft className="h-4 w-4 shrink-0" />
+            <span className="hidden sm:inline">Bandejas</span>
+          </Link>
+        </div>
+        <div className="flex items-center gap-1.5 font-bold text-sm min-w-0 truncate">
+          <ShieldCheck className="h-4 w-4 text-brand-700 dark:text-brand-300 shrink-0" />
+          <span className="truncate">Panel Admin</span>
+        </div>
+        <div className="hidden sm:flex items-center gap-1.5 shrink-0">
+          <ThemeToggle />
+          <LogoutButton />
+        </div>
           </header>
 
           <main id="main" className="min-w-0 min-h-0 flex flex-col">

@@ -1479,7 +1479,7 @@ export function MobileProfileDrawer({
                   if (t.id !== "team") setActiveChatChannel(null);
                 }}
                 className={cn(
-                  "flex-1 min-w-0 flex items-center justify-center gap-1 px-2 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap",
+                  "flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 py-1.5 rounded-xl text-[11px] font-bold transition-all whitespace-nowrap",
                   active
                     ? "bg-brand-600 text-white shadow-sm"
                     : "bg-muted/50 text-muted-foreground hover:text-foreground"
@@ -1487,20 +1487,20 @@ export function MobileProfileDrawer({
               >
                 <Icon className="h-3.5 w-3.5 shrink-0" />
                 <span className="truncate">{t.label}</span>
-                {t.badge && (
+                {t.badge === "ON" ? (
+                  <span className={cn("h-2 w-2 rounded-full shrink-0 animate-pulse", active ? "bg-emerald-300" : "bg-emerald-500")} />
+                ) : t.badge ? (
                   <span
                     className={cn(
-                      "px-1.5 py-0 rounded-full text-[9px] font-black",
+                      "px-1.5 py-0 rounded-full text-[9px] font-black shrink-0",
                       active
                         ? "bg-white/20 text-white"
-                        : t.badge === "ON"
-                        ? "bg-emerald-500/20 text-emerald-500"
                         : "bg-violet-500/20 text-violet-400"
                     )}
                   >
                     {t.badge}
                   </span>
-                )}
+                ) : null}
               </button>
             );
           })}
@@ -1557,9 +1557,9 @@ export function MobileProfileDrawer({
                       <button
                         type="button"
                         onClick={() => setShowActivityModal(true)}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-600 text-white text-[11px] font-bold"
+                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-brand-600 text-white text-[11px] font-bold whitespace-nowrap"
                       >
-                        Mi Actividad y Justificar
+                        Ver y Justificar
                       </button>
                     </div>
                   </div>
@@ -1732,10 +1732,9 @@ export function MobileProfileDrawer({
                         <IconComp className="h-4 w-4" />
                       </div>
                       <div className="min-w-0 flex-1">
-                        <p className="text-xs font-bold text-foreground truncate">{t.label}</p>
-                        <p className="text-[10px] text-muted-foreground truncate">{t.category}</p>
+                        <p className="text-[11px] font-bold text-foreground line-clamp-2 leading-tight">{t.label}</p>
+                        <p className="text-[10px] text-muted-foreground truncate mt-0.5">{t.category}</p>
                       </div>
-                      {!manualTask && <Play className="h-3 w-3 text-muted-foreground shrink-0" />}
                     </button>
                   );
                 })}

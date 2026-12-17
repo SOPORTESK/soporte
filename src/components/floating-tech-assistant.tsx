@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { usePathname } from "next/navigation";
 import {
   MessageCircle,
   X,
@@ -744,9 +745,16 @@ export function FloatingTechAssistant() {
     }
   };
 
+  const pathname = usePathname();
+  const isInboxMobileHidden =
+    pathname?.startsWith("/inbox") ||
+    pathname?.startsWith("/mi-gestion") ||
+    pathname?.startsWith("/soporte-avanzado") ||
+    pathname?.startsWith("/smart-inbox");
+
   if (!isOpen) {
-    // En móvil con un chat abierto, el botón del Copiloto vive limpio en la cabecera del chat para no tapar "Enviar" ni mensajes
-    if (isMobileViewport && caseId) {
+    // En móvil dentro de bandejas o chats, el Copiloto se abre desde la cabecera para nunca tapar chats ni botones
+    if (isMobileViewport && (caseId || isInboxMobileHidden)) {
       return null;
     }
     return (

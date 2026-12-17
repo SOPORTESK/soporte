@@ -79,18 +79,18 @@ export function EscalatedCasesBanner() {
   if (escalated.length === 0) return null;
 
   return (
-    <div className="shrink-0 bg-orange-500/10 border-b border-orange-500/20 px-4 py-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 z-40 relative">
-      <div className="flex items-center gap-3">
-        <div className="h-8 w-8 rounded-full bg-orange-500/20 text-orange-500 flex items-center justify-center shrink-0">
-          <AlertTriangle className="h-4 w-4" />
+    <div className="shrink-0 bg-orange-500/10 border-b border-orange-500/20 px-3 sm:px-4 py-1.5 sm:py-2.5 flex items-center justify-between gap-2.5 z-40 relative">
+      <div className="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+        <div className="h-7 w-7 sm:h-8 sm:w-8 rounded-full bg-orange-500/20 text-orange-500 flex items-center justify-center shrink-0">
+          <AlertTriangle className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
         </div>
-        <div>
-          <p className="text-sm font-bold text-orange-600 dark:text-orange-400">
+        <div className="min-w-0">
+          <p className="text-xs sm:text-sm font-bold text-orange-600 dark:text-orange-400 truncate">
             {escalated.length === 1
-              ? "Caso sin atender"
-              : `Hay ${escalated.length} casos sin atender esperando asignación`}
+              ? "1 caso esperando agente"
+              : `${escalated.length} casos sin atender`}
           </p>
-          <p className="text-xs text-orange-600/80 dark:text-orange-400/80">
+          <p className="hidden sm:block text-xs text-orange-600/80 dark:text-orange-400/80 truncate">
             {escalated.length === 1
               ? "Esperando asignación de agente"
               : "Varios clientes requieren atención inmediata de un agente"}
@@ -99,7 +99,7 @@ export function EscalatedCasesBanner() {
       </div>
       <button
         onClick={() => router.push("/soporte-avanzado")}
-        className="shrink-0 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white text-xs font-bold rounded-lg transition-colors shadow-sm"
+        className="shrink-0 px-3 py-1.5 sm:px-4 sm:py-2 bg-orange-500 hover:bg-orange-600 text-white text-[11px] sm:text-xs font-bold rounded-lg transition-colors shadow-sm whitespace-nowrap"
       >
         Ver buzón
       </button>

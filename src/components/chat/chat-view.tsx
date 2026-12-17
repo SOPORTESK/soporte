@@ -3753,29 +3753,28 @@ export function ChatView({
     <div className="flex flex-col h-full min-h-0 min-w-0">
       {/* ── Header ── */}
       <header className="px-2.5 sm:px-4 py-2 sm:py-3 pt-safe border-b border-border bg-card flex-shrink-0 px-safe">
-        <div className="flex items-center gap-1.5 sm:gap-3 min-w-0">
+        <div className="flex items-center gap-2 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={onBack}
-            className="md:hidden shrink-0 inline-flex items-center gap-1 px-2.5 py-1.5 -ml-0.5 rounded-xl bg-muted/80 hover:bg-muted active:bg-muted/90 border border-border/70 text-foreground touch-target"
+            className="md:hidden shrink-0 inline-flex items-center justify-center w-9 h-9 rounded-xl bg-muted/80 hover:bg-muted active:bg-muted/90 border border-border/70 text-foreground touch-target"
             aria-label="Volver a la bandeja"
           >
-            <ArrowLeft className="h-4 w-4 shrink-0" />
-            <span className="text-xs font-semibold">Volver</span>
+            <ArrowLeft className="h-4.5 w-4.5 shrink-0" />
           </button>
           <Avatar
             src={ci.avatar_url || null}
             phone={canalKind === "whatsapp" ? ((sekCase as any).customer_phone || ci.telefono || null) : null}
             name={display}
             channel={canalKind as any}
-            size={40}
+            size={38}
             zoomOnClick
           />
           <div className="min-w-0 flex-1">
-            <div className="flex items-center gap-1.5 sm:gap-2 flex-nowrap sm:flex-wrap overflow-x-auto scrollbar-none">
-              <p className="font-semibold truncate shrink-0 max-w-[58vw] sm:max-w-none">{display}</p>
+            <div className="flex items-center gap-1.5 sm:gap-2 min-w-0 sm:flex-wrap">
+              <p className="font-semibold text-[14px] sm:text-base truncate min-w-0 flex-1 sm:flex-none">{display}</p>
               {sekCase._group?.avgRating && (
-                <div className="flex items-center gap-1 text-amber-500 font-bold text-xs bg-amber-500/10 px-2 py-0.5 rounded-full shrink-0">
+                <div className="hidden sm:flex items-center gap-1 text-amber-500 font-bold text-xs bg-amber-500/10 px-2 py-0.5 rounded-full shrink-0">
                   <Star className="h-3 w-3 fill-amber-500" />
                   {sekCase._group.avgRating.toFixed(1)}
                 </div>
@@ -3785,20 +3784,20 @@ export function ChatView({
                 <Badge variant={cerrado ? "success" : "muted"} className="capitalize text-[10px] shrink-0">{sekCase.estado}</Badge>
               )}
               {sekCase.prioridad && sekCase.prioridad !== "normal" && (
-                <Badge variant={sekCase.prioridad === "urgente" ? "danger" : sekCase.prioridad === "alta" ? "warning" : "muted"} className="capitalize text-[10px] shrink-0">{sekCase.prioridad}</Badge>
+                <Badge variant={sekCase.prioridad === "urgente" ? "danger" : sekCase.prioridad === "alta" ? "warning" : "muted"} className="hidden sm:inline-flex capitalize text-[10px] shrink-0">{sekCase.prioridad}</Badge>
               )}
               {contactBlocked && (
-                <Badge variant="danger" className="text-[10px] gap-1 shrink-0">
+                <Badge variant="danger" className="hidden sm:inline-flex text-[10px] gap-1 shrink-0">
                   <Ban className="h-2.5 w-2.5" /> Bloqueado
                 </Badge>
               )}
 
-              {/* Equipo del caso (Marca / Modelo) */}
+              {/* Equipo del caso (Marca / Modelo) en escritorio */}
               {(sekCase.marca || sekCase.modelo || (sekCase.cliente as any)?.marca || (sekCase.cliente as any)?.modelo) ? (
                 <button
                   type="button"
                   onClick={startEditingCliente}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/15 hover:bg-violet-500/25 text-violet-700 dark:text-violet-300 border border-violet-500/30 transition-colors cursor-pointer shrink-0"
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[11px] font-semibold bg-violet-500/15 hover:bg-violet-500/25 text-violet-700 dark:text-violet-300 border border-violet-500/30 transition-colors cursor-pointer shrink-0"
                   title="Marca y modelo del equipo del caso (clic para editar)"
                 >
                   <Cpu className="h-3 w-3 text-violet-500 shrink-0" />
@@ -3813,21 +3812,29 @@ export function ChatView({
                 <button
                   type="button"
                   onClick={startEditingCliente}
-                  className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted hover:bg-muted/80 text-muted-foreground border border-dashed border-border transition-colors cursor-pointer shrink-0"
+                  className="hidden sm:inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-medium bg-muted hover:bg-muted/80 text-muted-foreground border border-dashed border-border transition-colors cursor-pointer shrink-0"
                   title="Asignar marca y modelo al caso"
                 >
                   <Plus className="h-2.5 w-2.5" /> Equipo
                 </button>
               )}
 
-              {/* Problema / Tipo de consulta */}
+              {/* Problema / Tipo de consulta en escritorio */}
               {(sekCase.problema || (sekCase.cliente as any)?.tipo_consulta) && (
-                <Badge variant="muted" className="text-[10px] uppercase font-mono tracking-wider shrink-0">
+                <Badge variant="muted" className="hidden sm:inline-flex text-[10px] uppercase font-mono tracking-wider shrink-0">
                   {sekCase.problema || (sekCase.cliente as any)?.tipo_consulta}
                 </Badge>
               )}
             </div>
-            <div className="flex items-center gap-2 sm:gap-3 mt-0.5 text-[11px] sm:text-xs text-muted-foreground flex-nowrap sm:flex-wrap overflow-x-auto scrollbar-none whitespace-nowrap">
+            <div className="flex items-center gap-2 sm:gap-3 mt-0.5 text-[11px] sm:text-xs text-muted-foreground min-w-0">
+              <span className="sm:hidden truncate min-w-0">
+                {[
+                  (sekCase.cliente as any)?.telefono_real || ci.telefono,
+                  ci.cuenta,
+                  ci.ticket ? `#${ci.ticket.replace(/^#/, "")}` : null,
+                ].filter(Boolean).join(" · ") || canalKind}
+              </span>
+              <div className="hidden sm:flex items-center gap-3 flex-wrap min-w-0">
               {canalKind === "whatsapp" && (String(sekCase.customer_phone || "").includes("@lid") || String(sekCase.customer_phone || "").length > 12) ? (
                 (sekCase.cliente as any)?.telefono_real ? (
                   <span className="inline-flex items-center gap-1 text-green-500 font-medium" title="Teléfono real vinculado">
@@ -3866,6 +3873,7 @@ export function ChatView({
                   Atendido por: {sekCase.assigned_to}
                 </span>
               )}
+              </div>
             </div>
           </div>
           {/* Indicador Alerta Recordatorio Fijado */}
@@ -4879,39 +4887,41 @@ export function ChatView({
       {!iaAtendiendo && !(isEscalado && !sekCase.assigned_to) && (!isSupervisorViewing || canInterveneSupervised) && (canReplyMessages || canInternalNotes) && (
       <div className="flex-shrink-0 border-t border-border bg-card px-safe pb-safe">
         {/* Modo: Responder / Nota interna */}
-        <div className="flex items-center gap-1.5 px-2.5 sm:px-3 pt-2">
+        <div className="flex items-center gap-1 sm:gap-1.5 px-2.5 sm:px-3 pt-2">
           {canReplyMessages && (
             <button
               onClick={() => setMode("reply")}
               className={cn(
-                "inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-xs font-semibold sm:font-medium transition-colors",
+                "inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-xs font-semibold sm:font-medium transition-colors whitespace-nowrap shrink-0",
                 mode === "reply" ? "bg-brand-700 text-white shadow-xs" : "text-muted-foreground hover:bg-muted"
               )}
             >
-              <Send className="h-3 w-3" /> Responder
+              <Send className="h-3 w-3 shrink-0" /> Responder
             </button>
           )}
           {canInternalNotes && (
             <button
               onClick={() => setMode("nota")}
               className={cn(
-                "inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-xs font-semibold sm:font-medium transition-colors",
+                "inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-xs font-semibold sm:font-medium transition-colors whitespace-nowrap shrink-0",
                 mode === "nota" ? "bg-amber-500 text-white shadow-xs" : "text-muted-foreground hover:bg-muted"
               )}
             >
-              <StickyNote className="h-3 w-3" /> Nota interna
+              <StickyNote className="h-3 w-3 shrink-0" />
+              <span className="sm:hidden">Nota</span>
+              <span className="hidden sm:inline">Nota interna</span>
             </button>
           )}
           <div className="flex-1" />
           <button
             onClick={() => setShowPlantillas(p => !p)}
             className={cn(
-              "inline-flex items-center gap-1.5 px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-xs font-semibold sm:font-medium transition-colors",
+              "inline-flex items-center gap-1.5 px-2.5 sm:px-3 py-1.5 sm:py-1 rounded-lg sm:rounded-md text-xs font-semibold sm:font-medium transition-colors whitespace-nowrap shrink-0",
               showPlantillas ? "bg-brand-500/15 text-brand-600 dark:text-brand-300" : "text-muted-foreground hover:bg-muted"
             )}
             title="Respuestas rápidas"
           >
-            <Zap className="h-3 w-3" /> Plantillas
+            <Zap className="h-3 w-3 shrink-0" /> Plantillas
           </button>
         </div>
 
@@ -4969,7 +4979,7 @@ export function ChatView({
           </div>
         )}
 
-        <div className="flex items-end flex-wrap sm:flex-nowrap gap-1.5 sm:gap-2 p-2">
+        <div className="flex items-end flex-nowrap gap-1.5 sm:gap-2 p-2">
           {/* Adjuntar archivo */}
           <input
             ref={fileInputRef}
@@ -5145,9 +5155,9 @@ export function ChatView({
             loading={sending}
             disabled={!draft.trim() && !uploadingFile}
             aria-label="Enviar"
-            className={cn(mode === "nota" && "bg-amber-500 hover:bg-amber-600")}
+            className={cn("h-10 w-10 p-0 sm:w-auto sm:px-4 shrink-0 rounded-xl", mode === "nota" && "bg-amber-500 hover:bg-amber-600")}
           >
-            <Send className="h-4 w-4" />
+            <Send className="h-4 w-4 shrink-0" />
             <span className="hidden sm:inline">{mode === "nota" ? "Anotar" : "Enviar"}</span>
           </Button>
         </div>

@@ -1,7 +1,7 @@
 "use client";
 import * as React from "react";
 import { useRouter } from "next/navigation";
-import { Search, MessageSquarePlus, ShieldCheck, ChevronDown, Users, Star, Clock, Trash2, Smartphone, Globe, Loader2, X, Send, Pin, User, Plus, MoreVertical } from "lucide-react";
+import { Search, MessageSquarePlus, ShieldCheck, ChevronDown, Users, Star, Clock, Trash2, Smartphone, Globe, Loader2, X, Send, Pin, User, Plus, MoreVertical, Sparkles } from "lucide-react";
 import { toast } from "sonner";
 import { safeReadJson } from "@/lib/safe-json";
 import { Avatar, Badge } from "@/components/ui/avatar";
@@ -658,17 +658,32 @@ export function ConversationList({
       selectedId ? "hidden md:flex" : "flex"
     )} aria-label="Lista de conversaciones">
       <div className="p-2.5 sm:p-4 pt-safe border-b border-border space-y-2 sm:space-y-3 px-safe">
-        <div className="flex items-center justify-between">
-          <h1 className="text-base sm:text-xl font-bold tracking-tight">Conversaciones</h1>
-          {canOutboundChat && (
+        <div className="flex items-center justify-between gap-2">
+          <h1 className="text-base sm:text-xl font-bold tracking-tight truncate">Conversaciones</h1>
+          <div className="flex items-center gap-1 shrink-0">
             <button
-              onClick={() => setOpen(true)}
-              className="h-9 w-9 grid place-items-center rounded-lg text-muted-foreground hover:text-foreground hover:bg-muted touch-target"
-              aria-label="Nueva conversación" title="Nueva conversación"
+              type="button"
+              onClick={() => {
+                if (typeof window !== "undefined") {
+                  window.dispatchEvent(new CustomEvent("sek-open-tech-assistant", { detail: { caseId: selectedId || null } }));
+                }
+              }}
+              className="sm:hidden h-9 w-9 grid place-items-center rounded-xl bg-violet-500/12 text-violet-600 dark:text-violet-300 border border-violet-500/25 hover:bg-violet-500/20 active:scale-95 transition-all touch-target"
+              aria-label="Abrir Asistente Técnico"
+              title="Asistente Técnico (Copiloto)"
             >
-              <MessageSquarePlus className="h-4 w-4" />
+              <Sparkles className="h-4 w-4" />
             </button>
-          )}
+            {canOutboundChat && (
+              <button
+                onClick={() => setOpen(true)}
+                className="h-9 w-9 grid place-items-center rounded-xl text-muted-foreground hover:text-foreground hover:bg-muted touch-target"
+                aria-label="Nueva conversación" title="Nueva conversación"
+              >
+                <MessageSquarePlus className="h-4 w-4" />
+              </button>
+            )}
+          </div>
         </div>
         {/* Selector de Supervisión en Vivo en Mi Gestión */}
         {effectiveCanSupervise && containerType === "mi-gestion" && (
@@ -765,8 +780,8 @@ export function ConversationList({
           )}
         </div>
 
-        {/* Filtros de Canal — control segmentado */}
-        <div className="bg-muted/50 p-1 rounded-xl inline-flex items-center gap-1 w-full">
+        {/* Filtros de Canal — desplazables sin recortes en móvil y segmentados en escritorio */}
+        <div className="bg-muted/50 p-1 rounded-xl flex items-center gap-1 overflow-x-auto scrollbar-none w-full">
           {channelTabs.map((tab) => {
             const active = channelFilter === tab.key;
             return (
@@ -774,16 +789,16 @@ export function ConversationList({
                 key={tab.key}
                 onClick={() => setChannelFilter(tab.key)}
                 className={cn(
-                  "flex-1 min-w-0 flex items-center justify-center gap-1 px-1.5 sm:px-2 py-1.5 rounded-lg text-[11px] sm:text-xs font-medium transition-all",
+                  "shrink-0 sm:flex-1 sm:min-w-0 flex items-center justify-center gap-1.5 px-2.5 sm:px-2 py-1.5 rounded-lg text-xs font-medium transition-all whitespace-nowrap",
                   active
                     ? "bg-card shadow-sm text-foreground"
                     : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
                 )}
               >
                 {tab.icon && <span className={cn("shrink-0", active ? tab.activeText : "text-muted-foreground")}>{tab.icon}</span>}
-                <span className={cn("truncate", active ? tab.activeText : "")}>{tab.label}</span>
+                <span className={cn(active ? tab.activeText : "")}>{tab.label}</span>
                 <span className={cn(
-                  "px-1 sm:px-1.5 py-0 rounded-full text-[10px] font-bold min-w-[18px] text-center shrink-0",
+                  "px-1.5 py-0 rounded-full text-[10px] font-bold min-w-[18px] text-center shrink-0 tabular-nums",
                   active ? tab.activeBadge : "bg-background/70 text-muted-foreground"
                 )}>
                   {tab.count}
@@ -850,7 +865,7 @@ export function ConversationList({
                   prefetchCaseHistory(supabase, c);
                 }}
                 className={cn(
-                  "flex-1 min-w-0 text-left flex items-start gap-3 px-3 sm:px-4 py-3 transition-colors focus-visible:outline-none focus-visible:bg-muted active:bg-muted/80",
+                  "flex-1 min-w-0 text-left flex items-start gap-2.5 sm:gap-3 px-3 sm:px-4 py-2.5 sm:py-3 transition-colors focus-visible:outline-none focus-visible:bg-muted active:bg-muted/80",
                   active ? "bg-brand-50 dark:bg-brand-900/30" : "hover:bg-muted/60"
                 )}
               >
@@ -859,16 +874,17 @@ export function ConversationList({
                   phone={canalKind === "whatsapp" ? ((c as any).customer_phone || ci.telefono || null) : null}
                   name={display}
                   channel={canalKind as any}
-                  size={44}
+                  size={40}
                   zoomOnClick
                 />
                 <div className="flex-1 min-w-0 overflow-hidden">
                   <div className="flex items-center justify-between gap-2">
-                    <div className="flex items-center gap-1.5 min-w-0 overflow-hidden">
-                      <p className="font-semibold truncate">{display}</p>
+                    <div className="flex items-center gap-1.5 min-w-0 flex-1 overflow-hidden">
+                      <p className="font-semibold text-[14px] sm:text-sm truncate min-w-0">{display}</p>
                       {isCasePinned && (
                         <span className="inline-flex items-center gap-0.5 text-[9px] font-bold px-1.5 py-0.5 rounded-full bg-amber-500/15 text-amber-600 dark:text-amber-400 border border-amber-500/30 shrink-0" title="Chat fijado arriba">
-                          <Pin className="h-2.5 w-2.5 fill-amber-500 text-amber-500" /> Fijado
+                          <Pin className="h-2.5 w-2.5 fill-amber-500 text-amber-500" />
+                          <span className="hidden sm:inline">Fijado</span>
                         </span>
                       )}
                       {!isCasePinned && hasPinned && (
@@ -891,15 +907,22 @@ export function ConversationList({
                           {semaforo.label}
                         </span>
                       )}
-                      <span className="text-xs text-muted-foreground" suppressHydrationWarning>{timeStr}</span>
+                      <span className="text-[11px] sm:text-xs text-muted-foreground tabular-nums" suppressHydrationWarning>{timeStr}</span>
                     </div>
                   </div>
-                  <p className="text-sm text-muted-foreground truncate mt-0.5">{preview}</p>
+                  <div className="flex items-center justify-between gap-2 mt-0.5">
+                    <p className="text-[13px] sm:text-sm text-muted-foreground truncate min-w-0 flex-1">{preview}</p>
+                    {c.unread_count > 0 && (
+                      <span className="shrink-0 min-w-[18px] h-[18px] px-1.5 rounded-full bg-brand-600 text-white text-[10px] font-bold grid place-items-center tabular-nums">
+                        {c.unread_count}
+                      </span>
+                    )}
+                  </div>
                   <div className="flex items-center gap-1 mt-1.5 flex-wrap">
                     {isSaliente && (
                       <Badge variant="muted" className="text-[10px] bg-violet-500/15 text-violet-600 dark:text-violet-400">Saliente</Badge>
                     )}
-                    {ci.cuenta && <Badge variant="muted" className="text-[10px]">{ci.cuenta}</Badge>}
+                    {ci.cuenta && <Badge variant="muted" className="text-[10px] max-w-[125px] truncate">{ci.cuenta}</Badge>}
                     {ci.ticket && (
                       <Badge variant="muted" className="text-[10px] bg-amber-500/10 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                         #{ci.ticket.replace(/^#/, "")}
@@ -908,7 +931,7 @@ export function ConversationList({
                     {/* Etiqueta de estado y conteo de casos agrupados */}
                     {c._group && c._group.totalCases > 1 && (
                       <Badge variant="muted" className="text-[10px]">
-                        {c._group.totalCases} casos{c._group.openCases > 0 ? ` · ${c._group.openCases} abierto${c._group.openCases > 1 ? 's' : ''}` : ''}
+                        {c._group.totalCases} casos{c._group.openCases > 0 ? ` · ${c._group.openCases} ab.` : ''}
                       </Badge>
                     )}
                     {(estadoLower === "cerrado" || estadoLower === "resuelto") && (
@@ -918,7 +941,7 @@ export function ConversationList({
                       <Badge variant="danger" className="text-[10px]">Esperando agente</Badge>
                     )}
                     {estadoLower === "ia_atendiendo" && (
-                      <Badge variant="muted" className="text-[10px]">IA atendiendo</Badge>
+                      <Badge variant="muted" className="text-[10px]">IA</Badge>
                     )}
                     {(estadoLower === "abierto" || estadoLower === "asignado") && (() => {
                       const isAssignedToMe = currentAgentEmail && c.assigned_to?.toLowerCase() === currentAgentEmail.toLowerCase();
@@ -927,14 +950,14 @@ export function ConversationList({
                         : null;
                       if (effectiveCanSupervise && containerType === "mi-gestion" && !isAssignedToMe && agente) {
                         return (
-                          <Badge variant="warning" className="text-[10px] bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
+                          <Badge variant="warning" className="text-[10px] max-w-[140px] truncate bg-amber-500/15 text-amber-700 dark:text-amber-300 border border-amber-500/30">
                             👤 {agente}
                           </Badge>
                         );
                       }
                       return (
-                        <Badge variant="warning" className="text-[10px]">
-                          {agente ? (isAssignedToMe ? "Asignado a ti" : `Atendido por ${agente}`) : "En proceso"}
+                        <Badge variant="warning" className="text-[10px] max-w-[145px] truncate">
+                          {agente ? (isAssignedToMe ? "Tuyo" : agente) : "En proceso"}
                         </Badge>
                       );
                     })()}
@@ -942,7 +965,6 @@ export function ConversationList({
                       <Badge variant="default" className="text-[10px]">Nuevo</Badge>
                     )}
                     {c.prioridad === "urgente" && <Badge variant="danger" className="text-[10px]">Urgente</Badge>}
-                    {c.unread_count > 0 && <Badge variant="default" className="text-[10px]">{c.unread_count}</Badge>}
                   </div>
                 </div>
               </button>
