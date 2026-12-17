@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { extractWordText } from "@/lib/extract-word-text";
 
 export async function POST(req: NextRequest) {
   try {
@@ -15,9 +16,7 @@ export async function POST(req: NextRequest) {
       const data = await pdf(buffer);
       text = data.text;
     } else if (name.endsWith(".docx") || name.endsWith(".doc")) {
-      const mammoth = (await import("mammoth")).default;
-      const result = await mammoth.extractRawText({ buffer });
-      text = result.value;
+      text = await extractWordText(buffer, file.name);
     } else if (
       file.type.includes("text") ||
       name.endsWith(".csv") ||

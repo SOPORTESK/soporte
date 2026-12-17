@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createWorker } from "tesseract.js";
+import { extractWordText } from "@/lib/extract-word-text";
 
 // ── Transcripción de audio con Groq Whisper ──
 async function transcribeWithGroq(audioBuffer: Buffer, filename: string): Promise<string> {
@@ -100,45 +101,49 @@ export async function POST(req: NextRequest) {
 
       // 1. Procesamiento según tipo de archivo
       const name = file.name.toLowerCase();
-      if (name.endsWith(".pdf")) {
-        // PDF (pdf-parse v1 — dynamic import to avoid webpack issues)
-        const pdf = (await import("pdf-parse/lib/pdf-parse.js" as any)).default;
-        const data = await pdf(buffer);
-        textContent = data.text || "";
-      } else if (file.type.startsWith("image/")) {
-        // Imágenes (OCR local con Tesseract)
-        const worker = await createWorker('spa');
-        const { data: { text } } = await worker.recognize(buffer);
-        textContent = text;
-        await worker.terminate();
-      } else if (name.endsWith(".docx") || name.endsWith(".doc")) {
-        // Word (.docx) con mammoth
-        const mammoth = (await import("mammoth")).default;
-        const result = await mammoth.extractRawText({ buffer });
-        textContent = result.value || "";
-      } else if (
-        file.type.includes("text") ||
-        name.endsWith(".csv") ||
-        name.endsWith(".md") ||
-        name.endsWith(".txt") ||
-        name.endsWith(".json") ||
-        name.endsWith(".xml") ||
-        name.endsWith(".html") ||
-        name.endsWith(".htm") ||
-        name.endsWith(".rtf")
-      ) {
-        // Texto plano
-        textContent = buffer.toString("utf-8");
-      } else if (file.type.startsWith("audio/") || name.endsWith(".mp3") || name.endsWith(".wav") || name.endsWith(".m4a") || name.endsWith(".ogg")) {
-        // Audio → transcripción con Groq Whisper
-        textContent = await transcribeWithGroq(buffer, file.name);
-      } else if (file.type.startsWith("video/") || name.endsWith(".mp4") || name.endsWith(".avi") || name.endsWith(".mov") || name.endsWith(".mkv") || name.endsWith(".webm")) {
-        // Video → extraer audio con ffmpeg, luego transcribir con Groq Whisper
-        const audioBuffer = await extractAudioFromVideo(buffer);
-        textContent = await transcribeWithGroq(audioBuffer, file.name);
-      } else {
-        console.log(`Formato no soportado: ${file.name}`);
-        errors.push({ file: file.name, error: "Formato no soportado" });
+      try {
+        if (name.endsWith(".pdf")) {
+          // PDF (pdf-parse v1 — dynamic import to avoid webpack issues)
+          const pdf = (await import("pdf-parse/lib/pdf-parse.js" as any)).default;
+          const data = await pdf(buffer);
+          textContent = data.text || "";
+        } else if (file.type.startsWith("image/")) {
+          // Imágenes (OCR local con Tesseract)
+          const worker = await createWorker('spa');
+          const { data: { text } } = await worker.recognize(buffer);
+          textContent = text;
+          await worker.terminate();
+        } else if (name.endsWith(".docx") || name.endsWith(".doc")) {
+          // Word (.docx ZIP + .doc OLE2 / RTF / HTML / MHTML)
+          textContent = await extractWordText(buffer, file.name);
+        } else if (
+          file.type.includes("text") ||
+          name.endsWith(".csv") ||
+          name.endsWith(".md") ||
+          name.endsWith(".txt") ||
+          name.endsWith(".json") ||
+          name.endsWith(".xml") ||
+          name.endsWith(".html") ||
+          name.endsWith(".htm") ||
+          name.endsWith(".rtf")
+        ) {
+          // Texto plano
+          textContent = buffer.toString("utf-8");
+        } else if (file.type.startsWith("audio/") || name.endsWith(".mp3") || name.endsWith(".wav") || name.endsWith(".m4a") || name.endsWith(".ogg")) {
+          // Audio → transcripción con Groq Whisper
+          textContent = await transcribeWithGroq(buffer, file.name);
+        } else if (file.type.startsWith("video/") || name.endsWith(".mp4") || name.endsWith(".avi") || name.endsWith(".mov") || name.endsWith(".mkv") || name.endsWith(".webm")) {
+          // Video → extraer audio con ffmpeg, luego transcribir con Groq Whisper
+          const audioBuffer = await extractAudioFromVideo(buffer);
+          textContent = await transcribeWithGroq(audioBuffer, file.name);
+        } else {
+          console.log(`Formato no soportado: ${file.name}`);
+          errors.push({ file: file.name, error: "Formato no soportado" });
+          continue;
+        }
+      } catch (extractErr: any) {
+        console.error(`[manuales/upload] Error extrayendo "${file.name}":`, extractErr?.message || extractErr);
+        errors.push({ file: file.name, error: extractErr?.message || "No se pudo leer el contenido del archivo" });
         continue;
       }
 

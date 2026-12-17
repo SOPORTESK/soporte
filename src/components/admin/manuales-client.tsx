@@ -4,6 +4,7 @@ import { useState, useCallback } from "react";
 import { UploadCloud, File, Image as ImageIcon, Video, X, CheckCircle2, Loader2, AlertCircle, Trash2, Search } from "lucide-react";
 import { toast } from "sonner";
 import { useRouter } from "next/navigation";
+import { safeReadJson } from "@/lib/safe-json";
 
 export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComplete?: () => void; docs?: { id: string; name: string; size?: number; date?: string; created_at?: string }[] }) {
   const [isDragging, setIsDragging] = useState(false);
@@ -73,24 +74,28 @@ export function ManualesClient({ onUploadComplete, docs = [] }: { onUploadComple
         body: formData,
       });
 
-      const data = await res.json();
+      const data = await safeReadJson(res, "Error al subir archivos");
 
       if (!res.ok) {
         throw new Error(data.error || "Error al subir archivos");
       }
 
-      if (data.skipped > 0) {
-        toast.warning(`${data.processed} archivo(s) procesado(s), ${data.skipped} omitido(s)`);
-      } else {
-        const chunkTotal = (data.files || []).reduce((s: number, f: any) => s + (f.chunks || 0), 0);
-        toast.success(`¡${data.processed} archivo(s) indexado(s)! ${chunkTotal} chunks creados.`);
+      if (data.processed > 0) {
+        if (data.skipped > 0) {
+          toast.warning(`${data.processed} archivo(s) procesado(s), ${data.skipped} omitido(s)`);
+        } else {
+          const chunkTotal = (data.files || []).reduce((s: number, f: any) => s + (f.chunks || 0), 0);
+          toast.success(`¡${data.processed} archivo(s) indexado(s)! ${chunkTotal} chunks creados.`);
+        }
       }
       if (data.errors?.length > 0) {
         data.errors.forEach((e: any) => toast.error(`${e.file}: ${e.error}`));
       }
-      setFiles([]);
+      if (data.processed > 0 || !data.errors?.length) {
+        setFiles([]);
+      }
       router.refresh();
-      if (onUploadComplete) onUploadComplete();
+      if (onUploadComplete && data.processed > 0) onUploadComplete();
     } catch (error: any) {
       console.error(error);
       toast.error(error.message || "Error procesando el archivo");
