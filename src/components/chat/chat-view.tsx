@@ -9,7 +9,7 @@ import {
   Download, X, ChevronDown, ChevronUp, History, HandMetal, Star, Tag, AlertTriangle,
   Mic, Play, Pause, Square, Smile, Trash2, UserCheck,
   Info, Copy, Forward, Pin, Edit, Clock, RotateCcw, Search, Globe, Loader2,
-  FileArchive, FileCode, FileSpreadsheet, Eye, ShieldCheck, Cpu, Plus, Ticket, Briefcase, Ban, Sparkles
+  FileArchive, FileCode, FileSpreadsheet, Eye, ShieldCheck, Cpu, Plus, Ticket, Briefcase, Ban, Sparkles, Bookmark, Check
 } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeCasesRealtime, emitCaseBroadcastClient, isTabVisible } from "@/lib/cases-realtime-bus";
@@ -515,6 +515,79 @@ export function ChatView({
     cachedAgentRatingConfig ?? { enabled: true, allow_skip: true, require_comment: false }
   );
   const [replyTo, setReplyTo] = React.useState<UnifiedMessage | null>(null);
+  const [savedStickerUrls, setSavedStickerUrls] = React.useState<Set<string>>(() => new Set());
+  const [savingStickerId, setSavingStickerId] = React.useState<string | null>(null);
+
+  React.useEffect(() => {
+    let active = true;
+    fetch("/api/internal-chat/stickers")
+      .then((r) => (r.ok ? r.json() : null))
+      .then((d) => {
+        if (!active || !d?.success || !Array.isArray(d.stickers)) return;
+        setSavedStickerUrls(new Set(d.stickers.map((s: any) => String(s?.url || "")).filter(Boolean)));
+      })
+      .catch(() => {});
+
+    const onStickersUpdated = (ev: Event) => {
+      const list = (ev as CustomEvent<{ stickers?: Array<{ url?: string }> }>)?.detail?.stickers;
+      if (Array.isArray(list)) {
+        setSavedStickerUrls(new Set(list.map((s) => String(s?.url || "")).filter(Boolean)));
+      }
+    };
+    window.addEventListener("sek-stickers-updated", onStickersUpdated);
+    return () => {
+      active = false;
+      window.removeEventListener("sek-stickers-updated", onStickersUpdated);
+    };
+  }, []);
+
+  const handleSaveWhatsappSticker = React.useCallback(async (m: UnifiedMessage) => {
+    if (!m.mediaUrl || savingStickerId === m.id) return;
+    if (savedStickerUrls.has(m.mediaUrl)) {
+      toast.info("Ya está guardado en Mis Stickers");
+      return;
+    }
+
+    setSavingStickerId(m.id);
+    try {
+      const rawMt = String(m.mediaType || "").trim().toLowerCase();
+      const baseMt =
+        rawMt === "sticker" || rawMt.includes("+sticker")
+          ? "image/webp"
+          : rawMt.startsWith("image/") || rawMt.startsWith("video/")
+          ? rawMt.replace(/\+sticker$/i, "")
+          : "image/webp";
+      const clientNombre = clienteInfo(sekCase.cliente)?.nombre || "";
+      const label =
+        (m.fileName && m.fileName.replace(/\.[^.]+$/, "").trim().slice(0, 32)) ||
+        `Sticker ${clientNombre ? clientNombre.split(" ")[0] : "WhatsApp"}`.slice(0, 32);
+
+      const res = await fetch("/api/internal-chat/stickers", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          url: m.mediaUrl,
+          mediaType: `${baseMt}+sticker`,
+          label,
+        }),
+      });
+      const data = await tryReadJson(res);
+      if (!res.ok) throw new Error(data?.error || "No se pudo guardar");
+      if (Array.isArray(data?.stickers)) {
+        setSavedStickerUrls(new Set(data.stickers.map((s: any) => String(s?.url || "")).filter(Boolean)));
+        window.dispatchEvent(new CustomEvent("sek-stickers-updated", { detail: { stickers: data.stickers } }));
+      } else {
+        setSavedStickerUrls((prev) => new Set([...Array.from(prev), m.mediaUrl!]));
+      }
+      toast.success("Guardado en Mis Stickers", {
+        description: "Ya puedes enviarlo y abrirlo en pantalla desde Mensajería Interna.",
+      });
+    } catch (err: any) {
+      toast.error(err?.message || "No se pudo guardar el sticker");
+    } finally {
+      setSavingStickerId(null);
+    }
+  }, [sekCase.cliente, savedStickerUrls, savingStickerId]);
 
 
   React.useEffect(() => {
@@ -3424,7 +3497,7 @@ export function ChatView({
       if (msg.mediaUrl && !msg.deleted) {
         const t = (msg.mediaType || "").toLowerCase();
         const ext = (msg.fileName || msg.mediaUrl).split("?")[0].split(".").pop()?.toLowerCase() || "";
-        const isImg = t.startsWith("image/") || ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp"].includes(ext);
+        const isImg = t.startsWith("image/") || t === "sticker" || t.includes("+sticker") || ["jpg", "jpeg", "png", "gif", "webp", "svg", "bmp"].includes(ext);
         const isVid = t.startsWith("video/") || ["mp4", "mov", "webm", "mkv"].includes(ext);
         const isDoc = t.includes("pdf") || ext === "pdf" || ["xml", "txt", "json", "csv", "log", "html", "htm"].includes(ext);
         if (isImg || isVid || isDoc) {
@@ -4621,6 +4694,9 @@ export function ChatView({
                   onRetrySend={retrySend}
                   onJumpToQuoted={scrollToQuoted}
                   onReply={handleReplyMessage}
+                  isSavedSticker={Boolean(m.mediaUrl && savedStickerUrls.has(m.mediaUrl))}
+                  savingSticker={savingStickerId === m.id}
+                  onSaveSticker={handleSaveWhatsappSticker}
                 />
               </div>
             </React.Fragment>
@@ -5554,12 +5630,15 @@ function getFileInfo(name?: string, url?: string, type?: string) {
   return { ext, badge, label, cardBg, badgeColor, iconColor, Icon, canPreview, isHikvision, displayName };
 }
 
-function MediaPreview({ url, type, name, onImageClick, onHikvisionInspect }: { 
+function MediaPreview({ url, type, name, onImageClick, onHikvisionInspect, isSavedSticker, savingSticker, onSaveSticker }: { 
   url: string; 
   type?: string; 
   name?: string; 
   onImageClick?: (url: string, type?: string, name?: string) => void;
   onHikvisionInspect?: (url: string, name?: string) => void;
+  isSavedSticker?: boolean;
+  savingSticker?: boolean;
+  onSaveSticker?: () => void;
 }) {
   if (!url) return null;
   const cleanUrl = url.split("?")[0];
@@ -5571,31 +5650,71 @@ function MediaPreview({ url, type, name, onImageClick, onHikvisionInspect }: {
   const knownExts = [...audioExts, ...videoExts, ...imageExts, "pdf", "xml", "zip", "rar", "7z", "csv", "xls", "xlsx", "doc", "docx", "txt"];
   const ext = (knownExts.includes(nameExt) ? nameExt : urlExt) || nameExt || "";
 
-  // Si el type es genérico, inferir por extensión de nombre o de URL
-  const isGeneric = !type || type === "application/octet-stream";
-  const t = (!isGeneric ? type : "")
+  const lowerRawType = String(type || "").toLowerCase().trim();
+  const isWhatsappSticker =
+    lowerRawType === "sticker" ||
+    lowerRawType.includes("+sticker") ||
+    ext === "webp";
+
+  // Si el type es genérico o "sticker", inferir MIME real
+  const isGeneric = !type || type === "application/octet-stream" || lowerRawType === "sticker";
+  const t = (!isGeneric ? lowerRawType.replace(/\+sticker$/i, "") : "")
+    || (lowerRawType === "sticker" ? (videoExts.includes(ext) ? `video/${ext}` : `image/${imageExts.includes(ext) ? (ext === "jpg" ? "jpeg" : ext) : "webp"}`) : "")
     || (imageExts.includes(ext) ? `image/${ext === "jpg" ? "jpeg" : ext}` : "")
     || (videoExts.includes(ext) ? `video/${ext}` : "")
     || (audioExts.includes(ext) ? `audio/${ext === "mp3" ? "mpeg" : ext}` : "")
     || (ext === "pdf" ? "application/pdf" : "")
-    || type
+    || lowerRawType
     || "";
 
   const cachedUrl = toCachedMediaUrl(url);
 
   if (t.startsWith("image/")) {
+    const canQuickSaveSticker = Boolean(onSaveSticker && (isWhatsappSticker || t === "image/webp" || t === "image/gif"));
     return (
-      <div 
-        onClick={() => onImageClick?.(url, t, name)} 
-        className="block mt-1 cursor-pointer transition-transform hover:scale-[1.01] active:scale-[0.99]"
-      >
-        {/* eslint-disable-next-line @next/next/no-img-element */}
-        <img
-          src={cachedUrl}
-          alt={name || "imagen"}
-          loading="lazy"
-          className="max-w-[280px] max-h-60 rounded-xl object-cover border border-white/20 shadow-sm bg-black/20"
-        />
+      <div className="relative group/media inline-block mt-1">
+        <div 
+          onClick={() => onImageClick?.(url, t, name)} 
+          className="block cursor-pointer transition-transform hover:scale-[1.01] active:scale-[0.99]"
+        >
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img
+            src={cachedUrl}
+            alt={name || (isWhatsappSticker ? "sticker" : "imagen")}
+            loading="lazy"
+            className={
+              isWhatsappSticker
+                ? "max-w-[175px] max-h-44 rounded-xl object-contain"
+                : "max-w-[280px] max-h-60 rounded-xl object-cover border border-white/20 shadow-sm bg-black/20"
+            }
+          />
+        </div>
+        {canQuickSaveSticker && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onSaveSticker?.();
+            }}
+            disabled={savingSticker}
+            title={isSavedSticker ? "Guardado en Mis Stickers" : "Guardar en Mis Stickers"}
+            className={cn(
+              "mt-1.5 inline-flex items-center gap-1 px-2 py-0.5 rounded-lg text-[10px] font-semibold border transition-all backdrop-blur-sm",
+              isSavedSticker
+                ? "bg-emerald-500/15 text-emerald-600 dark:text-emerald-300 border-emerald-500/30"
+                : "bg-black/55 hover:bg-violet-600 text-white border-white/15"
+            )}
+          >
+            {savingSticker ? (
+              <Loader2 className="h-3 w-3 animate-spin" />
+            ) : isSavedSticker ? (
+              <Check className="h-3 w-3" />
+            ) : (
+              <Bookmark className="h-3 w-3" />
+            )}
+            <span>{isSavedSticker ? "En Mis Stickers" : "Guardar sticker"}</span>
+          </button>
+        )}
       </div>
     );
   }
@@ -5752,7 +5871,7 @@ function MediaPreview({ url, type, name, onImageClick, onHikvisionInspect }: {
   );
 }
 
-const Bubble = React.memo(function Bubble({ m, showHeader = true, clienteName, onImageClick, onHikvisionInspect, agentEmail, onMessageUpdate, onReply, onJumpToQuoted, fallbackCaseId, onRetrySend }: {
+const Bubble = React.memo(function Bubble({ m, showHeader = true, clienteName, onImageClick, onHikvisionInspect, agentEmail, onMessageUpdate, onReply, onJumpToQuoted, fallbackCaseId, onRetrySend, isSavedSticker, savingSticker, onSaveSticker }: {
   m: UnifiedMessage;
   showHeader?: boolean;
   clienteName: string;
@@ -5764,6 +5883,9 @@ const Bubble = React.memo(function Bubble({ m, showHeader = true, clienteName, o
   onJumpToQuoted?: (m: UnifiedMessage) => void;
   fallbackCaseId?: string | number;
   onRetrySend?: (m: UnifiedMessage) => void;
+  isSavedSticker?: boolean;
+  savingSticker?: boolean;
+  onSaveSticker?: (m: UnifiedMessage) => void;
 }) {
   const isCliente = m.source === "user";
   const isIA = m.source === "assistant";
@@ -6135,7 +6257,18 @@ const Bubble = React.memo(function Bubble({ m, showHeader = true, clienteName, o
           {isTecnico && <><User className="h-3 w-3" /> {m.authorName || "Técnico"}</>}
         </div>
 
-        {m.mediaUrl && <MediaPreview url={m.mediaUrl} type={m.mediaType} name={m.fileName} onImageClick={onImageClick} onHikvisionInspect={onHikvisionInspect} />}
+        {m.mediaUrl && (
+          <MediaPreview
+            url={m.mediaUrl}
+            type={m.mediaType}
+            name={m.fileName}
+            onImageClick={onImageClick}
+            onHikvisionInspect={onHikvisionInspect}
+            isSavedSticker={isSavedSticker}
+            savingSticker={savingSticker}
+            onSaveSticker={onSaveSticker ? () => onSaveSticker(m) : undefined}
+          />
+        )}
         {!m.mediaUrl && (
           m.mediaType?.startsWith("video") ||
           (m.fileName && /\.(mp4|mov|webm|mkv)$/i.test(m.fileName)) ||
@@ -6412,6 +6545,24 @@ const Bubble = React.memo(function Bubble({ m, showHeader = true, clienteName, o
             {m.mediaUrl && (
               <button onClick={handleDownload} className="w-full px-3 py-2 text-xs text-left hover:bg-muted flex items-center gap-2">
                 <Download className="h-3.5 w-3.5" /> Guardar como
+              </button>
+            )}
+            {m.mediaUrl && onSaveSticker && (
+              String(m.mediaType || "").toLowerCase().includes("sticker") ||
+              String(m.mediaType || "").toLowerCase().startsWith("image/") ||
+              String(m.mediaType || "").toLowerCase().startsWith("video/") ||
+              /\.(webp|gif|png|jpe?g|mp4|webm)(\?|$)/i.test(m.mediaUrl)
+            ) && (
+              <button
+                onClick={() => {
+                  onSaveSticker(m);
+                  setShowActionMenu(false);
+                }}
+                disabled={savingSticker}
+                className="w-full px-3 py-2 text-xs text-left hover:bg-muted flex items-center gap-2 text-violet-600 dark:text-violet-300 disabled:opacity-60"
+              >
+                {isSavedSticker ? <Check className="h-3.5 w-3.5 text-emerald-500" /> : <Bookmark className="h-3.5 w-3.5" />}
+                <span>{isSavedSticker ? "En Mis Stickers ✓" : "Guardar en Mis Stickers"}</span>
               </button>
             )}
             <div className="border-t border-border my-1" />

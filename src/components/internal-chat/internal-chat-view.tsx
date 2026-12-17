@@ -518,6 +518,7 @@ export function InternalChatView({
   const [loadingStickers, setLoadingStickers] = useState(false);
   const [savingStickerUrl, setSavingStickerUrl] = useState<string | null>(null);
   const [uploadingSticker, setUploadingSticker] = useState(false);
+  const [stickerDropActive, setStickerDropActive] = useState(false);
   const [audioTargetSticker, setAudioTargetSticker] = useState<SavedSticker | null>(null);
   const [sending, setSending] = useState(false);
   const [uploadingFile, setUploadingFile] = useState(false);
@@ -652,8 +653,20 @@ export function InternalChatView({
         if (active) setLoadingStickers(false);
       });
 
+    const onStickersUpdated = (ev: Event) => {
+      const list = (ev as CustomEvent<{ stickers?: SavedSticker[] }>)?.detail?.stickers;
+      if (Array.isArray(list)) {
+        setSavedStickers(list);
+        try {
+          localStorage.setItem(savedStickersStorageKey, JSON.stringify(list));
+        } catch {}
+      }
+    };
+    window.addEventListener("sek-stickers-updated", onStickersUpdated);
+
     return () => {
       active = false;
+      window.removeEventListener("sek-stickers-updated", onStickersUpdated);
     };
   }, [savedStickersStorageKey]);
 
@@ -1378,13 +1391,11 @@ export function InternalChatView({
     }
   };
 
-  // Subir un sticker personalizado nuevo (WebP/GIF animado, PNG transparente o MP4/WebM con audio)
-  const handleUploadCustomSticker = async (e: React.ChangeEvent<HTMLInputElement>) => {
-    const file = e.target.files?.[0];
+  // Subir un archivo de sticker (selector, drag-and-drop o pegado desde portapapeles)
+  const uploadStickerFile = async (file: File) => {
     if (!file) return;
     if (file.size > 15 * 1024 * 1024) {
       toast.error("El sticker no puede superar los 15 MB");
-      if (stickerFileInputRef.current) stickerFileInputRef.current.value = "";
       return;
     }
 
@@ -1410,7 +1421,8 @@ export function InternalChatView({
       }
 
       const isVid = cleanMime.startsWith("video/");
-      const label = file.name.replace(/\.[^.]+$/, "").slice(0, 32) || (isVid ? "Sticker animado" : "Sticker");
+      const rawName = (file.name || "Sticker").replace(/\.[^.]+$/, "").trim();
+      const label = (rawName && rawName !== "image" ? rawName : isVid ? "Sticker animado" : "Sticker").slice(0, 32);
 
       const res = await fetch("/api/internal-chat/stickers", {
         method: "POST",
@@ -1430,14 +1442,23 @@ export function InternalChatView({
         try {
           localStorage.setItem(savedStickersStorageKey, JSON.stringify(data.stickers));
         } catch {}
+        window.dispatchEvent(new CustomEvent("sek-stickers-updated", { detail: { stickers: data.stickers } }));
       }
       toast.success("Sticker guardado en Mis Stickers", { id: toastId });
     } catch (err: any) {
       toast.error(err?.message || "Error al subir sticker", { id: toastId });
     } finally {
       setUploadingSticker(false);
-      if (stickerFileInputRef.current) stickerFileInputRef.current.value = "";
     }
+  };
+
+  // Subir un sticker personalizado nuevo (WebP/GIF animado, PNG transparente o MP4/WebM con audio)
+  const handleUploadCustomSticker = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (file) {
+      await uploadStickerFile(file);
+    }
+    if (stickerFileInputRef.current) stickerFileInputRef.current.value = "";
   };
 
   // Vincular audio opcional a cualquier sticker guardado (GIF/WebP/PNG con sonido)
@@ -2741,10 +2762,51 @@ export function InternalChatView({
 
           {/* TAB 2: MIS STICKERS GUARDADOS (ANIMADOS Y CON AUDIO) */}
           {pickerTab === "saved" && (
-            <div className="p-2.5 space-y-2">
+            <div
+              className={`p-2.5 space-y-2 rounded-xl transition-colors ${
+                stickerDropActive ? "bg-violet-500/15 ring-2 ring-violet-500/50" : ""
+              }`}
+              tabIndex={0}
+              onDragOver={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!stickerDropActive) setStickerDropActive(true);
+              }}
+              onDragLeave={(e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                if (!e.currentTarget.contains(e.relatedTarget as Node)) {
+                  setStickerDropActive(false);
+                }
+              }}
+              onDrop={async (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                setStickerDropActive(false);
+                const files = Array.from(e.dataTransfer.files || []).filter((f) =>
+                  f.type.startsWith("image/") || f.type.startsWith("video/") || /\.(webp|gif|png|mp4|webm|mov)$/i.test(f.name)
+                );
+                if (files.length === 0) {
+                  toast.error("Suelta un sticker .webp, .gif, .png o video corto (.mp4/.webm)");
+                  return;
+                }
+                for (const f of files.slice(0, 5)) {
+                  await uploadStickerFile(f);
+                }
+              }}
+              onPaste={async (e) => {
+                const items = Array.from(e.clipboardData?.items || []);
+                const mediaItem = items.find((it) => it.type.startsWith("image/") || it.type.startsWith("video/"));
+                const file = mediaItem?.getAsFile();
+                if (file) {
+                  e.preventDefault();
+                  await uploadStickerFile(file);
+                }
+              }}
+            >
               <div className="flex items-center justify-between gap-2">
                 <span className="text-[10px] font-semibold text-muted-foreground truncate">
-                  Animados y con audio ({savedStickers.length})
+                  {stickerDropActive ? "Suelta para guardar en Mis Stickers" : `Mis Stickers (${savedStickers.length}) · arrastra o pega`}
                 </span>
                 <button
                   type="button"

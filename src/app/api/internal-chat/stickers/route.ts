@@ -122,7 +122,7 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const rawUrl = typeof body?.url === "string" ? body.url.trim() : "";
-    if (!rawUrl || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://") && !rawUrl.startsWith("/api/media-proxy/"))) {
+    if (!rawUrl || (!rawUrl.startsWith("http://") && !rawUrl.startsWith("https://") && !rawUrl.startsWith("/api/"))) {
       return NextResponse.json({ error: "URL de sticker inválida" }, { status: 400 });
     }
 
