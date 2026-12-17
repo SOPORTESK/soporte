@@ -1,6 +1,7 @@
 "use client";
 
 import { Suspense, useState, useRef, useEffect, useCallback, useMemo } from "react";
+import { createPortal } from "react-dom";
 import Link from "next/link";
 import { usePathname, useSearchParams, useRouter } from "next/navigation";
 import {
@@ -197,7 +198,19 @@ function MobileBottomNavInner({
   const pathname = usePathname();
   const searchParams = useSearchParams();
   const supabase = useMemo(() => createClient(), []);
-  const agentEmail = normalizeAgentEmail(agent?.email);
+  const propEmail = normalizeAgentEmail(agent?.email);
+  const [fallbackEmail, setFallbackEmail] = useState("");
+  useEffect(() => {
+    if (propEmail) return;
+    let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (active && data?.user?.email) {
+        setFallbackEmail(normalizeAgentEmail(data.user.email));
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [propEmail, supabase]);
+  const agentEmail = propEmail || fallbackEmail;
 
   const [profileOpen, setProfileOpen] = useState(false);
   const [drawerTab, setDrawerTab] = useState<"profile" | "activity" | "team" | "agenda">("activity");
@@ -583,7 +596,7 @@ function MobileBottomNavInner({
       </nav>
 
       {/* ── Mobile Unified Account & Operations Drawer ── */}
-      {profileOpen && (
+      {profileOpen && typeof document !== "undefined" && createPortal(
         <MobileProfileDrawer
           agent={agent}
           agentName={agentName}
@@ -602,7 +615,8 @@ function MobileBottomNavInner({
           defaultTab={drawerTab}
           onManualTaskChange={(task) => setLiveTask(task)}
           onUnreadCountChange={(n) => setTotalChatUnread(n)}
-        />
+        />,
+        document.body
       )}
     </>
   );
@@ -652,7 +666,19 @@ export function MobileProfileDrawer({
   const router = useRouter();
   const supabase = useMemo(() => createClient(), []);
   const { theme, setTheme } = useTheme();
-  const agentEmail = normalizeAgentEmail(agent?.email);
+  const propEmail = normalizeAgentEmail(agent?.email);
+  const [fallbackEmail, setFallbackEmail] = useState("");
+  useEffect(() => {
+    if (propEmail) return;
+    let active = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (active && data?.user?.email) {
+        setFallbackEmail(normalizeAgentEmail(data.user.email));
+      }
+    }).catch(() => {});
+    return () => { active = false; };
+  }, [propEmail, supabase]);
+  const agentEmail = propEmail || fallbackEmail;
   const fullName = agentName || agentEmail.split("@")[0] || "Usuario";
   const orderStorageKey = useMemo(
     () => `sek_manual_tasks_order_${agentEmail || "default"}`,
@@ -2140,23 +2166,26 @@ export function MobileProfileDrawer({
               avatar_url: localAvatar,
             }}
           />
-          <MisGarantiasModal
-            isOpen={showMisGarantiasModal}
-            onClose={() => setShowMisGarantiasModal(false)}
-            agent={{
-              email: agentEmail,
-              nombre: agent?.nombre || "",
-              apellido: agent?.apellido || "",
-            }}
-            canCreate={canCreateGarantias}
-            canEdit={canEditGarantias}
-          />
           <ManualTasksManagerModal
             isOpen={showManualTasksManagerModal}
             onClose={() => setShowManualTasksManagerModal(false)}
             onTasksUpdated={(updated) => setManualTasksList(updated)}
           />
         </>
+      )}
+
+      {showMisGarantiasModal && (
+        <MisGarantiasModal
+          isOpen={showMisGarantiasModal}
+          onClose={() => setShowMisGarantiasModal(false)}
+          agent={{
+            email: agentEmail,
+            nombre: agent?.nombre || "",
+            apellido: agent?.apellido || "",
+          }}
+          canCreate={canCreateGarantias}
+          canEdit={canEditGarantias}
+        />
       )}
     </>
   );

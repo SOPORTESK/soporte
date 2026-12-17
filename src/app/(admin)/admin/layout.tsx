@@ -55,7 +55,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
 
   const [agentResult, onlineAgentsResult, requireElectronResult] = await Promise.all([
     queryWithFallback(
-      `agent_config_${email}`,
+      `agent_full_${email.toLowerCase()}`,
       async () => {
         const { data, error } = await supabase
           .from("sek_agent_config").select("*").ilike("email", email).maybeSingle();
@@ -98,7 +98,10 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     } as any;
   }
 
-  const a = agent as SekAgent;
+  const a = {
+    ...(agent as SekAgent),
+    email: (agent as SekAgent).email || email,
+  } as SekAgent;
 
   if (!a) {
     return (

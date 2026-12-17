@@ -44,7 +44,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
     requireElectronResult,
   ] = await Promise.all([
     queryWithFallback(
-      `agent_config_${email}`,
+      `agent_full_${email.toLowerCase()}`,
       async () => {
         const { data, error } = await supabase
           .from("sek_agent_config").select("*").ilike("email", email).maybeSingle();
@@ -115,7 +115,10 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const n2Count = (n2CountResult.data as number) ?? 0;
   const smartCount = (smartCountResult.data as number) ?? 0;
 
-  const currentAgent = a as SekAgent;
+  const currentAgent = {
+    ...(a as SekAgent),
+    email: (a as SekAgent).email || email,
+  } as SekAgent;
   const isAdmin = ["admin","superadmin"].includes(currentAgent.rol);
   const isTecnico = currentAgent.rol === "tecnico";
   const canAccessAdmin = isAdmin || isTecnico;

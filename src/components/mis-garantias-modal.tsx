@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import {
   ShieldCheck,
   Search,
@@ -768,7 +769,7 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
 
   if (embedded) return panelContent;
 
-  return (
+  const modalNode = (
     <div
       className="fixed inset-0 z-[99999] flex items-end sm:items-center justify-center p-0 sm:p-5 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200"
       onClick={(e) => {
@@ -778,4 +779,6 @@ export function MisGarantiasModal({ isOpen, onClose, agent, canCreate = true, ca
       {panelContent}
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(modalNode, document.body) : modalNode;
 }

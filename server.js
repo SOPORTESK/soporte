@@ -17,7 +17,27 @@ app.prepare().then(() => {
     handle(req, res, parsedUrl);
   });
 
-  server.on('upgrade', (req, socket, head) => {
+  // Evitar que Next.js (que adjunta su propio listener `upgrade` tras el primer request HTTP)
+  // escriba "Internal Server Error" sobre sockets ya promovidos de /ws/realtime.
+  const wrapUpgradeListener = (listener) => {
+    if (typeof listener !== 'function' || listener.__sekRealtimeWrapped) return listener;
+    const wrapped = function (req, socket, head) {
+      const parsedUrl = parse(req.url || '', true);
+      if (parsedUrl.pathname === '/ws/realtime') return;
+      return listener.call(this, req, socket, head);
+    };
+    wrapped.__sekRealtimeWrapped = true;
+    return wrapped;
+  };
+
+  const origOn = server.on.bind(server);
+  const origAddListener = server.addListener.bind(server);
+  const origPrependListener = server.prependListener.bind(server);
+  server.on = (ev, fn) => origOn(ev, ev === 'upgrade' ? wrapUpgradeListener(fn) : fn);
+  server.addListener = (ev, fn) => origAddListener(ev, ev === 'upgrade' ? wrapUpgradeListener(fn) : fn);
+  server.prependListener = (ev, fn) => origPrependListener(ev, ev === 'upgrade' ? wrapUpgradeListener(fn) : fn);
+
+  origOn('upgrade', (req, socket, head) => {
     const parsedUrl = parse(req.url || '', true);
     if (parsedUrl.pathname === '/ws/realtime') {
       handleRealtimeUpgrade(req, socket, parsedUrl, head);
