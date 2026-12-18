@@ -440,10 +440,82 @@ try{
   var _cd=localStorage.getItem("wgt_cliente");if(_cd){try{clienteData=JSON.parse(_cd)}catch(e){}}
 }catch(e){}
 
-/* ═══ BUSINESS HOURS ═══ */
-function isOpenNow(){var n=new Date();var utcH=n.getUTCHours(),utcM=n.getUTCMinutes();var crH=utcH-6;if(crH<0)crH+=24;var crMin=crH*60+utcM;var dow=n.getUTCDay();var dCr=dow;if(crH>utcH)dCr=(dow+6)%7;else dCr=dow;if(dCr===0||dCr===6)return false;return crMin>=450&&crMin<1020}
-function checkOOH(){var open=isOpenNow();$("ooh-banner").classList.toggle("vis",!open);if(open){$("status-text").textContent=agenteName?agenteName+" · En línea":"En línea · Disponible";$("status-dot").className="status-dot online"}else{$("status-text").textContent="Fuera de horario · No disponible";$("status-dot").className="status-dot offline"}}
-checkOOH();setInterval(checkOOH,60000);
+/* ═══ BUSINESS HOURS & HOLIDAYS ═══ */
+var DEFAULT_OOH_MSG="Gracias por contactarnos.\n\nEn este momento nos encontramos fuera de nuestro horario de atención.\n\nLe invitamos a comunicarse con nosotros en nuestro horario de servicio, de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+var DEFAULT_SEASONAL_MSG="Gracias por contactarnos.\n\nEn este momento nos encontramos cerrados por motivo de cierre de temporada festiva.\n\nCon gusto le atenderemos nuevamente a nuestro regreso, en nuestro horario habitual de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+var DEFAULT_HOLIDAY_MSG="Gracias por contactarnos.\n\nHoy nos encontramos cerrados por motivo del feriado ({feriado}).\n\nCon gusto le atenderemos en nuestro próximo día hábil, en horario regular de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+var closureCfg={loaded:false,enabled:false,mode:"normal",message:DEFAULT_OOH_MSG,seasonalMessage:DEFAULT_SEASONAL_MSG,holidayTemplate:DEFAULT_HOLIDAY_MSG,seasonalStart:null,seasonalEnd:null,holidays:[]};
+function getTodayCR(){try{return new Date().toLocaleDateString("en-CA",{timeZone:"America/Costa_Rica"})}catch(e){var d=new Date(Date.now()-6*3600*1000);return d.toISOString().slice(0,10)}}
+function isScheduleOpenNow(){var n=new Date();var utcH=n.getUTCHours(),utcM=n.getUTCMinutes();var crH=utcH-6;if(crH<0)crH+=24;var crMin=crH*60+utcM;var dow=n.getUTCDay();var dCr=crH>utcH?(dow+6)%7:dow;if(dCr===0||dCr===6)return false;return crMin>=450&&crMin<1020}
+function getClosureStatus(){
+  var today=getTodayCR();
+  var schedOpen=isScheduleOpenNow();
+  var seasonalActive=closureCfg.mode==="holiday_season"&&Boolean(closureCfg.seasonalStart||closureCfg.seasonalEnd)&&(!closureCfg.seasonalStart||today>=closureCfg.seasonalStart)&&(!closureCfg.seasonalEnd||today<=closureCfg.seasonalEnd);
+  var activeHoliday=null;
+  for(var i=0;i<(closureCfg.holidays||[]).length;i++){var h=closureCfg.holidays[i];if(h&&h.enabled!==false&&h.date===today){activeHoliday=h;break}}
+  var closedBySpecial=Boolean(closureCfg.enabled&&(seasonalActive||activeHoliday));
+  var msg=closureCfg.message||DEFAULT_OOH_MSG;
+  var label="Fuera de horario · No disponible";
+  var eyebrow="Horario de atención";
+  var schedText='Lunes a Viernes<span class="ooh-sep">·</span>7:30 a. m. – 5:00 p. m.';
+  var tag="Será un gusto atenderle";
+  if(closureCfg.enabled&&seasonalActive){
+    msg=closureCfg.seasonalMessage||DEFAULT_SEASONAL_MSG;
+    label="Cerrado · Temporada festiva";
+    eyebrow="Temporada festiva";
+    schedText="Cerrado temporalmente";
+    tag="Retomamos pronto en horario habitual";
+  }else if(closureCfg.enabled&&activeHoliday){
+    msg=(closureCfg.mode!=="holidays"&&activeHoliday.isCustom)?(closureCfg.seasonalMessage||DEFAULT_SEASONAL_MSG):(closureCfg.holidayTemplate||DEFAULT_HOLIDAY_MSG).replace(/\{feriado\}/gi,activeHoliday.name||"día feriado");
+    label="Cerrado · "+(activeHoliday.name||"Feriado");
+    eyebrow="Feriado · "+today;
+    schedText=activeHoliday.name||"Día feriado";
+    tag="Atendemos el próximo día hábil";
+  }
+  return{isOpen:schedOpen&&!closedBySpecial,closedBySchedule:!schedOpen,closedBySpecial:closedBySpecial,seasonalActive:seasonalActive,holiday:activeHoliday,label:label,eyebrow:eyebrow,schedText:schedText,tag:tag,message:msg};
+}
+function isOpenNow(){return getClosureStatus().isOpen}
+function checkOOH(){
+  var st=getClosureStatus();
+  var ban=$("ooh-banner");
+  if(ban){
+    ban.classList.toggle("vis",!st.isOpen);
+    var eb=ban.querySelector(".ooh-eyebrow"),sc=ban.querySelector(".ooh-schedule"),tg=ban.querySelector(".ooh-tag");
+    if(eb)eb.textContent=st.eyebrow;
+    if(sc){if(st.closedBySpecial)sc.textContent=st.schedText;else sc.innerHTML=st.schedText}
+    if(tg)tg.textContent=st.tag;
+  }
+  if(st.isOpen){$("status-text").textContent=agenteName?agenteName+" · En línea":"En línea · Disponible";$("status-dot").className="status-dot online"}
+  else{$("status-text").textContent=st.label;$("status-dot").className="status-dot offline"}
+}
+async function loadClosureConfig(){
+  try{
+    var res=await db.from("sek_app_settings").select("key,value").in("key",["after_hours_config","activity_work_schedule"]);
+    if(res&&Array.isArray(res.data)){
+      for(var i=0;i<res.data.length;i++){
+        var row=res.data[i];if(!row||!row.value)continue;
+        try{
+          var parsed=typeof row.value==="string"?JSON.parse(row.value):row.value;
+          if(!parsed)continue;
+          if(row.key==="after_hours_config"){
+            if(parsed.enabled!==undefined)closureCfg.enabled=Boolean(parsed.enabled);
+            closureCfg.mode=parsed.mode==="holiday_season"?"holiday_season":(parsed.mode==="holidays"?"holidays":"normal");
+            if(typeof parsed.message==="string"&&parsed.message.trim())closureCfg.message=parsed.message.trim();
+            if(typeof parsed.seasonal_message==="string"&&parsed.seasonal_message.trim())closureCfg.seasonalMessage=parsed.seasonal_message.trim();
+            closureCfg.seasonalStart=typeof parsed.seasonal_start==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_start.trim())?parsed.seasonal_start.trim():null;
+            closureCfg.seasonalEnd=typeof parsed.seasonal_end==="string"&&/^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_end.trim())?parsed.seasonal_end.trim():null;
+          }else if(row.key==="activity_work_schedule"){
+            if(Array.isArray(parsed.holidays))closureCfg.holidays=parsed.holidays;
+            if(typeof parsed.holidayMessage==="string"&&parsed.holidayMessage.trim())closureCfg.holidayTemplate=parsed.holidayMessage.trim();
+          }
+        }catch(e){}
+      }
+    }
+  }catch(e){}
+  closureCfg.loaded=true;
+  checkOOH();
+}
+checkOOH();loadClosureConfig();setInterval(function(){loadClosureConfig()},60000);
 
 /* ═══ BROWSER NOTIFICATIONS ═══ */
 var notifGranted=false;
@@ -466,7 +538,7 @@ $("btn-sound").addEventListener("click",function(){soundOff=!soundOff;this.textC
 
 /* ═══ CONNECTION ═══ */
 var _connReconTmr=null,_lastConnState="online";
-function _applyConnSt(s){var d=$("status-dot"),t=$("status-text");if(s==="online"&&!isOpenNow()){d.className="status-dot offline";t.textContent="Fuera de horario · No disponible";return}d.className="status-dot "+s;t.textContent=s==="online"?(agenteName?agenteName+" · En línea":"En línea · Disponible"):s==="offline"?"Sin conexión":"Reconectando…"}
+function _applyConnSt(s){var d=$("status-dot"),t=$("status-text");if(s==="online"&&!isOpenNow()){d.className="status-dot offline";t.textContent=getClosureStatus().label;return}d.className="status-dot "+s;t.textContent=s==="online"?(agenteName?agenteName+" · En línea":"En línea · Disponible"):s==="offline"?"Sin conexión":"Reconectando…"}
 function connSt(s){
   if(s==="reconnecting"){
     if(navigator.onLine===false){s="offline"}
@@ -799,7 +871,7 @@ function emitTyping(){if(!presCh)return;presCh.track({role:"cliente",typing:true
 
 /* ═══ LOCK CHAT (caso cerrado) ═══ */
 function lockChat(){casoCerrado=true;if(pollTmr){clearInterval(pollTmr);pollTmr=null}$("txt-msg").placeholder="Escribe para iniciar una nueva conversacion...";$("txt-msg").disabled=false;$("btn-send").disabled=false;$("btn-attach").disabled=false;$("btn-mic").disabled=false;$("btn-vid").disabled=false;if(!csatDone){setTimeout(showCSAT,800)}}
-function showEscalado(){if(!isOpenNow()){$("status-text").textContent="Fuera de horario · No disponible";$("status-dot").className="status-dot offline";return}$("status-text").textContent="Conectando con un agente...";$("status-dot").className="status-dot reconnecting"}
+function showEscalado(){if(!isOpenNow()){$("status-text").textContent=getClosureStatus().label;$("status-dot").className="status-dot offline";return}$("status-text").textContent="Conectando con un agente...";$("status-dot").className="status-dot reconnecting"}
 
 /* ═══ SHOW CHAT ═══ */
 function showChat(hc,ht,estado,cl){
@@ -887,8 +959,18 @@ async function playWelcomeSequence(msgs, caseHc){
 
 async function newCase(msg){
   if(creandoCaso)return;creandoCaso=true;casoCerrado=false;lastHash="";renderedCount=0;csatDone=false;
+  if(!closureCfg.loaded)await loadClosureConfig();
+  var st=getClosureStatus();
   var t=Date.now();
   var um={role:"user",time:new Date(t).toISOString(),content:msg||""};
+  if(closureCfg.enabled&&(st.seasonalActive||st.holiday||st.closedBySchedule)){
+    var om={role:"assistant",author:"Asistente Sekunet",time:new Date(t+1).toISOString(),content:st.message};
+    var hcOff=msg?[um,om]:[om];
+    var insOff=await db.from("sek_cases").insert({title:"Chat web — "+(clienteData?clienteData.nombre:"Cliente"),canal:"widget",estado:"cerrado",closed_at:new Date(t+1).toISOString(),prioridad:"media",cliente:cleanCliente(clienteData),customer_phone:clienteData?clienteData.telefono:null,histcliente:hcOff,histtecnico:[]}).select("id,histcliente,histtecnico").single();
+    if(insOff.error){alert("Error: "+insOff.error.message);creandoCaso=false;return}
+    sid=String(insOff.data.id);try{localStorage.setItem("wgt_session",sid)}catch(e){}
+    $('messages').innerHTML="";lastHash="";renderedCount=0;renderIfChanged(hcOff,[]);csatDone=true;lockChat();$('btn-send').disabled=!$('txt-msg').value.trim();creandoCaso=false;return;
+  }
   var wm={role:"assistant",author:"Asistente Sekunet",time:new Date(t+1).toISOString(),content:DEFAULT_WELCOME_MSG};
   var wm2={role:"assistant",author:"Asistente Sekunet",time:new Date(t+2).toISOString(),content:SECOND_WELCOME_MSG};
   var wm3={role:"assistant",author:"Asistente Sekunet",time:new Date(t+3).toISOString(),content:THIRD_WELCOME_MSG};
@@ -917,6 +999,16 @@ async function sendMsg(){
     var wm2={role:"assistant",author:"Asistente Sekunet",time:new Date(t+2).toISOString(),content:SECOND_WELCOME_MSG};
     var wm3={role:"assistant",author:"Asistente Sekunet",time:new Date(t+3).toISOString(),content:THIRD_WELCOME_MSG};
     if(pendFiles.length){var pf=pendFiles[0];pendFiles=[];$("up-prev-bar").style.display="none";try{var pu=await uploadFile(pf);um.mediaUrl=pu.url;um.mediaType=pu.type;um.fileName=pu.name;um.content=txt||""}catch(err){alert("Error al subir: "+err.message);$("btn-send").disabled=false;return}}
+    if(!closureCfg.loaded)await loadClosureConfig();
+    var st=getClosureStatus();
+    if(closureCfg.enabled&&(st.seasonalActive||st.holiday||st.closedBySchedule)){
+      var om={role:"assistant",author:"Asistente Sekunet",time:new Date(t+1).toISOString(),content:st.message};
+      var hcOffFirst=[um,om];
+      var insOff=await db.from("sek_cases").insert({title:"Chat web — "+(clienteData?clienteData.nombre:"Cliente"),canal:"widget",estado:"cerrado",closed_at:new Date(t+1).toISOString(),prioridad:"media",cliente:cleanCliente(clienteData),customer_phone:clienteData?clienteData.telefono:null,histcliente:hcOffFirst,histtecnico:[]}).select("id,histcliente,histtecnico").single();
+      if(insOff.error){alert("Error: "+insOff.error.message);$("btn-send").disabled=false;return}
+      sid=String(insOff.data.id);try{localStorage.setItem("wgt_session",sid)}catch(e){}
+      renderIfChanged(hcOffFirst,[]);csatDone=true;lockChat();$("btn-send").disabled=!$("txt-msg").value.trim();return;
+    }
     var hcFirst=[um,wm,wm2,wm3];
     var ins=await db.from("sek_cases").insert({title:"Chat web — "+(clienteData?clienteData.nombre:"Cliente"),canal:"widget",estado:"ia_atendiendo",prioridad:"media",cliente:cleanCliente(clienteData),customer_phone:clienteData?clienteData.telefono:null,histcliente:hcFirst,histtecnico:[]}).select("id,histcliente,histtecnico").single();
     if(ins.error){alert("Error: "+ins.error.message);$("btn-send").disabled=false;return}

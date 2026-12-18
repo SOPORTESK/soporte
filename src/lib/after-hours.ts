@@ -117,3 +117,36 @@ export function setCachedAfterHoursConfig(config: AfterHoursConfig): void {
 export function clearCachedAfterHoursConfig(): void {
   g.__sekAfterHoursCache = undefined;
 }
+
+export async function getAfterHoursConfigServer(
+  supabase: any,
+  ttlMs: number = 60_000
+): Promise<AfterHoursConfig> {
+  const cached = getCachedAfterHoursConfig();
+  if (cached && Date.now() - cached.ts < ttlMs) {
+    return cached.config;
+  }
+  try {
+    const { data: settingRow } = await supabase
+      .from("sek_app_settings")
+      .select("value")
+      .eq("key", "after_hours_config")
+      .maybeSingle();
+
+    if (settingRow?.value) {
+      const parsed =
+        typeof settingRow.value === "string"
+          ? JSON.parse(settingRow.value)
+          : settingRow.value;
+      if (parsed) {
+        const res = normalizeAfterHoursConfig(parsed);
+        setCachedAfterHoursConfig(res);
+        return res;
+      }
+    }
+  } catch {
+    // Fallback al caché previo o valores por defecto
+  }
+  return cached?.config || { ...DEFAULT_AFTER_HOURS_CONFIG };
+}
+

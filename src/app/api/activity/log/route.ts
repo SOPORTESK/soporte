@@ -11,6 +11,7 @@ import { createServiceClient } from "@/lib/supabase/service";
 import { createClient } from "@/lib/supabase/server";
 import { markScheduleMutated } from "@/lib/schedule-engine";
 import { getDateStrCR, isActiveHoliday } from "@/lib/cr-holidays";
+import { getAfterHoursConfigServer, isSeasonalClosureActiveToday } from "@/lib/after-hours";
 
 export const runtime = "nodejs";
 
@@ -186,7 +187,11 @@ export async function POST(req: NextRequest) {
           const crDateStr = getDateStrCR(refDate);
           const crDate = new Date(refDate.toLocaleString("en-US", { timeZone: "America/Costa_Rica" }));
           const day = crDate.getDay();
-          if ((Array.isArray(sched.workDays) && !sched.workDays.includes(day)) || isActiveHoliday(crDateStr, sched.holidays)) {
+          const afterHoursCfg = await getAfterHoursConfigServer(createServiceClient());
+          const isSeasonalOff = Boolean(
+            afterHoursCfg.enabled && isSeasonalClosureActiveToday(afterHoursCfg, crDateStr)
+          );
+          if ((Array.isArray(sched.workDays) && !sched.workDays.includes(day)) || isActiveHoliday(crDateStr, sched.holidays) || isSeasonalOff) {
             withinSchedule = false;
           } else {
             let sStart = sched.scheduleStart || "08:00";

@@ -168,3 +168,22 @@ export function findActiveHoliday(dateStrCR: string, holidays?: HolidayItem[] | 
 export function isActiveHoliday(dateStrCR: string, holidays?: HolidayItem[] | null): boolean {
   return Boolean(findActiveHoliday(dateStrCR, holidays));
 }
+
+const gHol = globalThis as typeof globalThis & {
+  __sekScheduleHolidaysCache?: { holidays: HolidayItem[]; holidayMessage: string; ts: number };
+};
+
+export function getCachedScheduleHolidays():
+  | { holidays: HolidayItem[]; holidayMessage: string; ts: number }
+  | undefined {
+  return gHol.__sekScheduleHolidaysCache;
+}
+
+export function setCachedScheduleHolidays(holidays: HolidayItem[], holidayMessage: string): void {
+  gHol.__sekScheduleHolidaysCache = { holidays, holidayMessage, ts: Date.now() };
+}
+
+export function clearCachedScheduleHolidays(): void {
+  gHol.__sekScheduleHolidaysCache = undefined;
+}
+

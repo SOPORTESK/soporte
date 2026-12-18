@@ -1353,7 +1353,8 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
   const agentDailyCompliance = React.useMemo(() => {
     // Si tenemos las métricas oficiales del servidor (la misma fuente de verdad que el Sidebar), las usamos directamente
     if (serverMetrics) {
-      const targetMins = Math.round((serverMetrics.targetDailyHours || targetDailyHours || 10) * 60);
+      const effectiveTargetHours = serverMetrics.targetDailyHours ?? targetDailyHours ?? 10;
+      const targetMins = Math.round(effectiveTargetHours * 60);
       const activeMins = Math.round((serverMetrics.totalActiveMs || 0) / 60000);
       const rawActiveMins = Math.round((serverMetrics.rawActiveMs || 0) / 60000);
       const breakMins = Math.round((serverMetrics.totalBreakMs || 0) / 60000);
@@ -1384,7 +1385,7 @@ export function ActivityTracker({ agentEmail, agentName, isAdmin = false }: Prop
         breakMinutes: breakMins,
         sanitaryMinutes: sanitaryMins,
         targetMinutes: targetMins,
-        targetDailyHours: serverMetrics.targetDailyHours || targetDailyHours || 10,
+        targetDailyHours: effectiveTargetHours,
         percent,
         diffMinutes: workdayMins - targetMins,
         isCompleted: workdayMins >= targetMins,

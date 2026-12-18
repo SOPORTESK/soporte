@@ -680,7 +680,7 @@ export function computeUnifiedActivityMetrics(
     appMappings?: Record<string, any>;
   } = {}
 ): UnifiedDayMetrics {
-  let targetDailyHours = options.targetDailyHours || 10;
+  let targetDailyHours = options.targetDailyHours ?? 10;
   const toleranceMin = Math.max(1, options.toleranceMinutes ?? 3);
   const TOLERANCE_GAP_MS = toleranceMin * 60 * 1000;
 

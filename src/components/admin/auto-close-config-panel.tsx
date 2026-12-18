@@ -22,7 +22,7 @@ import {
   DEFAULT_AFTER_HOURS_MSG,
   DEFAULT_SEASONAL_CLOSURE_MSG,
 } from "@/lib/after-hours";
-import { DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
+import { DEFAULT_HOLIDAY_MESSAGE, getDateStrCR } from "@/lib/cr-holidays";
 
 const DEFAULT_CLOSE_MESSAGE =
   "Debido a que no hemos recibido respuesta, vamos a cerrar esta conversación. Si necesita ayuda, con gusto le atendemos. ¡Que tenga un buen día!";
@@ -722,8 +722,55 @@ export function AutoCloseConfigPanel() {
                 </div>
               )}
 
-              {afterHoursMode === "holiday_season" && (
+              {afterHoursMode === "holiday_season" && (() => {
+                const todayCR = getDateStrCR();
+                const seasonalCoversToday = Boolean(
+                  (seasonalStart || seasonalEnd) &&
+                    (!seasonalStart || todayCR >= seasonalStart) &&
+                    (!seasonalEnd || todayCR <= seasonalEnd)
+                );
+                return (
                 <div className="space-y-3">
+                  {seasonalCoversToday ? (
+                    <div className="px-3 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-600 dark:text-emerald-400 text-[11px] font-semibold flex items-center gap-2">
+                      <span className="h-2 w-2 rounded-full bg-emerald-500 animate-pulse shrink-0" />
+                      <span>Activo hoy ({todayCR}) — responderá con esta plantilla todo el día.</span>
+                    </div>
+                  ) : (seasonalStart || seasonalEnd) ? (
+                    <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Rango programado ({seasonalStart || "..."} → {seasonalEnd || "..."}) — hoy ({todayCR}) está fuera del rango.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          if (seasonalStart && todayCR < seasonalStart) setSeasonalStart(todayCR);
+                          if (seasonalEnd && todayCR > seasonalEnd) setSeasonalEnd(todayCR);
+                          setHasChanges(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-amber-500 text-white text-[10px] font-bold hover:bg-amber-600 transition-colors cursor-pointer shrink-0"
+                      >
+                        Incluir hoy
+                      </button>
+                    </div>
+                  ) : (
+                    <div className="px-3 py-2 rounded-xl bg-amber-500/10 border border-amber-500/30 text-amber-600 dark:text-amber-400 text-[11px] font-semibold flex flex-wrap items-center justify-between gap-2">
+                      <span>
+                        Sin fechas Desde/Hasta: solo responderá en días marcados como feriado/especial en Horario & Feriados CR.
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSeasonalStart(todayCR);
+                          setSeasonalEnd(todayCR);
+                          setHasChanges(true);
+                        }}
+                        className="px-2.5 py-1 rounded-lg bg-indigo-600 text-white text-[10px] font-bold hover:bg-indigo-500 transition-colors cursor-pointer shrink-0"
+                      >
+                        Activar hoy ({todayCR})
+                      </button>
+                    </div>
+                  )}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 bg-muted/20 p-3 rounded-xl border border-border/60">
                     <div>
                       <label className="text-[10px] font-bold uppercase text-muted-foreground flex items-center gap-1 mb-1">
@@ -783,7 +830,8 @@ export function AutoCloseConfigPanel() {
                     />
                   </div>
                 </div>
-              )}
+                );
+              })()}
             </div>
           )}
 
@@ -987,6 +1035,24 @@ export function AutoCloseConfigPanel() {
           )}
         </div>
       </div>
+
+      {hasChanges && (
+        <div className="flex flex-wrap items-center justify-between gap-2.5 px-4 py-3 border-t border-amber-500/30 bg-amber-500/[0.06]">
+          <span className="text-xs font-semibold text-amber-600 dark:text-amber-400 flex items-center gap-1.5">
+            <span className="h-2 w-2 rounded-full bg-amber-500 animate-pulse" />
+            Tienes cambios sin guardar
+          </span>
+          <button
+            type="button"
+            onClick={handleSave}
+            disabled={saving || loading}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-brand-600 hover:bg-brand-500 text-white text-xs font-bold shadow-sm shadow-brand-500/25 transition-all cursor-pointer disabled:opacity-50"
+          >
+            <Save className="h-3.5 w-3.5" />
+            {saving ? "Guardando..." : "Guardar Cambios"}
+          </button>
+        </div>
+      )}
     </section>
   );
 }

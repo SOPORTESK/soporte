@@ -97,26 +97,67 @@ export function CompanySchedulePanel() {
     setTargetDailyHours(Math.max(1, Math.min(16, hours)));
   };
 
+  const persistSchedule = async (overrides?: { holidays?: HolidayItem[]; toastMessage?: string }) => {
+    setSaving(true);
+    try {
+      const res = await fetch("/api/activity/schedule", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          scheduleStart,
+          scheduleEnd,
+          scheduleEnabled,
+          workDays,
+          targetDailyHours,
+          toleranceMinutes,
+          holidays: overrides?.holidays ?? holidays,
+        }),
+      });
+
+      if (res.ok) {
+        setSavedSuccess(true);
+        toast.success(overrides?.toastMessage || "Rango de horario operativo guardado con éxito en el servidor");
+        try {
+          localStorage.setItem("sekunet_activity_schedule_start", scheduleStart);
+          localStorage.setItem("sekunet_activity_schedule_end", scheduleEnd);
+          localStorage.setItem("sekunet_activity_schedule_enabled", String(scheduleEnabled));
+          localStorage.setItem("sekunet_activity_target_daily_hours", String(targetDailyHours));
+          localStorage.setItem("sekunet_activity_tolerance_minutes", String(toleranceMinutes));
+          window.dispatchEvent(new Event("storage"));
+        } catch {}
+        setTimeout(() => setSavedSuccess(false), 3000);
+      } else {
+        toast.error("Error al guardar la configuración");
+      }
+    } catch (e: any) {
+      toast.error(e.message || "Error al conectar con el servidor");
+    } finally {
+      setSaving(false);
+    }
+  };
+
   const handleToggleHoliday = (id: string) => {
-    setHolidays((prev) => prev.map((h) => (h.id === id ? { ...h, enabled: !h.enabled } : h)));
+    const nextHolidays = holidays.map((h) => (h.id === id ? { ...h, enabled: !h.enabled } : h));
+    setHolidays(nextHolidays);
+    void persistSchedule({ holidays: nextHolidays, toastMessage: "Feriados guardados en el servidor" });
   };
 
   const handleUpdateHolidayDate = (id: string, nextDate: string) => {
     if (!nextDate) return;
-    setHolidays((prev) =>
-      prev
-        .map((h) => (h.id === id ? { ...h, date: nextDate } : h))
-        .sort((a, b) => a.date.localeCompare(b.date))
-    );
+    const nextHolidays = holidays
+      .map((h) => (h.id === id ? { ...h, date: nextDate } : h))
+      .sort((a, b) => a.date.localeCompare(b.date));
+    setHolidays(nextHolidays);
+    void persistSchedule({ holidays: nextHolidays, toastMessage: "Fecha de feriado guardada en el servidor" });
   };
 
   const handleHolidayPreset = (mode: "all" | "mandatory") => {
-    setHolidays((prev) =>
-      prev.map((h) => ({
-        ...h,
-        enabled: mode === "all" ? true : h.mandatory || Boolean(h.isCustom),
-      }))
-    );
+    const nextHolidays = holidays.map((h) => ({
+      ...h,
+      enabled: mode === "all" ? true : h.mandatory || Boolean(h.isCustom),
+    }));
+    setHolidays(nextHolidays);
+    void persistSchedule({ holidays: nextHolidays, toastMessage: "Preset de feriados guardado en el servidor" });
   };
 
   const handleAddCustomHoliday = () => {
@@ -137,54 +178,21 @@ export function CompanySchedulePanel() {
       mandatory: false,
       isCustom: true,
     };
-    setHolidays((prev) => [...prev, item].sort((a, b) => a.date.localeCompare(b.date)));
+    const nextHolidays = [...holidays, item].sort((a, b) => a.date.localeCompare(b.date));
+    setHolidays(nextHolidays);
     setNewHolidayDate("");
     setNewHolidayName("");
     setAddingHoliday(false);
+    void persistSchedule({ holidays: nextHolidays, toastMessage: `Feriado "${cleanName}" guardado en el servidor` });
   };
 
   const handleRemoveCustomHoliday = (id: string) => {
-    setHolidays((prev) => prev.filter((h) => h.id !== id));
+    const nextHolidays = holidays.filter((h) => h.id !== id);
+    setHolidays(nextHolidays);
+    void persistSchedule({ holidays: nextHolidays, toastMessage: "Feriado eliminado del servidor" });
   };
 
-  const handleSave = async () => {
-    setSaving(true);
-    try {
-      const res = await fetch("/api/activity/schedule", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          scheduleStart,
-          scheduleEnd,
-          scheduleEnabled,
-          workDays,
-          targetDailyHours,
-          toleranceMinutes,
-          holidays,
-        }),
-      });
-
-      if (res.ok) {
-        setSavedSuccess(true);
-        toast.success("Rango de horario operativo guardado con éxito en el servidor");
-        try {
-          localStorage.setItem("sekunet_activity_schedule_start", scheduleStart);
-          localStorage.setItem("sekunet_activity_schedule_end", scheduleEnd);
-          localStorage.setItem("sekunet_activity_schedule_enabled", String(scheduleEnabled));
-          localStorage.setItem("sekunet_activity_target_daily_hours", String(targetDailyHours));
-          localStorage.setItem("sekunet_activity_tolerance_minutes", String(toleranceMinutes));
-          window.dispatchEvent(new Event("storage"));
-        } catch {}
-        setTimeout(() => setSavedSuccess(false), 3000);
-      } else {
-        toast.error("Error al guardar la configuración");
-      }
-    } catch (e: any) {
-      toast.error(e.message || "Error al conectar con el servidor");
-    } finally {
-      setSaving(false);
-    }
-  };
+  const handleSave = () => persistSchedule();
 
   const currentYearCR = getCurrentYearCR();
   const todayCR = getDateStrCR();

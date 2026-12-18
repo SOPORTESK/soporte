@@ -4,7 +4,16 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { cacheGet, cacheGetFresh, cacheSet, cacheDelete } from "@/lib/supabase/cache";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { broadcastAgentEvent } from "@/lib/realtime-broadcast";
-import { getDateStrCR, HolidayItem, normalizeHolidays, hasExpiredCustomHolidays, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
+import {
+  getDateStrCR,
+  HolidayItem,
+  normalizeHolidays,
+  hasExpiredCustomHolidays,
+  isActiveHoliday,
+  clearCachedScheduleHolidays,
+  DEFAULT_HOLIDAY_MESSAGE,
+} from "@/lib/cr-holidays";
+import { getAfterHoursConfigServer, isSeasonalClosureActiveToday } from "@/lib/after-hours";
 
 export interface ActivityLog {
   id?: number;
@@ -232,6 +241,7 @@ export async function saveWorkSchedule(config: WorkScheduleConfig): Promise<void
     throw error;
   }
   cacheDelete("app_work_schedule");
+  clearCachedScheduleHolidays();
 }
 
 export async function saveAgentSchedule(
@@ -280,6 +290,7 @@ export async function saveAgentSchedule(
     throw error;
   }
   cacheDelete("app_work_schedule");
+  clearCachedScheduleHolidays();
 }
 
 export async function getOvertimeRequests(date?: string, agentEmail?: string): Promise<OvertimeRequest[]> {
@@ -910,17 +921,23 @@ export async function getActivityMetrics(
   existingTimeline?: ActivityLog[],
   forceRefresh: boolean = false
 ) {
-  const [timeline, schedule, appMappings] = await Promise.all([
+  const [timeline, schedule, appMappings, afterHoursCfg] = await Promise.all([
     existingTimeline || getActivityTimeline(agentEmail, date, undefined, forceRefresh),
     agentEmail ? getAgentSchedule(agentEmail) : getWorkSchedule(),
     getAppMappings(),
+    getAfterHoursConfigServer(getClient()),
   ]);
-  let targetDailyHours = schedule.targetDailyHours || 10;
-  let scheduleStart = schedule.scheduleStart || "08:00";
-  let scheduleEnd = schedule.scheduleEnd || "17:00";
+  const isNonWorkingHoliday = Boolean(
+    date &&
+      (isActiveHoliday(date, schedule.holidays) ||
+        (afterHoursCfg.enabled && isSeasonalClosureActiveToday(afterHoursCfg, date)))
+  );
+  let targetDailyHours = isNonWorkingHoliday ? 0 : (schedule.targetDailyHours || 10);
+  let scheduleStart = isNonWorkingHoliday ? "" : (schedule.scheduleStart || "08:00");
+  let scheduleEnd = isNonWorkingHoliday ? "" : (schedule.scheduleEnd || "17:00");
   const toleranceMinutes = Math.max(1, Number(schedule.toleranceMinutes) || 3);
 
-  if (schedule.useMixedSchedule && schedule.daySchedules && date) {
+  if (!isNonWorkingHoliday && schedule.useMixedSchedule && schedule.daySchedules && date) {
     const parts = date.split("-").map(Number);
     if (parts.length === 3) {
       const dObj = new Date(parts[0], parts[1] - 1, parts[2]);
@@ -939,8 +956,8 @@ export async function getActivityMetrics(
     targetDailyHours,
     scheduleStart,
     scheduleEnd,
-    useMixedSchedule: schedule.useMixedSchedule,
-    daySchedules: schedule.daySchedules,
+    useMixedSchedule: isNonWorkingHoliday ? false : schedule.useMixedSchedule,
+    daySchedules: isNonWorkingHoliday ? undefined : schedule.daySchedules,
     appMappings,
   });
 

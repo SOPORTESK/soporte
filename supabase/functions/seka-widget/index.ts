@@ -549,6 +549,19 @@ function esDescripcionValida(texto: string): boolean {
   return true;
 }
 
+function isOpenNowCR(): boolean {
+  const now = new Date();
+  const utcH = now.getUTCHours();
+  const utcM = now.getUTCMinutes();
+  let crH = utcH - 6;
+  if (crH < 0) crH += 24;
+  const crMin = crH * 60 + utcM;
+  let dow = now.getUTCDay();
+  if (crH > utcH) dow = (dow + 6) % 7;
+  if (dow === 0 || dow === 6) return false;
+  return crMin >= 450 && crMin < 1020;
+}
+
 // ─── HANDLER PRINCIPAL ───────────────────────────────────────────────────────
 Deno.serve(async (req: Request) => {
   const corsHeaders = {
@@ -589,6 +602,69 @@ Deno.serve(async (req: Request) => {
 
     const histcliente: HistMsg[] = Array.isArray(caso.histcliente) ? caso.histcliente : [];
     globalHistCliente = histcliente;
+
+    // ── Fuera de horario, temporada festiva o día feriado activo ──
+    const { data: settingsRows } = await db
+      .from("sek_app_settings")
+      .select("key, value")
+      .in("key", ["after_hours_config", "activity_work_schedule"]);
+
+    let afterHoursEnabled = false;
+    let afterHoursMode: "normal" | "holidays" | "holiday_season" = "normal";
+    let msgHorario = "Gracias por contactarnos.\n\nEn este momento nos encontramos fuera de nuestro horario de atención.\n\nLe invitamos a comunicarse con nosotros en nuestro horario de servicio, de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+    let seasonalMsg = "Gracias por contactarnos.\n\nEn este momento nos encontramos cerrados por motivo de cierre de temporada festiva.\n\nCon gusto le atenderemos nuevamente a nuestro regreso, en nuestro horario habitual de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+    let holidayTemplate = "Gracias por contactarnos.\n\nHoy nos encontramos cerrados por motivo del feriado ({feriado}).\n\nCon gusto le atenderemos en nuestro próximo día hábil, en horario regular de lunes a viernes, de 7:30 a. m. a 5:00 p. m.";
+    let seasonalStart: string | null = null;
+    let seasonalEnd: string | null = null;
+    let configuredHolidays: Array<{ date?: string; name?: string; enabled?: boolean; isCustom?: boolean }> = [];
+
+    for (const row of settingsRows || []) {
+      if (!row?.value) continue;
+      try {
+        const parsed = typeof row.value === "string" ? JSON.parse(row.value) : row.value;
+        if (!parsed) continue;
+        if (row.key === "after_hours_config") {
+          if (parsed.enabled !== undefined) afterHoursEnabled = Boolean(parsed.enabled);
+          if (parsed.mode === "holiday_season" || parsed.mode === "holidays") afterHoursMode = parsed.mode;
+          if (typeof parsed.message === "string" && parsed.message.trim()) msgHorario = parsed.message.trim();
+          if (typeof parsed.seasonal_message === "string" && parsed.seasonal_message.trim()) {
+            seasonalMsg = parsed.seasonal_message.trim();
+          }
+          if (typeof parsed.seasonal_start === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_start.trim())) {
+            seasonalStart = parsed.seasonal_start.trim();
+          }
+          if (typeof parsed.seasonal_end === "string" && /^\d{4}-\d{2}-\d{2}$/.test(parsed.seasonal_end.trim())) {
+            seasonalEnd = parsed.seasonal_end.trim();
+          }
+        } else if (row.key === "activity_work_schedule") {
+          if (Array.isArray(parsed.holidays)) configuredHolidays = parsed.holidays;
+          if (typeof parsed.holidayMessage === "string" && parsed.holidayMessage.trim()) {
+            holidayTemplate = parsed.holidayMessage.trim();
+          }
+        }
+      } catch (_e) {}
+    }
+
+    const todayCR = new Date().toLocaleDateString("en-CA", { timeZone: "America/Costa_Rica" });
+    const activeHoliday = configuredHolidays.find((h) => h?.enabled !== false && h?.date === todayCR) || null;
+    const seasonalActive =
+      afterHoursMode === "holiday_season" &&
+      Boolean(seasonalStart || seasonalEnd) &&
+      (!seasonalStart || todayCR >= seasonalStart) &&
+      (!seasonalEnd || todayCR <= seasonalEnd);
+    const chosenMsgHorario = seasonalActive
+      ? seasonalMsg
+      : activeHoliday
+        ? (afterHoursMode === "holidays" || !activeHoliday.isCustom
+            ? holidayTemplate.replace(/\{feriado\}/gi, activeHoliday.name || "día feriado")
+            : seasonalMsg)
+        : msgHorario;
+
+    if (afterHoursEnabled && (seasonalActive || Boolean(activeHoliday) || !isOpenNowCR())) {
+      const newMsg: HistMsg = { role: "ia", author: "Asistente Sekunet", time: new Date().toISOString(), content: chosenMsgHorario };
+      await saveWidgetHistUpdate(case_id, newMsg, histcliente, { estado: "cerrado", closed_at: new Date().toISOString() });
+      return new Response(JSON.stringify({ ok: true, reply: chosenMsgHorario }), { status: 200, headers: { ...corsHeaders, "Content-Type": "application/json" } });
+    }
 
     // Filtrar mensajes reales (sin bienvenidas)
     const WELCOME_TEXTS_CHECK = [

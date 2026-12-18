@@ -9,7 +9,15 @@ import { broadcastCaseEvent, broadcastTypingPresence } from "@/lib/realtime-broa
 import { publishOracleEvent } from "@/lib/oracle-realtime";
 import { isInvalidVendorStr } from "@/lib/utils";
 import { isContactBlocked } from "@/lib/blocked-contacts";
-import { getDateStrCR, findActiveHoliday, normalizeHolidays, HolidayItem, DEFAULT_HOLIDAY_MESSAGE } from "@/lib/cr-holidays";
+import {
+  getDateStrCR,
+  findActiveHoliday,
+  normalizeHolidays,
+  HolidayItem,
+  DEFAULT_HOLIDAY_MESSAGE,
+  getCachedScheduleHolidays,
+  setCachedScheduleHolidays,
+} from "@/lib/cr-holidays";
 import {
   AfterHoursConfig,
   DEFAULT_AFTER_HOURS_CONFIG,
@@ -106,11 +114,11 @@ function isOpenNowCR(): boolean {
 const CONFIG_CACHE_TTL_MS = 60_000;
 let flowConfigCache: { settings?: { typingDelayMs?: number; betweenMessagesDelayMs?: number }; nodes: any[]; ts: number } | null = null;
 let modoNoAtendidoCache: { value: boolean; ts: number } | null = null;
-let scheduleHolidaysCache: { holidays: HolidayItem[]; holidayMessage: string; ts: number } | null = null;
 
 async function getScheduleHolidaysCached(supabase: any): Promise<{ holidays: HolidayItem[]; holidayMessage: string }> {
-  if (scheduleHolidaysCache && Date.now() - scheduleHolidaysCache.ts < CONFIG_CACHE_TTL_MS) {
-    return { holidays: scheduleHolidaysCache.holidays, holidayMessage: scheduleHolidaysCache.holidayMessage };
+  const cached = getCachedScheduleHolidays();
+  if (cached && Date.now() - cached.ts < CONFIG_CACHE_TTL_MS) {
+    return { holidays: cached.holidays, holidayMessage: cached.holidayMessage };
   }
   try {
     const { data: row } = await supabase
@@ -126,12 +134,12 @@ async function getScheduleHolidaysCached(supabase: any): Promise<{ holidays: Hol
     const holidayMessage = typeof parsed?.holidayMessage === "string" && parsed.holidayMessage.trim()
       ? parsed.holidayMessage.trim()
       : DEFAULT_HOLIDAY_MESSAGE;
-    scheduleHolidaysCache = { holidays, holidayMessage, ts: Date.now() };
+    setCachedScheduleHolidays(holidays, holidayMessage);
     return { holidays, holidayMessage };
   } catch (e: any) {
     console.warn("[evo-webhook] No se pudieron cargar días feriados:", e?.message);
-    return scheduleHolidaysCache
-      ? { holidays: scheduleHolidaysCache.holidays, holidayMessage: scheduleHolidaysCache.holidayMessage }
+    return cached
+      ? { holidays: cached.holidays, holidayMessage: cached.holidayMessage }
       : { holidays: normalizeHolidays(undefined), holidayMessage: DEFAULT_HOLIDAY_MESSAGE };
   }
 }
@@ -150,6 +158,15 @@ async function getOpenStatusCR(
     return { isOpen: false, seasonalActive: false, holiday, holidayMessage };
   }
   return { isOpen: isOpenNowCR(), seasonalActive: false, holiday: null, holidayMessage };
+}
+
+function resolveClosedNoticeMessage(
+  afterHoursCfg: AfterHoursConfig,
+  openStatus: { seasonalActive: boolean; holiday: HolidayItem | null; holidayMessage: string }
+): string {
+  if (openStatus.seasonalActive) return afterHoursCfg.seasonal_message;
+  if (openStatus.holiday) return resolveHolidayReplyMessage(afterHoursCfg, openStatus.holiday, openStatus.holidayMessage);
+  return afterHoursCfg.message;
 }
 
 async function getFlowConfigCached(supabase: any): Promise<{ settings?: { typingDelayMs?: number; betweenMessagesDelayMs?: number }; nodes: any[] }> {
@@ -2677,6 +2694,90 @@ export async function POST(req: NextRequest) {
         });
       }
 
+      // ── Si hay fuera de horario, temporada festiva o feriado activo, cerrar caso activo no tomado por agente y responder plantilla ──
+      if (!isOutgoing) {
+        const afterHoursCfgEx = await getFueraHorarioConfig(supabase);
+        const openStatusEx = await getOpenStatusCR(supabase, afterHoursCfgEx);
+        if ((afterHoursCfgEx.enabled || modoNoAtendido) && !openStatusEx.isOpen) {
+          const { data: freshCaseEx } = await supabase
+            .from("sek_cases")
+            .select("estado, assigned_to, histtecnico")
+            .eq("id", existing.id)
+            .maybeSingle();
+          const currentEstadoEx = reopenClosedCase ? "ia_atendiendo" : (freshCaseEx?.estado || existing.estado);
+          const currentAssignedToEx = freshCaseEx?.assigned_to ?? existing.assigned_to;
+
+          if (currentEstadoEx !== "calificacion_pendiente" && !(currentEstadoEx === "abierto" && currentAssignedToEx)) {
+            const msgHorarioEx = resolveClosedNoticeMessage(afterHoursCfgEx, openStatusEx);
+            const exTech = Array.isArray(freshCaseEx?.histtecnico) ? freshCaseEx.histtecnico : [];
+            const nowMsEx = Date.now();
+            const alreadySentSameNotice = exTech.some((m: any) => {
+              if (!m || String(m.content || "").trim() !== msgHorarioEx.trim()) return false;
+              const tMs = m.time ? new Date(String(m.time)).getTime() : NaN;
+              return !isNaN(tMs) && nowMsEx - tMs < 30 * 60 * 1000;
+            });
+            const nowCloseIso = new Date().toISOString();
+
+            if (!alreadySentSameNotice) {
+              const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorarioEx, evoCfg, 500);
+              const clientTimeMs = new Date(msgTime).getTime();
+              const noticeEntry = {
+                role: "ia",
+                author: "Asistente Sekunet",
+                time: isNaN(clientTimeMs) ? nowCloseIso : new Date(clientTimeMs + 1).toISOString(),
+                content: msgHorarioEx,
+                fromMe: true,
+                ...(horarioSent.messageId ? { messageId: horarioSent.messageId } : {}),
+              };
+              await supabase.rpc("sek_append_hist", {
+                p_case_id: String(existing.id),
+                p_entry: noticeEntry,
+                p_col: "histtecnico",
+                p_preview: msgHorarioEx.slice(0, 200),
+                p_customer_phone: phone || jid,
+              });
+              await supabase
+                .from("sek_cases")
+                .update({ estado: "cerrado", closed_at: nowCloseIso })
+                .eq("id", existing.id);
+              await broadcastCaseEvent({
+                eventType: "UPDATE",
+                action: "deltaEntry",
+                caseId: String(existing.id),
+                new: {
+                  id: existing.id,
+                  estado: "cerrado",
+                  closed_at: nowCloseIso,
+                  last_message_preview: msgHorarioEx.slice(0, 200),
+                  updated_at: nowCloseIso,
+                },
+                old: { estado: currentEstadoEx },
+                delta: { col: "histtecnico", entry: noticeEntry },
+              });
+            } else {
+              await supabase
+                .from("sek_cases")
+                .update({ estado: "cerrado", closed_at: nowCloseIso })
+                .eq("id", existing.id);
+              await broadcastCaseEvent({
+                eventType: "UPDATE",
+                action: "meta",
+                caseId: String(existing.id),
+                new: {
+                  id: existing.id,
+                  estado: "cerrado",
+                  closed_at: nowCloseIso,
+                  updated_at: nowCloseIso,
+                },
+                old: { estado: currentEstadoEx },
+              });
+            }
+            console.log(`[evo-webhook] Caso existente ${existing.id} cerrado por fuera de horario / feriado / temporada festiva`);
+            return NextResponse.json({ ok: true, unattended: true, fueraHorario: true, existingClosed: true });
+          }
+        }
+      }
+
       // ── Modo No Atendido: mensaje guardado, no procesar nada más ──
       if (modoNoAtendido) {
         console.log(`[evo-webhook] Modo No Atendido — mensaje guardado en caso ${existing.id}, sin procesamiento adicional`);
@@ -2992,6 +3093,7 @@ export async function POST(req: NextRequest) {
       const afterHoursCfg = await getFueraHorarioConfig(supabase);
       const openStatus = await getOpenStatusCR(supabase, afterHoursCfg);
       if ((afterHoursCfg.enabled || modoNoAtendido) && (!openStatus.isOpen || isHistoricalSync)) {
+        const msgHorario = resolveClosedNoticeMessage(afterHoursCfg, openStatus);
         if (openStatus.seasonalActive) {
           console.log("[evo-webhook] Cierre por temporada festiva activo — aplicando plantilla festiva");
         } else if (openStatus.holiday) {
@@ -3018,6 +3120,47 @@ export async function POST(req: NextRequest) {
             },
             delta: { col: "histcliente", entry },
           });
+          if (!isHistoricalSync) {
+            const { data: recentRow } = await supabase
+              .from("sek_cases")
+              .select("histtecnico")
+              .eq("id", recentAfterHoursCaseId)
+              .maybeSingle();
+            const recentTech = Array.isArray(recentRow?.histtecnico) ? recentRow.histtecnico : [];
+            const alreadyRepliedSameNotice = recentTech.some(
+              (m: any) => m && String(m.content || "").trim() === msgHorario.trim()
+            );
+            if (!alreadyRepliedSameNotice) {
+              const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
+              const clientTimeMs = new Date(msgTime).getTime();
+              const noticeEntry = {
+                role: "ia",
+                author: "Asistente Sekunet",
+                time: isNaN(clientTimeMs) ? new Date().toISOString() : new Date(clientTimeMs + 1).toISOString(),
+                content: msgHorario,
+                fromMe: true,
+                ...(horarioSent.messageId ? { messageId: horarioSent.messageId } : {}),
+              };
+              await supabase.rpc("sek_append_hist", {
+                p_case_id: recentAfterHoursCaseId,
+                p_entry: noticeEntry,
+                p_col: "histtecnico",
+                p_preview: msgHorario.slice(0, 200),
+              });
+              await broadcastCaseEvent({
+                eventType: "UPDATE",
+                action: "deltaEntry",
+                caseId: String(recentAfterHoursCaseId),
+                new: {
+                  id: recentAfterHoursCaseId,
+                  last_message_at: noticeEntry.time,
+                  last_message_preview: msgHorario.slice(0, 200),
+                  updated_at: new Date().toISOString(),
+                },
+                delta: { col: "histtecnico", entry: noticeEntry },
+              });
+            }
+          }
           console.log(`[evo-webhook] Fuera de horario / sync histórico — mensaje agregado al caso cerrado reciente ${recentAfterHoursCaseId}, sin crear duplicado`);
           if (needsOptimizer) {
             await triggerSidecarOptimizer({
@@ -3097,11 +3240,6 @@ export async function POST(req: NextRequest) {
             return NextResponse.json({ ok: true, unattended: true, fueraHorario: true, reused: true });
           }
           if (!isHistoricalSync) {
-            const msgHorario = openStatus.seasonalActive
-              ? afterHoursCfg.seasonal_message
-              : openStatus.holiday
-                ? resolveHolidayReplyMessage(afterHoursCfg, openStatus.holiday, openStatus.holidayMessage)
-                : afterHoursCfg.message;
             const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
             const clientTimeMs = new Date(msgTime).getTime();
             await supabase.rpc("sek_append_hist", {
@@ -3140,11 +3278,6 @@ export async function POST(req: NextRequest) {
         }
 
         // Respaldo: función SQL no instalada.
-        const msgHorario = openStatus.seasonalActive
-          ? afterHoursCfg.seasonal_message
-          : openStatus.holiday
-            ? resolveHolidayReplyMessage(afterHoursCfg, openStatus.holiday, openStatus.holidayMessage)
-            : afterHoursCfg.message;
         const horarioSent = await sendWhatsAppText(phone || jid || "", msgHorario, evoCfg, 500);
         const clientTimeMs = new Date(msgTime).getTime();
         const horarioEntry = {

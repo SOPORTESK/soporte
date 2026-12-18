@@ -1554,7 +1554,7 @@ Deno.serve(async (req) => {
             : seasonalMsg)
         : offMsg;
 
-    if (afterHoursActive && (seasonalActive || Boolean(activeHoliday) || !isWithinBusinessHours()) && !isTestAccount && !isSimulator) {
+    if (afterHoursActive && (seasonalActive || Boolean(activeHoliday) || !isWithinBusinessHours()) && !isSimulator && !(isTestAccount && !seasonalActive && !activeHoliday)) {
       const offEntry = { role: "assistant", author: "Asistente Virtual", time: new Date().toISOString(), content: chosenOffMsg };
       await db.from("sek_cases").update({ histcliente: [...histcliente, offEntry] }).eq("id", case_id);
       await broadcastCaseEvent({
