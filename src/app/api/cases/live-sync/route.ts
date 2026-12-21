@@ -22,6 +22,7 @@ const LIST_FULL_TTL_MS = 5 * 60_000;
 const DELTA_LIST_TTL_MS = 15_000;
 const SIBLINGS_TTL_MS = 60_000;
 const SINGLE_CASE_TTL_MS = 30 * 60_000;
+const CLIENT_HISTORY_TTL_MS = 60_000;
 
 function computeSingleRowWatermark(r: any): string {
   return [
@@ -390,6 +391,167 @@ export async function GET(req: NextRequest) {
 
       return NextResponse.json(
         { ok: true, changed: true, hash: contentHash, cases },
+        { headers: NO_STORE_HEADERS }
+      );
+    }
+
+    if (mode === "client-history") {
+      const email = (searchParams.get("email") || "").trim();
+      const rawPhone = (searchParams.get("phone") || "").trim();
+      const phoneDigits = rawPhone.replace(/[^0-9]/g, "");
+      const name = (searchParams.get("name") || "").trim();
+      const excludeId = (searchParams.get("excludeId") || "").trim();
+      const offset = Math.max(0, Number(searchParams.get("offset") || "0") || 0);
+      const limit = Math.min(25, Math.max(1, Number(searchParams.get("limit") || "12") || 12));
+
+      if (!email && !phoneDigits && !name) {
+        return NextResponse.json(
+          { ok: true, cases: [], hasMore: false },
+          { headers: NO_STORE_HEADERS }
+        );
+      }
+
+      const historyKey = `${email.toLowerCase()}|${phoneDigits.slice(-10)}|${name.toLowerCase()}|${excludeId}|${offset}|${limit}`;
+      const cachedHist = !force ? cacheState.clientHistoryCache.get(historyKey) : undefined;
+      const nowMs = Date.now();
+
+      let orderedIds: string[] = [];
+      let hasMore = false;
+
+      if (cachedHist && nowMs - cachedHist.at < CLIENT_HISTORY_TTL_MS) {
+        orderedIds = cachedHist.caseIds;
+        hasMore = cachedHist.hasMore;
+      } else {
+        const rangeEnd = offset + limit + 4;
+        const queries: Promise<any[]>[] = [];
+
+        if (email) {
+          queries.push(
+            Promise.resolve(
+              serviceClient
+                .from("sek_cases")
+                .select("id, created_at")
+                .filter("cliente->>correo", "ilike", email)
+                .neq("canal", "simulator")
+                .neq("es_test", true)
+                .order("created_at", { ascending: false })
+                .range(0, rangeEnd)
+            ).then((r: any) => (Array.isArray(r?.data) ? r.data : []))
+          );
+        }
+
+        if (phoneDigits.length >= 8) {
+          const tail = phoneDigits.slice(-8);
+          queries.push(
+            Promise.resolve(
+              serviceClient
+                .from("sek_cases")
+                .select("id, created_at")
+                .ilike("customer_phone", `%${tail}%`)
+                .neq("canal", "simulator")
+                .neq("es_test", true)
+                .order("created_at", { ascending: false })
+                .range(0, rangeEnd)
+            ).then((r: any) => (Array.isArray(r?.data) ? r.data : []))
+          );
+        } else if (rawPhone) {
+          queries.push(
+            Promise.resolve(
+              serviceClient
+                .from("sek_cases")
+                .select("id, created_at")
+                .eq("customer_phone", rawPhone)
+                .neq("canal", "simulator")
+                .neq("es_test", true)
+                .order("created_at", { ascending: false })
+                .range(0, rangeEnd)
+            ).then((r: any) => (Array.isArray(r?.data) ? r.data : []))
+          );
+        }
+
+        if (!email && !phoneDigits && name) {
+          queries.push(
+            Promise.resolve(
+              serviceClient
+                .from("sek_cases")
+                .select("id, created_at")
+                .filter("cliente->>nombre", "ilike", name)
+                .neq("canal", "simulator")
+                .neq("es_test", true)
+                .order("created_at", { ascending: false })
+                .range(0, rangeEnd)
+            ).then((r: any) => (Array.isArray(r?.data) ? r.data : []))
+          );
+        }
+
+        const lists = await Promise.all(queries);
+        const dedup = new Map<string, number>();
+        for (const list of lists) {
+          for (const row of list) {
+            if (!row?.id) continue;
+            const sid = String(row.id);
+            if (excludeId && sid === excludeId) continue;
+            const ts = toEpochMs(row.created_at);
+            if (!dedup.has(sid) || ts > (dedup.get(sid) || 0)) {
+              dedup.set(sid, ts);
+            }
+          }
+        }
+
+        const sortedAll = Array.from(dedup.entries())
+          .sort((a, b) => b[1] - a[1])
+          .map(([id]) => id);
+
+        hasMore = sortedAll.length > offset + limit;
+        orderedIds = sortedAll.slice(offset, offset + limit);
+        setBoundedCache(
+          cacheState.clientHistoryCache,
+          historyKey,
+          { caseIds: orderedIds, hasMore, at: nowMs },
+          150
+        );
+      }
+
+      if (orderedIds.length === 0) {
+        return NextResponse.json(
+          { ok: true, cases: [], hasMore: false },
+          { headers: NO_STORE_HEADERS }
+        );
+      }
+
+      const resolvedById = new Map<string, any>();
+      const missingIds: string[] = [];
+      for (const id of orderedIds) {
+        const cached = !force ? cacheState.singleCaseCache.get(id) : undefined;
+        if (cached && nowMs - cached.at < SINGLE_CASE_TTL_MS) {
+          resolvedById.set(id, cached.row);
+        } else {
+          missingIds.push(id);
+        }
+      }
+
+      if (missingIds.length > 0) {
+        const { data: fullRows, error: fullErr } = await serviceClient
+          .from("sek_cases")
+          .select(CASE_FULL_FIELDS)
+          .in("id", missingIds);
+        if (fullErr) throw fullErr;
+        for (const r of fullRows || []) {
+          if (!r?.id) continue;
+          const sid = String(r.id);
+          resolvedById.set(sid, r);
+          setBoundedCache(
+            cacheState.singleCaseCache,
+            sid,
+            { watermark: computeSingleRowWatermark(r), row: r, at: nowMs },
+            350
+          );
+        }
+      }
+
+      const cases = orderedIds.map((id) => resolvedById.get(id)).filter(Boolean);
+      return NextResponse.json(
+        { ok: true, cases, hasMore },
         { headers: NO_STORE_HEADERS }
       );
     }

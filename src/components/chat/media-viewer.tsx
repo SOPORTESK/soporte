@@ -1,6 +1,7 @@
 "use client";
 
 import * as React from "react";
+import { createPortal } from "react-dom";
 import { toCachedMediaUrl } from "@/lib/media-proxy";
 import {
   X, Download, ZoomIn, ZoomOut, RotateCcw, RotateCw, Play,
@@ -421,9 +422,9 @@ export function MediaViewer({
       : d.toLocaleTimeString("es-CR", { hour: "2-digit", minute: "2-digit", hour12: true });
   }, [activeItem.time]);
 
-  return (
+  const content = (
     <div
-      className="fixed inset-0 z-[9999] bg-black/95 backdrop-blur-md flex items-center justify-center select-none animate-in fade-in duration-200"
+      className="fixed inset-0 z-[99999] bg-black/95 backdrop-blur-md flex items-center justify-center select-none animate-in fade-in duration-200"
       onClick={onClose}
       onWheel={onWheel}
     >
@@ -926,4 +927,6 @@ export function MediaViewer({
       )}
     </div>
   );
+
+  return typeof document !== "undefined" ? createPortal(content, document.body) : content;
 }

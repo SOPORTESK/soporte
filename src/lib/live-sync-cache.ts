@@ -20,6 +20,12 @@ export interface LiveSyncSingleCaseCacheEntry {
   at: number;
 }
 
+export interface LiveSyncClientHistoryCacheEntry {
+  caseIds: string[];
+  hasMore: boolean;
+  at: number;
+}
+
 export interface LiveSyncCacheState {
   validAgentEmailCache: Map<string, number>;
   latestWatermarkCache: { maxUpdatedAt: string; at: number } | null;
@@ -28,6 +34,7 @@ export interface LiveSyncCacheState {
   deltaListCache: Map<string, LiveSyncDeltaCacheEntry>;
   siblingsLookupCache: Map<string, LiveSyncSiblingsCacheEntry>;
   singleCaseCache: Map<string, LiveSyncSingleCaseCacheEntry>;
+  clientHistoryCache: Map<string, LiveSyncClientHistoryCacheEntry>;
 }
 
 const g = globalThis as typeof globalThis & {
@@ -44,6 +51,7 @@ export function getLiveSyncCacheState(): LiveSyncCacheState {
       deltaListCache: new Map<string, LiveSyncDeltaCacheEntry>(),
       siblingsLookupCache: new Map<string, LiveSyncSiblingsCacheEntry>(),
       singleCaseCache: new Map<string, LiveSyncSingleCaseCacheEntry>(),
+      clientHistoryCache: new Map<string, LiveSyncClientHistoryCacheEntry>(),
     };
   }
   return g.__sekLiveSyncState;
@@ -59,6 +67,7 @@ export function invalidateLiveSyncCaches(
   state.listFullMetaCache.clear();
   state.deltaListCache.clear();
   state.siblingsLookupCache.clear();
+  state.clientHistoryCache.clear();
 
   if (clearAllSingleCases) {
     state.singleCaseCache.clear();
