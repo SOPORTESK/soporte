@@ -1,15 +1,24 @@
 "use client";
 
 import * as React from "react";
-import { 
-  Shield, Plus, Trash2, Save, Users, UserPlus, X,
+import {
+  Shield, Plus, Trash2, Save, Users, UserPlus, X, Search,
   MessageSquare, BarChart3, Package, BookOpen, Bot, Settings,
-  Loader2, ChevronDown, ChevronRight, Sliders, Activity, UserCheck,
-  TrendingUp, Globe, Smartphone, Database, Lock, ShieldCheck
+  Loader2, ChevronDown, ChevronRight, Sliders, Activity,
+  Lock, ShieldCheck, RotateCcw, Check, Minus, UserCog, Sparkles,
 } from "lucide-react";
 import { toast } from "sonner";
 import { cn } from "@/lib/utils";
-import type { PermissionGroup } from "@/lib/permissions";
+import { toCachedMediaUrl } from "@/lib/media-proxy";
+import {
+  countUserOverrides,
+  normalizePermissionEmail,
+  resolveHybridPermissions,
+  type ModuleKey,
+  type PermissionActionKey,
+  type PermissionGroup,
+  type UserPermissionOverridesMap,
+} from "@/lib/permissions-shared";
 
 interface AgentItem {
   email: string;
@@ -198,14 +207,202 @@ export const COMPLETE_MODULE_DEFINITIONS: ModuleDef[] = [
   },
 ];
 
+const ACTION_COLUMNS: Array<{ key: PermissionActionKey; short: string; label: string }> = [
+  { key: "view", short: "Ver", label: "Ver (Lectura)" },
+  { key: "edit", short: "Edit", label: "Editar" },
+  { key: "create", short: "Crear", label: "Crear" },
+  { key: "delete", short: "Elim", label: "Eliminar" },
+];
+
+const HIDDEN_BOT_EMAILS = new Set([
+  "technician_assistant@sekunet.com",
+  "whatsapp_agent@sekunet.com",
+  "system_prompt@sekunet.com",
+]);
+
+function isHumanAgent(a: AgentItem): boolean {
+  const email = normalizePermissionEmail(a.email);
+  if (!email || HIDDEN_BOT_EMAILS.has(email)) return false;
+  return !["bot", "sistema"].includes(String(a.rol || "").toLowerCase());
+}
+
+function getAgentDisplayName(a: AgentItem): string {
+  return [a.nombre, a.apellido].filter(Boolean).join(" ").trim() || a.email;
+}
+
+function BinaryTogglePill({
+  checked,
+  disabled,
+  label,
+  onClick,
+}: {
+  checked: boolean;
+  disabled?: boolean;
+  label?: string;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      title={label}
+      className={cn(
+        "h-7 min-w-[30px] px-2 rounded-lg border inline-flex items-center justify-center transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        checked
+          ? "bg-brand-600/15 border-brand-500/45 text-brand-500 shadow-2xs"
+          : "bg-muted/30 border-border/60 text-muted-foreground/60 hover:bg-muted/60"
+      )}
+    >
+      {checked ? <Check className="h-3.5 w-3.5 stroke-[2.75]" /> : <Minus className="h-3 w-3 opacity-60" />}
+    </button>
+  );
+}
+
+function TriStateActionButton({
+  baseValue,
+  overrideValue,
+  effectiveValue,
+  disabled,
+  onCycle,
+}: {
+  baseValue: boolean;
+  overrideValue: boolean | undefined;
+  effectiveValue: boolean;
+  disabled?: boolean;
+  onCycle: () => void;
+}) {
+  const stateLabel =
+    overrideValue === true
+      ? "Excepción personal: Permitido siempre (clic para volver al rol)"
+      : overrideValue === false
+      ? "Excepción personal: Denegado siempre (clic para volver al rol)"
+      : `Heredado del rol (${baseValue ? "Permitido" : "Denegado"}) · clic para excepción personal`;
+
+  return (
+    <button
+      type="button"
+      onClick={onCycle}
+      disabled={disabled}
+      title={stateLabel}
+      className={cn(
+        "h-7 min-w-[44px] px-2 rounded-lg border inline-flex items-center justify-center gap-1 text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed",
+        overrideValue === true
+          ? "bg-emerald-500/15 border-emerald-500/50 text-emerald-500 shadow-2xs"
+          : overrideValue === false
+          ? "bg-rose-500/15 border-rose-500/50 text-rose-500 shadow-2xs"
+          : effectiveValue
+          ? "bg-muted/40 border-border/70 text-foreground/85 hover:border-brand-500/40"
+          : "bg-muted/20 border-border/50 text-muted-foreground/55 hover:border-brand-500/40"
+      )}
+    >
+      {overrideValue === true ? (
+        <>
+          <span>+</span>
+          <Check className="h-3 w-3 stroke-[2.75]" />
+        </>
+      ) : overrideValue === false ? (
+        <>
+          <span>−</span>
+          <X className="h-3 w-3 stroke-[2.75]" />
+        </>
+      ) : (
+        <>
+          <span className="text-[9px] uppercase opacity-70">R</span>
+          {effectiveValue ? <Check className="h-3 w-3 text-emerald-500" /> : <Minus className="h-2.5 w-2.5 opacity-60" />}
+        </>
+      )}
+    </button>
+  );
+}
+
+function TriStateSegmented({
+  baseValue,
+  overrideValue,
+  disabled,
+  onChange,
+}: {
+  baseValue: boolean;
+  overrideValue: boolean | undefined;
+  disabled?: boolean;
+  onChange: (next: boolean | undefined) => void;
+}) {
+  return (
+    <div
+      className="inline-flex items-center rounded-lg border border-border/70 bg-muted/30 p-0.5 shrink-0"
+      onClick={(e) => e.stopPropagation()}
+    >
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange(undefined)}
+        title={`Heredar del rol (${baseValue ? "Activo" : "Inactivo"})`}
+        className={cn(
+          "px-1.5 py-0.5 rounded-md text-[10px] font-bold flex items-center gap-1 transition-all cursor-pointer disabled:opacity-50",
+          overrideValue === undefined
+            ? "bg-background text-foreground shadow-2xs border border-border/60"
+            : "text-muted-foreground hover:text-foreground"
+        )}
+      >
+        <span
+          className={cn(
+            "h-1.5 w-1.5 rounded-full",
+            baseValue ? "bg-emerald-500" : "bg-muted-foreground/45"
+          )}
+        />
+        <span>Rol</span>
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange(true)}
+        title="Permitir personalmente siempre"
+        className={cn(
+          "px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50",
+          overrideValue === true
+            ? "bg-emerald-600 text-white shadow-2xs"
+            : "text-muted-foreground hover:text-emerald-500"
+        )}
+      >
+        +Sí
+      </button>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => onChange(false)}
+        title="Bloquear personalmente siempre"
+        className={cn(
+          "px-1.5 py-0.5 rounded-md text-[10px] font-bold transition-all cursor-pointer disabled:opacity-50",
+          overrideValue === false
+            ? "bg-rose-600 text-white shadow-2xs"
+            : "text-muted-foreground hover:text-rose-500"
+        )}
+      >
+        −No
+      </button>
+    </div>
+  );
+}
+
 export function GroupPermissionsManager({ isSuperadmin }: { isSuperadmin?: boolean }) {
   const [groups, setGroups] = React.useState<PermissionGroup[]>([]);
   const [agents, setAgents] = React.useState<AgentItem[]>([]);
+  const [userOverrides, setUserOverrides] = React.useState<UserPermissionOverridesMap>({});
+
+  const [scopeMode, setScopeMode] = React.useState<"roles" | "personal">("roles");
   const [selectedGroupId, setSelectedGroupId] = React.useState<string>("admin");
+  const [selectedAgentEmail, setSelectedAgentEmail] = React.useState<string>("");
+
   const [loading, setLoading] = React.useState(true);
   const [saving, setSaving] = React.useState(false);
+  const [hasUnsavedChanges, setHasUnsavedChanges] = React.useState(false);
+
   const [assigningAgent, setAssigningAgent] = React.useState<string>("");
+  const [showMembersPanel, setShowMembersPanel] = React.useState<boolean>(false);
   const [expandedModules, setExpandedModules] = React.useState<Record<string, boolean>>({});
+  const [searchQuery, setSearchQuery] = React.useState("");
+  const [personSearch, setPersonSearch] = React.useState("");
+  const [filterMode, setFilterMode] = React.useState<"all" | "active" | "overrides">("all");
 
   // Crear nuevo grupo
   const [isCreating, setIsCreating] = React.useState(false);
@@ -215,119 +412,329 @@ export function GroupPermissionsManager({ isSuperadmin }: { isSuperadmin?: boole
   const loadData = React.useCallback(async () => {
     setLoading(true);
     try {
-      const res = await fetch("/api/admin/permission-groups");
+      const res = await fetch("/api/admin/permission-groups", { cache: "no-store" });
       if (!res.ok) throw new Error("Error al cargar datos");
       const data = await res.json();
       if (data.groups && Array.isArray(data.groups)) {
         setGroups(data.groups);
-        if (!selectedGroupId && data.groups[0]) {
-          setSelectedGroupId(data.groups[0].id);
-        }
+        setSelectedGroupId((prev) =>
+          prev && data.groups.some((g: PermissionGroup) => g.id === prev)
+            ? prev
+            : data.groups[0]?.id || "admin"
+        );
+      }
+      if (data.userOverrides && typeof data.userOverrides === "object") {
+        setUserOverrides(data.userOverrides);
       }
       if (data.agents && Array.isArray(data.agents)) {
         setAgents(data.agents);
+        const humans = data.agents.filter(isHumanAgent);
+        const defaultPerson = humans.find((a: AgentItem) => a.rol !== "superadmin") || humans[0];
+        if (defaultPerson?.email) {
+          setSelectedAgentEmail((prev) => prev || normalizePermissionEmail(defaultPerson.email));
+        }
       }
+      setHasUnsavedChanges(false);
     } catch (e: any) {
       toast.error("Error cargando permisos", { description: e.message });
     } finally {
       setLoading(false);
     }
-  }, [selectedGroupId]);
+  }, []);
 
   React.useEffect(() => {
     loadData();
   }, [loadData]);
 
-  const selectedGroup = groups.find(g => g.id === selectedGroupId) || groups[0];
-  const groupMembers = agents.filter(a => a.rol === selectedGroup?.id);
-  const availableAgents = agents.filter(a => a.rol !== selectedGroup?.id);
+  const humanAgents = React.useMemo(
+    () =>
+      agents
+        .filter(isHumanAgent)
+        .sort((a, b) => getAgentDisplayName(a).localeCompare(getAgentDisplayName(b), "es")),
+    [agents]
+  );
+
+  const selectedGroup = groups.find((g) => g.id === selectedGroupId) || groups[0];
+  const groupMembers = React.useMemo(
+    () => humanAgents.filter((a) => a.rol === selectedGroup?.id),
+    [humanAgents, selectedGroup?.id]
+  );
+  const availableAgents = React.useMemo(
+    () => humanAgents.filter((a) => a.rol !== selectedGroup?.id),
+    [humanAgents, selectedGroup?.id]
+  );
+
+  const selectedAgent = React.useMemo(() => {
+    const norm = normalizePermissionEmail(selectedAgentEmail);
+    return humanAgents.find((a) => normalizePermissionEmail(a.email) === norm) || humanAgents[0] || null;
+  }, [humanAgents, selectedAgentEmail]);
+
+  const selectedAgentEmailNorm = normalizePermissionEmail(selectedAgent?.email);
+  const selectedAgentBaseGroup = React.useMemo(() => {
+    if (!selectedAgent) return groups[0];
+    return groups.find((g) => g.id === selectedAgent.rol) || groups.find((g) => g.id === "tecnico") || groups[0];
+  }, [groups, selectedAgent]);
+
+  const selectedAgentOverride = selectedAgentEmailNorm ? userOverrides[selectedAgentEmailNorm] : undefined;
+  const selectedAgentEffectivePerms = React.useMemo(() => {
+    if (!selectedAgentBaseGroup) return null;
+    if (selectedAgent?.rol === "superadmin") return selectedAgentBaseGroup.permissions;
+    return resolveHybridPermissions(selectedAgentBaseGroup.permissions, selectedAgentOverride);
+  }, [selectedAgent?.rol, selectedAgentBaseGroup, selectedAgentOverride]);
+
+  const totalPeopleWithOverrides = React.useMemo(
+    () => Object.values(userOverrides).filter((ov) => countUserOverrides(ov) > 0).length,
+    [userOverrides]
+  );
+
+  const filteredAgentsList = React.useMemo(() => {
+    const q = personSearch.trim().toLowerCase();
+    if (!q) return humanAgents;
+    return humanAgents.filter((a) => {
+      const name = getAgentDisplayName(a).toLowerCase();
+      return name.includes(q) || a.email.toLowerCase().includes(q) || String(a.rol || "").toLowerCase().includes(q);
+    });
+  }, [humanAgents, personSearch]);
+
+  const isEditingLocked =
+    scopeMode === "roles"
+      ? selectedGroup?.id === "superadmin"
+      : selectedAgent?.rol === "superadmin";
 
   function toggleAccordion(moduleKey: string) {
-    setExpandedModules(prev => ({ ...prev, [moduleKey]: !prev[moduleKey] }));
+    setExpandedModules((prev) => ({ ...prev, [moduleKey]: !prev[moduleKey] }));
   }
 
-  function togglePerm(moduleKey: keyof PermissionGroup["permissions"], actionKey: "view" | "edit" | "create" | "delete") {
+  function setAllExpanded(open: boolean) {
+    const next: Record<string, boolean> = {};
+    if (open) {
+      COMPLETE_MODULE_DEFINITIONS.forEach((m) => {
+        next[m.key] = true;
+      });
+    }
+    setExpandedModules(next);
+  }
+
+  // ── Mutadores para Modo ROL / GRUPO ──
+  function toggleGroupPerm(moduleKey: ModuleKey, actionKey: PermissionActionKey) {
     if (!selectedGroup) return;
     if (selectedGroup.id === "superadmin") {
       toast.warning("El grupo Superadmin cuenta con acceso total fijo.");
       return;
     }
 
-    setGroups(prev => prev.map(g => {
-      if (g.id !== selectedGroup.id) return g;
-      const currentModule = { ...(g.permissions[moduleKey] || { view: false, edit: false, create: false, delete: false, subcategories: {} }) };
-      currentModule[actionKey] = !currentModule[actionKey];
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.id !== selectedGroup.id) return g;
+        const currentModule = {
+          ...(g.permissions[moduleKey] || { view: false, edit: false, create: false, delete: false, subcategories: {} }),
+        };
+        currentModule[actionKey] = !currentModule[actionKey];
 
-      if (actionKey === "view") {
-        if (!currentModule.view) {
-          currentModule.edit = false;
-          currentModule.create = false;
-          currentModule.delete = false;
-          const subs = { ...(currentModule.subcategories || {}) };
-          Object.keys(subs).forEach(k => subs[k] = false);
-          currentModule.subcategories = subs;
-        } else {
-          const modDef = COMPLETE_MODULE_DEFINITIONS.find(m => m.key === moduleKey);
-          const subs = { ...(currentModule.subcategories || {}) };
-          modDef?.subcategories.forEach(s => subs[s.key] = true);
-          currentModule.subcategories = subs;
+        if (actionKey === "view") {
+          if (!currentModule.view) {
+            currentModule.edit = false;
+            currentModule.create = false;
+            currentModule.delete = false;
+            const subs = { ...(currentModule.subcategories || {}) };
+            Object.keys(subs).forEach((k) => {
+              subs[k] = false;
+            });
+            currentModule.subcategories = subs;
+          } else {
+            const modDef = COMPLETE_MODULE_DEFINITIONS.find((m) => m.key === moduleKey);
+            const subs = { ...(currentModule.subcategories || {}) };
+            modDef?.subcategories.forEach((s) => {
+              subs[s.key] = true;
+            });
+            currentModule.subcategories = subs;
+          }
+        }
+
+        if (actionKey !== "view" && currentModule[actionKey]) {
+          currentModule.view = true;
+        }
+
+        return {
+          ...g,
+          permissions: {
+            ...g.permissions,
+            [moduleKey]: currentModule,
+          },
+        };
+      })
+    );
+    setHasUnsavedChanges(true);
+  }
+
+  function toggleGroupSubcategory(moduleKey: ModuleKey, subKey: string) {
+    if (!selectedGroup) return;
+    if (selectedGroup.id === "superadmin") {
+      toast.warning("El grupo Superadmin cuenta con acceso total fijo.");
+      return;
+    }
+
+    setGroups((prev) =>
+      prev.map((g) => {
+        if (g.id !== selectedGroup.id) return g;
+        const currentModule = {
+          ...(g.permissions[moduleKey] || { view: false, edit: false, create: false, delete: false, subcategories: {} }),
+        };
+        const currentSubs = { ...(currentModule.subcategories || {}) };
+        currentSubs[subKey] = !currentSubs[subKey];
+        currentModule.subcategories = currentSubs;
+
+        if (Object.values(currentSubs).some(Boolean)) {
+          currentModule.view = true;
+        }
+
+        return {
+          ...g,
+          permissions: {
+            ...g.permissions,
+            [moduleKey]: currentModule,
+          },
+        };
+      })
+    );
+    setHasUnsavedChanges(true);
+  }
+
+  // ── Mutadores para Modo PERSONAL (HÍBRIDO) ──
+  function setPersonalActionOverride(moduleKey: ModuleKey, actionKey: PermissionActionKey, value: boolean | undefined) {
+    if (!selectedAgentEmailNorm || !selectedAgentBaseGroup) return;
+    if (selectedAgent?.rol === "superadmin") {
+      toast.warning("Un Superadmin tiene acceso total protegido.");
+      return;
+    }
+
+    const baseMod = selectedAgentBaseGroup.permissions[moduleKey];
+    const baseVal = Boolean(baseMod?.[actionKey]);
+    const normalizedVal = value === baseVal ? undefined : value;
+
+    setUserOverrides((prev) => {
+      const next = { ...prev };
+      const curUser = { ...(next[selectedAgentEmailNorm] || {}) };
+      const curPerms = { ...(curUser.permissions || {}) };
+      const curMod = { ...(curPerms[moduleKey] || {}) };
+
+      if (normalizedVal === undefined) {
+        delete curMod[actionKey];
+      } else {
+        curMod[actionKey] = normalizedVal;
+        if (actionKey !== "view" && normalizedVal === true && baseMod?.view === false && curMod.view === undefined) {
+          curMod.view = true;
         }
       }
 
-      if (actionKey !== "view" && currentModule[actionKey]) {
-        currentModule.view = true;
+      const hasSubs = Boolean(curMod.subcategories && Object.keys(curMod.subcategories).length > 0);
+      if (
+        curMod.view === undefined &&
+        curMod.edit === undefined &&
+        curMod.create === undefined &&
+        curMod.delete === undefined &&
+        !hasSubs
+      ) {
+        delete curPerms[moduleKey];
+      } else {
+        curPerms[moduleKey] = curMod;
       }
 
-      return {
-        ...g,
-        permissions: {
-          ...g.permissions,
-          [moduleKey]: currentModule,
-        },
-      };
-    }));
+      if (Object.keys(curPerms).length === 0) {
+        delete next[selectedAgentEmailNorm];
+      } else {
+        next[selectedAgentEmailNorm] = { ...curUser, permissions: curPerms, updatedAt: new Date().toISOString() };
+      }
+      return next;
+    });
+    setHasUnsavedChanges(true);
   }
 
-  function toggleSubcategory(moduleKey: keyof PermissionGroup["permissions"], subKey: string) {
-    if (!selectedGroup) return;
-    if (selectedGroup.id === "superadmin") {
-      toast.warning("El grupo Superadmin cuenta con acceso total fijo.");
+  function cyclePersonalActionOverride(moduleKey: ModuleKey, actionKey: PermissionActionKey) {
+    if (!selectedAgentBaseGroup) return;
+    const baseVal = Boolean(selectedAgentBaseGroup.permissions[moduleKey]?.[actionKey]);
+    const curOverride = selectedAgentOverride?.permissions?.[moduleKey]?.[actionKey];
+    // 1 clic -> excepción contraria al rol; 2do clic -> vuelve a Heredar del rol
+    const nextVal = curOverride === undefined ? !baseVal : undefined;
+    setPersonalActionOverride(moduleKey, actionKey, nextVal);
+  }
+
+  function setPersonalSubcategoryOverride(moduleKey: ModuleKey, subKey: string, value: boolean | undefined) {
+    if (!selectedAgentEmailNorm || !selectedAgentBaseGroup) return;
+    if (selectedAgent?.rol === "superadmin") {
+      toast.warning("Un Superadmin tiene acceso total protegido.");
       return;
     }
 
-    setGroups(prev => prev.map(g => {
-      if (g.id !== selectedGroup.id) return g;
-      const currentModule = { ...(g.permissions[moduleKey] || { view: false, edit: false, create: false, delete: false, subcategories: {} }) };
-      const currentSubs = { ...(currentModule.subcategories || {}) };
-      
-      currentSubs[subKey] = !currentSubs[subKey];
-      currentModule.subcategories = currentSubs;
+    const baseMod = selectedAgentBaseGroup.permissions[moduleKey];
+    const baseSub = baseMod?.subcategories?.[subKey] ?? Boolean(baseMod?.view);
+    const normalizedVal = value === baseSub ? undefined : value;
 
-      const hasAnySub = Object.values(currentSubs).some(Boolean);
-      if (hasAnySub) {
-        currentModule.view = true;
+    setUserOverrides((prev) => {
+      const next = { ...prev };
+      const curUser = { ...(next[selectedAgentEmailNorm] || {}) };
+      const curPerms = { ...(curUser.permissions || {}) };
+      const curMod = { ...(curPerms[moduleKey] || {}) };
+      const curSubs = { ...(curMod.subcategories || {}) };
+
+      if (normalizedVal === undefined) {
+        delete curSubs[subKey];
+      } else {
+        curSubs[subKey] = normalizedVal;
       }
 
-      return {
-        ...g,
-        permissions: {
-          ...g.permissions,
-          [moduleKey]: currentModule,
-        },
-      };
-    }));
+      if (Object.keys(curSubs).length > 0) {
+        curMod.subcategories = curSubs;
+      } else {
+        delete curMod.subcategories;
+      }
+
+      if (
+        curMod.view === undefined &&
+        curMod.edit === undefined &&
+        curMod.create === undefined &&
+        curMod.delete === undefined &&
+        !curMod.subcategories
+      ) {
+        delete curPerms[moduleKey];
+      } else {
+        curPerms[moduleKey] = curMod;
+      }
+
+      if (Object.keys(curPerms).length === 0) {
+        delete next[selectedAgentEmailNorm];
+      } else {
+        next[selectedAgentEmailNorm] = { ...curUser, permissions: curPerms, updatedAt: new Date().toISOString() };
+      }
+      return next;
+    });
+    setHasUnsavedChanges(true);
   }
 
-  async function handleSavePermissions() {
+  function resetSelectedAgentOverrides() {
+    if (!selectedAgentEmailNorm) return;
+    setUserOverrides((prev) => {
+      const next = { ...prev };
+      delete next[selectedAgentEmailNorm];
+      return next;
+    });
+    setHasUnsavedChanges(true);
+    toast.info("Excepciones personales limpiadas (recuerda Guardar Cambios)");
+  }
+
+  async function handleSaveAll() {
     setSaving(true);
     try {
       const res = await fetch("/api/admin/permission-groups", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ groups }),
+        body: JSON.stringify({ groups, userOverrides }),
       });
-      if (!res.ok) throw new Error("Error al guardar cambios");
-      toast.success("Matriz completa de categorías y subcategorías guardada con éxito");
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.error || "Error al guardar cambios");
+      if (data.userOverrides) setUserOverrides(data.userOverrides);
+      setHasUnsavedChanges(false);
+      toast.success("Matriz híbrida de roles y permisos personales guardada");
     } catch (e: any) {
       toast.error("Error al guardar", { description: e.message });
     } finally {
@@ -340,13 +747,17 @@ export function GroupPermissionsManager({ isSuperadmin }: { isSuperadmin?: boole
       toast.error("El nombre del grupo es obligatorio");
       return;
     }
-    const newId = newGroupName.toLowerCase().replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-") + "-" + Date.now().toString().slice(-4);
-    
-    // Plantilla inicial para nuevo grupo
+    const newId =
+      newGroupName.toLowerCase().replace(/[^a-z0-9]/g, "-").replace(/-+/g, "-") +
+      "-" +
+      Date.now().toString().slice(-4);
+
     const initialPermissions: any = {};
-    COMPLETE_MODULE_DEFINITIONS.forEach(m => {
+    COMPLETE_MODULE_DEFINITIONS.forEach((m) => {
       const subs: Record<string, boolean> = {};
-      m.subcategories.forEach(s => subs[s.key] = false);
+      m.subcategories.forEach((s) => {
+        subs[s.key] = false;
+      });
       initialPermissions[m.key] = {
         view: false,
         edit: false,
@@ -364,11 +775,13 @@ export function GroupPermissionsManager({ isSuperadmin }: { isSuperadmin?: boole
       permissions: initialPermissions,
     };
 
-    setGroups(prev => [...prev, newGroup]);
+    setGroups((prev) => [...prev, newGroup]);
     setSelectedGroupId(newId);
+    setScopeMode("roles");
     setIsCreating(false);
     setNewGroupName("");
     setNewGroupDesc("");
+    setHasUnsavedChanges(true);
     toast.success(`Grupo "${newGroup.name}" creado`);
   }
 
@@ -377,11 +790,12 @@ export function GroupPermissionsManager({ isSuperadmin }: { isSuperadmin?: boole
       toast.error("No se pueden eliminar los roles base del sistema");
       return;
     }
-    setGroups(prev => prev.filter(g => g.id !== id));
+    setGroups((prev) => prev.filter((g) => g.id !== id));
     if (selectedGroupId === id) {
       setSelectedGroupId("admin");
     }
-    toast.success("Grupo eliminado");
+    setHasUnsavedChanges(true);
+    toast.success("Grupo eliminado (recuerda guardar)");
   }
 
   async function handleAssignMember(emailToAssign: string, targetGroupId: string) {
@@ -393,336 +807,778 @@ export function GroupPermissionsManager({ isSuperadmin }: { isSuperadmin?: boole
         body: JSON.stringify({ email: emailToAssign, groupId: targetGroupId }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Error al asignar miembro");
+      if (!res.ok) throw new Error(data.error || "Error al asignar rol");
 
-      setAgents(prev => prev.map(a => a.email === emailToAssign ? { ...a, rol: targetGroupId } : a));
+      const targetLower = normalizePermissionEmail(emailToAssign);
+      setAgents((prev) =>
+        prev.map((a) => (normalizePermissionEmail(a.email) === targetLower ? { ...a, rol: targetGroupId } : a))
+      );
       setAssigningAgent("");
-      toast.success("Miembro asignado correctamente al grupo");
+      const roleLabel = groups.find((g) => g.id === targetGroupId)?.name || targetGroupId;
+      toast.success(`Rol actualizado a ${roleLabel}`);
     } catch (e: any) {
-      toast.error("Error al asignar miembro", { description: e.message });
+      toast.error("Error al asignar rol", { description: e.message });
     }
   }
 
+  // Cálculo filtrado de módulos y subcategorías según búsqueda + modo de filtro
+  const qNorm = searchQuery.trim().toLowerCase();
+  const activePermissionsSource =
+    scopeMode === "roles" ? selectedGroup?.permissions : selectedAgentEffectivePerms;
+
+  const visibleModules = React.useMemo(() => {
+    if (!activePermissionsSource) return [];
+
+    return COMPLETE_MODULE_DEFINITIONS.map((mod) => {
+      const modPerms = activePermissionsSource[mod.key] || {
+        view: false,
+        edit: false,
+        create: false,
+        delete: false,
+        subcategories: {},
+      };
+      const baseMod = selectedAgentBaseGroup?.permissions[mod.key];
+      const ovMod = selectedAgentOverride?.permissions?.[mod.key];
+
+      const moduleMatchesText =
+        !qNorm ||
+        mod.label.toLowerCase().includes(qNorm) ||
+        mod.desc.toLowerCase().includes(qNorm);
+
+      const matchingSubs = mod.subcategories.filter((sub) => {
+        const subEffective = modPerms.subcategories?.[sub.key] ?? modPerms.view;
+        const subOv = ovMod?.subcategories?.[sub.key];
+        if (filterMode === "active" && !subEffective) return false;
+        if (filterMode === "overrides" && scopeMode === "personal" && subOv === undefined) return false;
+        if (!qNorm || moduleMatchesText) return true;
+        return sub.label.toLowerCase().includes(qNorm) || sub.desc.toLowerCase().includes(qNorm);
+      });
+
+      const hasActionOverride =
+        ovMod &&
+        (ovMod.view !== undefined ||
+          ovMod.edit !== undefined ||
+          ovMod.create !== undefined ||
+          ovMod.delete !== undefined);
+
+      const modActiveCount = mod.subcategories.filter(
+        (s) => modPerms.subcategories?.[s.key] ?? modPerms.view
+      ).length;
+
+      let plusCount = 0;
+      let minusCount = 0;
+      if (scopeMode === "personal" && ovMod) {
+        for (const ak of ["view", "edit", "create", "delete"] as PermissionActionKey[]) {
+          if (ovMod[ak] === true) plusCount++;
+          if (ovMod[ak] === false) minusCount++;
+        }
+        if (ovMod.subcategories) {
+          for (const v of Object.values(ovMod.subcategories)) {
+            if (v === true) plusCount++;
+            if (v === false) minusCount++;
+          }
+        }
+      }
+
+      if (qNorm && !moduleMatchesText && matchingSubs.length === 0) return null;
+      if (filterMode === "active" && !modPerms.view && modActiveCount === 0) return null;
+      if (filterMode === "overrides" && scopeMode === "personal" && !hasActionOverride && matchingSubs.length === 0) {
+        return null;
+      }
+
+      return {
+        mod,
+        modPerms,
+        baseMod,
+        ovMod,
+        subsToRender: matchingSubs,
+        modActiveCount,
+        plusCount,
+        minusCount,
+      };
+    }).filter(Boolean) as Array<{
+      mod: ModuleDef;
+      modPerms: PermissionGroup["permissions"][ModuleKey];
+      baseMod?: PermissionGroup["permissions"][ModuleKey];
+      ovMod?: { view?: boolean; edit?: boolean; create?: boolean; delete?: boolean; subcategories?: Record<string, boolean> };
+      subsToRender: SubcategoryDef[];
+      modActiveCount: number;
+      plusCount: number;
+      minusCount: number;
+    }>;
+  }, [activePermissionsSource, selectedAgentBaseGroup, selectedAgentOverride, qNorm, filterMode, scopeMode]);
+
+  const personalStats = React.useMemo(() => {
+    if (scopeMode !== "personal" || !selectedAgentEffectivePerms || !selectedAgentBaseGroup) {
+      return { activeSubs: 0, totalSubs: 0, grants: 0, blocks: 0 };
+    }
+    let activeSubs = 0;
+    let totalSubs = 0;
+    let grants = 0;
+    let blocks = 0;
+    for (const mod of COMPLETE_MODULE_DEFINITIONS) {
+      const eff = selectedAgentEffectivePerms[mod.key];
+      const ov = selectedAgentOverride?.permissions?.[mod.key];
+      totalSubs += mod.subcategories.length;
+      for (const s of mod.subcategories) {
+        if (eff?.subcategories?.[s.key] ?? eff?.view) activeSubs++;
+      }
+      if (ov) {
+        for (const ak of ["view", "edit", "create", "delete"] as PermissionActionKey[]) {
+          if (ov[ak] === true) grants++;
+          if (ov[ak] === false) blocks++;
+        }
+        if (ov.subcategories) {
+          for (const v of Object.values(ov.subcategories)) {
+            if (v === true) grants++;
+            if (v === false) blocks++;
+          }
+        }
+      }
+    }
+    return { activeSubs, totalSubs, grants, blocks };
+  }, [scopeMode, selectedAgentEffectivePerms, selectedAgentBaseGroup, selectedAgentOverride]);
+
   if (loading) {
     return (
-      <div className="py-20 text-center text-muted-foreground flex flex-col items-center justify-center gap-2">
-        <Loader2 className="h-6 w-6 animate-spin text-brand-500" />
-        <p className="text-xs font-semibold">Cargando todas las categorías y subcategorías...</p>
+      <div className="py-16 text-center text-muted-foreground flex flex-col items-center justify-center gap-2">
+        <Loader2 className="h-5 w-5 animate-spin text-brand-500" />
+        <p className="text-xs font-semibold">Cargando matriz híbrida de roles y permisos...</p>
       </div>
     );
   }
 
   return (
-    <div className="p-6 space-y-6 animate-in fade-in-50 duration-150">
-      {/* Header con botón Guardar */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-border/60 pb-4">
-        <div>
-          <h3 className="text-base font-black text-foreground flex items-center gap-2">
-            <Shield className="h-4 w-4 text-brand-500" /> Matriz Completa de Categorías y Subcategorías
-          </h3>
-          <p className="text-xs text-muted-foreground">
-            Gestione grupos, asigne técnicos y controle la visibilidad y permisos de cada sección y subsección.
-          </p>
+    <div className="p-3 sm:p-5 space-y-4 animate-in fade-in-50 duration-150">
+      {/* ── BARRA SUPERIOR COMPACTA ── */}
+      <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 pb-3 border-b border-border/60">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <div className="h-9 w-9 rounded-xl bg-brand-600/12 border border-brand-500/25 text-brand-500 grid place-items-center shrink-0">
+            <Shield className="h-4 w-4" />
+          </div>
+          <div className="min-w-0">
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-sm sm:text-base font-black text-foreground tracking-tight">
+                Matriz Híbrida de Roles y Permisos
+              </h3>
+              <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-violet-500/10 text-violet-400 border border-violet-500/25">
+                <Sparkles className="h-2.5 w-2.5" /> Rol + Excepciones Personales
+              </span>
+            </div>
+            <p className="text-[11px] text-muted-foreground truncate">
+              Define permisos base por rol o sobrescribe accesos puntuales por persona sin duplicar grupos.
+            </p>
+          </div>
         </div>
 
-        <button
-          onClick={handleSavePermissions}
-          disabled={saving}
-          className="flex items-center gap-2 px-4 py-2 bg-brand-600 hover:bg-brand-700 text-white rounded-xl text-xs font-bold transition-all shadow-md shadow-brand-600/20 disabled:opacity-50"
-        >
-          {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
-          {saving ? "Guardando..." : "Guardar Permisos"}
-        </button>
-      </div>
-
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-        {/* ── COLUMNA IZQUIERDA: LISTA DE GRUPOS ── */}
-        <div className="lg:col-span-4 space-y-3">
-          <div className="flex items-center justify-between">
-            <span className="text-[11px] font-black uppercase tracking-wider text-muted-foreground">Grupos Disponibles</span>
+        <div className="flex flex-wrap items-center gap-2 shrink-0">
+          {/* Selector de Alcance */}
+          <div className="inline-flex items-center rounded-xl bg-muted/40 border border-border/70 p-0.5">
             <button
-              onClick={() => setIsCreating(true)}
-              className="flex items-center gap-1 text-xs font-bold text-brand-500 hover:text-brand-400 transition-colors"
+              type="button"
+              onClick={() => {
+                setScopeMode("roles");
+                if (filterMode === "overrides") setFilterMode("all");
+              }}
+              className={cn(
+                "px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer",
+                scopeMode === "roles"
+                  ? "bg-background text-foreground shadow-2xs border border-border/60"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
             >
-              <Plus className="h-3.5 w-3.5" /> Nuevo Grupo
+              <ShieldCheck className="h-3.5 w-3.5 text-brand-500" />
+              <span>Por Rol</span>
+              <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-muted text-muted-foreground font-semibold">
+                {groups.length}
+              </span>
+            </button>
+            <button
+              type="button"
+              onClick={() => setScopeMode("personal")}
+              className={cn(
+                "px-3 py-1.5 rounded-lg text-xs font-bold flex items-center gap-1.5 transition-all cursor-pointer",
+                scopeMode === "personal"
+                  ? "bg-background text-foreground shadow-2xs border border-border/60"
+                  : "text-muted-foreground hover:text-foreground"
+              )}
+            >
+              <UserCog className="h-3.5 w-3.5 text-violet-400" />
+              <span>Personal</span>
+              {totalPeopleWithOverrides > 0 && (
+                <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-violet-500/20 text-violet-400 font-bold">
+                  {totalPeopleWithOverrides}
+                </span>
+              )}
             </button>
           </div>
 
-          <div className="space-y-2">
-            {groups.map((group) => {
-              const isSelected = group.id === selectedGroupId;
-              const isSys = group.isSystem;
-              const count = agents.filter(a => a.rol === group.id).length;
+          <button
+            type="button"
+            onClick={handleSaveAll}
+            disabled={saving}
+            className={cn(
+              "flex items-center gap-1.5 px-3.5 py-2 rounded-xl text-xs font-bold transition-all shadow-sm cursor-pointer disabled:opacity-50",
+              hasUnsavedChanges
+                ? "bg-amber-600 hover:bg-amber-500 text-white ring-2 ring-amber-500/30"
+                : "bg-brand-600 hover:bg-brand-700 text-white"
+            )}
+          >
+            {saving ? <Loader2 className="h-3.5 w-3.5 animate-spin" /> : <Save className="h-3.5 w-3.5" />}
+            <span>{saving ? "Guardando..." : hasUnsavedChanges ? "Guardar Cambios *" : "Guardar"}</span>
+          </button>
+        </div>
+      </div>
 
-              return (
-                <div
-                  key={group.id}
-                  onClick={() => setSelectedGroupId(group.id)}
-                  className={cn(
-                    "p-3 rounded-xl border text-left cursor-pointer transition-all flex items-start justify-between gap-2 group",
-                    isSelected
-                      ? "bg-brand-600/10 border-brand-500/40 ring-1 ring-brand-500/20 shadow-sm"
-                      : "bg-muted/30 border-border/50 hover:bg-muted/60"
-                  )}
-                >
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center gap-2">
-                      <p className={cn("text-xs font-bold truncate", isSelected ? "text-brand-400" : "text-foreground")}>
-                        {group.name}
-                      </p>
-                      <span className="text-[10px] px-2 py-0.5 rounded-full bg-muted text-muted-foreground font-semibold shrink-0">
-                        {count} {count === 1 ? "miembro" : "miembros"}
-                      </span>
-                    </div>
-                    <p className="text-[10px] text-muted-foreground mt-1 line-clamp-1">{group.description}</p>
-                  </div>
-
-                  {!isSys && (
-                    <button
-                      onClick={(e) => { e.stopPropagation(); handleDeleteGroup(group.id); }}
-                      className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-red-500/10 text-muted-foreground hover:text-red-500 transition-all shrink-0"
-                      title="Eliminar grupo"
-                    >
-                      <Trash2 className="h-3.5 w-3.5" />
-                    </button>
-                  )}
-                </div>
-              );
-            })}
-          </div>
-
-          {/* Formulario Inline para Crear Grupo */}
-          {isCreating && (
-            <div className="p-3.5 rounded-xl border border-brand-500/30 bg-background/80 space-y-2.5 animate-in fade-in-50">
-              <p className="text-xs font-bold text-foreground">Crear Nuevo Grupo</p>
-              <input
-                type="text"
-                placeholder="Nombre del grupo (ej: Facturación / Supervisión)"
-                value={newGroupName}
-                onChange={(e) => setNewGroupName(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-brand-500"
-              />
-              <input
-                type="text"
-                placeholder="Descripción del grupo"
-                value={newGroupDesc}
-                onChange={(e) => setNewGroupDesc(e.target.value)}
-                className="w-full px-3 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none focus:ring-1 focus:ring-brand-500"
-              />
-              <div className="flex items-center justify-end gap-2 pt-1">
+      {/* ── ÁREA DE TRABAJO COMPACTA (3 + 9 COLS) ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        {/* ── COLUMNA IZQUIERDA: SELECTOR DE ROLES O COLABORADORES ── */}
+        <aside className="lg:col-span-3 space-y-2.5 lg:sticky lg:top-3">
+          {scopeMode === "roles" ? (
+            <>
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                  Roles y Grupos
+                </span>
                 <button
-                  onClick={() => setIsCreating(false)}
-                  className="px-2.5 py-1 text-xs text-muted-foreground hover:text-foreground"
+                  type="button"
+                  onClick={() => setIsCreating((v) => !v)}
+                  className="inline-flex items-center gap-1 text-[11px] font-bold text-brand-500 hover:text-brand-400 transition-colors cursor-pointer"
                 >
-                  Cancelar
-                </button>
-                <button
-                  onClick={handleCreateGroup}
-                  className="px-3 py-1 text-xs font-bold rounded-lg bg-brand-600 text-white hover:bg-brand-700 shadow-sm"
-                >
-                  Crear
+                  <Plus className="h-3 w-3" /> Nuevo
                 </button>
               </div>
-            </div>
-          )}
-        </div>
 
-        {/* ── COLUMNA DERECHA: GESTIÓN DE MIEMBROS Y MATRIZ CON SUBCATEGORÍAS ── */}
-        <div className="lg:col-span-8 space-y-6">
-          {selectedGroup && (
-            <div className="space-y-6">
-              
-              {/* ── SECCIÓN 1: MIEMBROS ASIGNADOS AL GRUPO ── */}
-              <div className="rounded-2xl border border-border/60 bg-muted/20 p-5 space-y-4">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-border/40 pb-3">
-                  <div className="flex items-center gap-2.5">
-                    <div className="h-7 w-7 rounded-lg bg-brand-500/10 text-brand-500 grid place-items-center shrink-0">
-                      <Users className="h-3.5 w-3.5" />
-                    </div>
-                    <div>
-                      <h4 className="text-xs font-black uppercase tracking-wider text-foreground">
-                        Miembros en <span className="text-brand-400">{selectedGroup.name}</span> ({groupMembers.length})
-                      </h4>
-                      <p className="text-[10px] text-muted-foreground">Técnicos que heredan automáticamente estos permisos</p>
-                    </div>
-                  </div>
-
-                  {/* Asignar nuevo miembro */}
-                  <div className="flex items-center gap-2">
-                    <select
-                      value={assigningAgent}
-                      onChange={(e) => setAssigningAgent(e.target.value)}
-                      className="px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background text-foreground focus:outline-none"
-                    >
-                      <option value="">+ Seleccionar técnico para agregar...</option>
-                      {availableAgents.map(a => (
-                        <option key={a.email} value={a.email}>
-                          {[a.nombre, a.apellido].filter(Boolean).join(" ") || a.email} ({a.rol})
-                        </option>
-                      ))}
-                    </select>
+              {isCreating && (
+                <div className="p-2.5 rounded-xl border border-brand-500/35 bg-card space-y-2 animate-in fade-in-50">
+                  <input
+                    type="text"
+                    placeholder="Nombre (ej: Garantías / N2)"
+                    value={newGroupName}
+                    onChange={(e) => setNewGroupName(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  />
+                  <input
+                    type="text"
+                    placeholder="Descripción breve"
+                    value={newGroupDesc}
+                    onChange={(e) => setNewGroupDesc(e.target.value)}
+                    className="w-full px-2.5 py-1.5 text-xs rounded-lg border border-border bg-background focus:outline-none focus:ring-1 focus:ring-brand-500"
+                  />
+                  <div className="flex items-center justify-end gap-1.5">
                     <button
-                      onClick={() => handleAssignMember(assigningAgent, selectedGroup.id)}
-                      disabled={!assigningAgent}
-                      className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-xs font-bold transition-all disabled:opacity-40"
+                      type="button"
+                      onClick={() => setIsCreating(false)}
+                      className="px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground cursor-pointer"
                     >
-                      <UserPlus className="h-3.5 w-3.5" /> Asignar
+                      Cancelar
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleCreateGroup}
+                      className="px-2.5 py-1 text-[11px] font-bold rounded-lg bg-brand-600 text-white hover:bg-brand-700 cursor-pointer"
+                    >
+                      Crear
                     </button>
                   </div>
                 </div>
+              )}
 
-                {/* Lista de Chips de Miembros */}
-                <div className="flex flex-wrap gap-2">
-                  {groupMembers.map(member => {
-                    const name = [member.nombre, member.apellido].filter(Boolean).join(" ") || member.email;
-                    const isProtected = member.rol === "superadmin" && !isSuperadmin;
-
-                    return (
-                      <div
-                        key={member.email}
-                        className="flex items-center gap-2 px-3 py-1.5 rounded-xl border border-border/60 bg-background text-xs font-medium group"
-                      >
-                        <div className="h-5 w-5 rounded-full bg-brand-500/20 text-brand-400 grid place-items-center text-[10px] font-bold shrink-0">
-                          {name.substring(0, 2).toUpperCase()}
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5">
+                {groups.map((group) => {
+                  const isSelected = group.id === selectedGroup?.id;
+                  const count = humanAgents.filter((a) => a.rol === group.id).length;
+                  return (
+                    <div
+                      key={group.id}
+                      onClick={() => setSelectedGroupId(group.id)}
+                      className={cn(
+                        "px-3 py-2 rounded-xl border cursor-pointer transition-all flex items-center justify-between gap-2 group",
+                        isSelected
+                          ? "bg-brand-600/12 border-brand-500/45 shadow-2xs"
+                          : "bg-muted/25 border-border/50 hover:bg-muted/55"
+                      )}
+                    >
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5">
+                          {group.id === "superadmin" && <Lock className="h-3 w-3 text-rose-400 shrink-0" />}
+                          <p className={cn("text-xs font-bold truncate", isSelected ? "text-brand-400" : "text-foreground")}>
+                            {group.name}
+                          </p>
                         </div>
-                        <span className="text-foreground">{name}</span>
-                        <span className="text-[10px] text-muted-foreground">({member.email})</span>
-                        
-                        {!isProtected && selectedGroup.id !== "tecnico" && (
+                        <p className="text-[10px] text-muted-foreground truncate mt-0.5">{group.description}</p>
+                      </div>
+                      <div className="flex items-center gap-1 shrink-0">
+                        <span className="text-[10px] px-1.5 py-0.5 rounded-md bg-muted text-muted-foreground font-bold tabular-nums">
+                          {count}
+                        </span>
+                        {!group.isSystem && (
                           <button
-                            onClick={() => handleAssignMember(member.email, "tecnico")}
-                            className="text-muted-foreground hover:text-red-500 p-0.5 rounded transition-colors ml-1"
-                            title="Remover de este grupo (reasignar a Soporte Avanzado)"
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              handleDeleteGroup(group.id);
+                            }}
+                            className="opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-red-500/10 text-muted-foreground hover:text-red-500 transition-all cursor-pointer"
+                            title="Eliminar grupo"
                           >
-                            <X className="h-3 w-3" />
+                            <Trash2 className="h-3 w-3" />
                           </button>
                         )}
                       </div>
-                    );
-                  })}
+                    </div>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <>
+              <div className="flex items-center justify-between px-0.5">
+                <span className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
+                  Colaboradores ({humanAgents.length})
+                </span>
+                {totalPeopleWithOverrides > 0 && (
+                  <span className="text-[10px] font-bold text-violet-400">
+                    {totalPeopleWithOverrides} con excep.
+                  </span>
+                )}
+              </div>
 
-                  {groupMembers.length === 0 && (
-                    <p className="text-xs text-muted-foreground py-2">
-                      No hay técnicos asignados a este grupo actualmente.
-                    </p>
-                  )}
+              <div className="relative">
+                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={personSearch}
+                  onChange={(e) => setPersonSearch(e.target.value)}
+                  placeholder="Filtrar persona o rol..."
+                  className="w-full pl-8 pr-7 py-1.5 text-xs rounded-xl border border-border/70 bg-background focus:outline-none focus:ring-1 focus:ring-brand-500"
+                />
+                {personSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setPersonSearch("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-1 gap-1.5 max-h-[420px] lg:max-h-[64vh] overflow-y-auto pr-0.5">
+                {filteredAgentsList.map((a) => {
+                  const norm = normalizePermissionEmail(a.email);
+                  const isSelected = norm === selectedAgentEmailNorm;
+                  const ovCount = countUserOverrides(userOverrides[norm]);
+                  const roleName = groups.find((g) => g.id === a.rol)?.name || a.rol;
+                  const dispName = getAgentDisplayName(a);
+                  const avatarSrc = toCachedMediaUrl(a.avatar_url);
+
+                  return (
+                    <button
+                      key={a.email}
+                      type="button"
+                      onClick={() => setSelectedAgentEmail(norm)}
+                      className={cn(
+                        "w-full px-2.5 py-2 rounded-xl border text-left transition-all flex items-center gap-2.5 cursor-pointer",
+                        isSelected
+                          ? "bg-violet-500/12 border-violet-500/45 shadow-2xs"
+                          : "bg-muted/20 border-border/50 hover:bg-muted/50"
+                      )}
+                    >
+                      {avatarSrc ? (
+                        /* eslint-disable-next-line @next/next/no-img-element */
+                        <img src={avatarSrc} alt={dispName} className="h-7 w-7 rounded-full object-cover shrink-0 border border-border" />
+                      ) : (
+                        <div className="h-7 w-7 rounded-full bg-brand-500/15 text-brand-400 grid place-items-center text-[10px] font-black shrink-0">
+                          {dispName.substring(0, 2).toUpperCase()}
+                        </div>
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <p className={cn("text-xs font-bold truncate", isSelected ? "text-violet-300" : "text-foreground")}>
+                          {dispName}
+                        </p>
+                        <div className="flex items-center gap-1.5 mt-0.5">
+                          <span className="text-[10px] text-muted-foreground truncate">{roleName}</span>
+                          {ovCount > 0 && (
+                            <span className="text-[9px] px-1.5 py-0.2 rounded-full bg-violet-500/20 text-violet-300 font-bold shrink-0">
+                              {ovCount} excep.
+                            </span>
+                          )}
+                        </div>
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
+        </aside>
+
+        {/* ── COLUMNA DERECHA: CONTEXTO + MATRIZ COMPACTA ── */}
+        <section className="lg:col-span-9 space-y-3 min-w-0">
+          {/* Tarjeta de Contexto Compacta */}
+          {scopeMode === "roles" && selectedGroup && (
+            <div className="rounded-xl border border-border/60 bg-muted/20 p-3 space-y-2.5">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="text-xs font-black uppercase tracking-wider text-foreground">
+                      Rol: <span className="text-brand-400">{selectedGroup.name}</span>
+                    </h4>
+                    {selectedGroup.id === "superadmin" && (
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20">
+                        Acceso Total Fijo
+                      </span>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowMembersPanel((v) => !v)}
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-background border border-border/70 text-foreground hover:border-brand-500/40 cursor-pointer"
+                    >
+                      <Users className="h-3 w-3 text-brand-400" />
+                      <span>{groupMembers.length} miembros</span>
+                      {showMembersPanel ? <ChevronDown className="h-3 w-3" /> : <ChevronRight className="h-3 w-3" />}
+                    </button>
+                  </div>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">{selectedGroup.description}</p>
+                </div>
+
+                {/* Asignación rápida inline */}
+                <div className="flex items-center gap-1.5 shrink-0">
+                  <select
+                    value={assigningAgent}
+                    onChange={(e) => setAssigningAgent(e.target.value)}
+                    className="px-2 py-1.5 text-[11px] rounded-lg border border-border bg-background text-foreground focus:outline-none max-w-[190px]"
+                  >
+                    <option value="">+ Agregar miembro...</option>
+                    {availableAgents.map((a) => (
+                      <option key={a.email} value={a.email}>
+                        {getAgentDisplayName(a)} ({a.rol})
+                      </option>
+                    ))}
+                  </select>
+                  <button
+                    type="button"
+                    onClick={() => handleAssignMember(assigningAgent, selectedGroup.id)}
+                    disabled={!assigningAgent}
+                    className="flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-brand-600 hover:bg-brand-700 text-white text-[11px] font-bold transition-all disabled:opacity-40 cursor-pointer"
+                  >
+                    <UserPlus className="h-3 w-3" /> Asignar
+                  </button>
                 </div>
               </div>
 
-              {/* ── SECCIÓN 2: TABLA MATRIZ CON TODAS LAS CATEGORÍAS Y SUBCATEGORÍAS ── */}
-              <div className="rounded-2xl border border-border/60 bg-card overflow-hidden">
-                <div className="p-4 border-b border-border/60 bg-muted/30 flex items-center justify-between">
-                  <div>
-                    <h4 className="text-xs font-black uppercase tracking-wider text-foreground">
-                      Matriz Completa de Accesos y Subcategorías
+              {showMembersPanel && (
+                <div className="pt-2 border-t border-border/50 flex flex-wrap gap-1.5 animate-in fade-in-50">
+                  {groupMembers.length === 0 ? (
+                    <span className="text-[11px] text-muted-foreground">Sin miembros asignados.</span>
+                  ) : (
+                    groupMembers.map((member) => {
+                      const name = getAgentDisplayName(member);
+                      const isProtected = member.rol === "superadmin" && !isSuperadmin;
+                      return (
+                        <div
+                          key={member.email}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border/60 bg-background text-[11px] font-medium"
+                        >
+                          <span className="font-semibold text-foreground">{name}</span>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setSelectedAgentEmail(normalizePermissionEmail(member.email));
+                              setScopeMode("personal");
+                            }}
+                            className="text-[10px] text-violet-400 hover:underline ml-0.5 cursor-pointer"
+                            title="Editar excepciones personales"
+                          >
+                            Personal
+                          </button>
+                          {!isProtected && selectedGroup.id !== "tecnico" && (
+                            <button
+                              type="button"
+                              onClick={() => handleAssignMember(member.email, "tecnico")}
+                              className="text-muted-foreground hover:text-red-500 p-0.5 rounded transition-colors cursor-pointer"
+                              title="Mover a Soporte Avanzado"
+                            >
+                              <X className="h-3 w-3" />
+                            </button>
+                          )}
+                        </div>
+                      );
+                    })
+                  )}
+                </div>
+              )}
+            </div>
+          )}
+
+          {scopeMode === "personal" && selectedAgent && (
+            <div className="rounded-xl border border-violet-500/30 bg-violet-500/5 p-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+              <div className="flex items-center gap-2.5 min-w-0">
+                <div className="h-9 w-9 rounded-full bg-violet-500/20 text-violet-300 grid place-items-center text-xs font-black shrink-0 border border-violet-500/30">
+                  {getAgentDisplayName(selectedAgent).substring(0, 2).toUpperCase()}
+                </div>
+                <div className="min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <h4 className="text-xs sm:text-sm font-bold text-foreground truncate">
+                      {getAgentDisplayName(selectedAgent)}
                     </h4>
-                    <p className="text-[10px] text-muted-foreground">
-                      Toque la flecha (▼) en cualquier módulo para ajustar subfunciones individuales
-                    </p>
+                    <span className="text-[10px] text-muted-foreground truncate">{selectedAgent.email}</span>
                   </div>
-                  {selectedGroup.id === "superadmin" && (
-                    <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-rose-500/10 text-rose-400 border border-rose-500/20">
-                      Superadmin: Acceso Total Fijo
+                  <div className="flex items-center gap-2 mt-1 flex-wrap text-[10px] font-semibold">
+                    <span className="px-1.5 py-0.5 rounded bg-muted text-foreground">
+                      {personalStats.activeSubs}/{personalStats.totalSubs} funciones activas
                     </span>
+                    {personalStats.grants > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-emerald-500/15 text-emerald-400 border border-emerald-500/25">
+                        +{personalStats.grants} otorgados
+                      </span>
+                    )}
+                    {personalStats.blocks > 0 && (
+                      <span className="px-1.5 py-0.5 rounded bg-rose-500/15 text-rose-400 border border-rose-500/25">
+                        −{personalStats.blocks} bloqueados
+                      </span>
+                    )}
+                    {personalStats.grants === 0 && personalStats.blocks === 0 && (
+                      <span className="text-muted-foreground">Hereda 100% de su rol base</span>
+                    )}
+                  </div>
+                </div>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                <div className="flex items-center gap-1.5">
+                  <span className="text-[10px] font-bold uppercase text-muted-foreground">Rol base:</span>
+                  <select
+                    value={selectedAgent.rol}
+                    disabled={selectedAgent.rol === "superadmin" && !isSuperadmin}
+                    onChange={(e) => handleAssignMember(selectedAgent.email, e.target.value)}
+                    className="px-2 py-1 text-xs font-semibold rounded-lg border border-border bg-background text-foreground focus:outline-none disabled:opacity-50"
+                  >
+                    {groups.map((g) => (
+                      <option
+                        key={g.id}
+                        value={g.id}
+                        disabled={g.id === "superadmin" && !isSuperadmin}
+                      >
+                        {g.name}
+                      </option>
+                    ))}
+                  </select>
+                </div>
+
+                {selectedAgent.rol !== "superadmin" && (personalStats.grants > 0 || personalStats.blocks > 0) && (
+                  <button
+                    type="button"
+                    onClick={resetSelectedAgentOverrides}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-semibold text-foreground transition-colors cursor-pointer"
+                    title="Eliminar todas las excepciones personales y volver al rol base"
+                  >
+                    <RotateCcw className="h-3 w-3" /> Restaurar al rol
+                  </button>
+                )}
+              </div>
+            </div>
+          )}
+
+          {/* ── BARRA DE HERRAMIENTAS DE LA MATRIZ + TABLA COMPACTA ── */}
+          <div className="rounded-xl border border-border/60 bg-card overflow-hidden">
+            <div className="px-3 py-2.5 border-b border-border/60 bg-muted/25 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div className="relative flex-1 max-w-sm">
+                <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Buscar módulo o subfunción..."
+                  className="w-full pl-8 pr-7 py-1.5 text-xs rounded-lg border border-border/70 bg-background focus:outline-none focus:ring-1 focus:ring-brand-500"
+                />
+                {searchQuery && (
+                  <button
+                    type="button"
+                    onClick={() => setSearchQuery("")}
+                    className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                )}
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <div className="inline-flex items-center rounded-lg border border-border/60 bg-background p-0.5">
+                  <button
+                    type="button"
+                    onClick={() => setFilterMode("all")}
+                    className={cn(
+                      "px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer",
+                      filterMode === "all" ? "bg-brand-600 text-white" : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Todos
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setFilterMode("active")}
+                    className={cn(
+                      "px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer",
+                      filterMode === "active" ? "bg-brand-600 text-white" : "text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    Activos
+                  </button>
+                  {scopeMode === "personal" && (
+                    <button
+                      type="button"
+                      onClick={() => setFilterMode("overrides")}
+                      className={cn(
+                        "px-2 py-1 rounded-md text-[10px] font-bold cursor-pointer",
+                        filterMode === "overrides" ? "bg-violet-600 text-white" : "text-muted-foreground hover:text-foreground"
+                      )}
+                    >
+                      Excepciones
+                    </button>
                   )}
                 </div>
 
-                <div className="md:hidden divide-y divide-border/40">
-                  {COMPLETE_MODULE_DEFINITIONS.map((mod) => {
-                    const perms = selectedGroup.permissions[mod.key] || { view: false, edit: false, create: false, delete: false, subcategories: {} };
-                    const isExpanded = !!expandedModules[mod.key];
-                    const subcategories = mod.subcategories;
+                <button
+                  type="button"
+                  onClick={() =>
+                    setAllExpanded(Object.values(expandedModules).filter(Boolean).length < visibleModules.length)
+                  }
+                  className="px-2 py-1 rounded-lg border border-border/60 bg-background hover:bg-muted text-[10px] font-semibold text-muted-foreground hover:text-foreground cursor-pointer"
+                >
+                  {Object.values(expandedModules).filter(Boolean).length >= visibleModules.length && visibleModules.length > 0
+                    ? "Colapsar"
+                    : "Expandir todo"}
+                </button>
+              </div>
+            </div>
 
+            {scopeMode === "personal" && selectedAgent?.rol !== "superadmin" && (
+              <div className="px-3 py-1.5 bg-muted/15 border-b border-border/40 flex flex-wrap items-center gap-3 text-[10px] text-muted-foreground">
+                <span className="font-bold text-foreground/80">Leyenda híbrida:</span>
+                <span className="inline-flex items-center gap-1">
+                  <span className="px-1.5 py-0.2 rounded bg-muted border border-border text-foreground font-bold">R</span>
+                  Heredado del rol
+                </span>
+                <span className="inline-flex items-center gap-1 text-emerald-500">
+                  <span className="px-1.5 py-0.2 rounded bg-emerald-500/15 border border-emerald-500/40 font-bold">+Sí</span>
+                  Otorgado personal
+                </span>
+                <span className="inline-flex items-center gap-1 text-rose-500">
+                  <span className="px-1.5 py-0.2 rounded bg-rose-500/15 border border-rose-500/40 font-bold">−No</span>
+                  Bloqueado personal
+                </span>
+              </div>
+            )}
+
+            {visibleModules.length === 0 ? (
+              <div className="py-10 text-center text-xs text-muted-foreground">
+                No hay módulos o permisos que coincidan con el filtro actual.
+              </div>
+            ) : (
+              <>
+                {/* ── MÓVIL (< md) COMPACTO ── */}
+                <div className="md:hidden divide-y divide-border/40">
+                  {visibleModules.map(({ mod, modPerms, baseMod, ovMod, subsToRender, modActiveCount, plusCount, minusCount }) => {
+                    const isExpanded = Boolean(expandedModules[mod.key]) || Boolean(qNorm && subsToRender.length > 0);
                     return (
-                      <div key={`m-${mod.key}`} className="p-3.5 space-y-3">
-                        <div className="flex items-start justify-between gap-2">
+                      <div key={`mob-${mod.key}`} className="p-3 space-y-2.5">
+                        <div className="flex items-center justify-between gap-2">
                           <button
                             type="button"
                             onClick={() => toggleAccordion(mod.key)}
-                            className="flex items-start gap-2.5 text-left min-w-0 flex-1"
+                            className="flex items-center gap-2 text-left min-w-0 flex-1"
                           >
-                            <div className={cn("h-8 w-8 rounded-lg border grid place-items-center shrink-0 mt-0.5", mod.color)}>
-                              <mod.icon className="h-4 w-4" />
+                            <div className={cn("h-7 w-7 rounded-lg border grid place-items-center shrink-0", mod.color)}>
+                              <mod.icon className="h-3.5 w-3.5" />
                             </div>
                             <div className="min-w-0">
-                              <p className="font-bold text-foreground text-xs">{mod.label}</p>
-                              <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">{mod.desc}</p>
+                              <div className="flex items-center gap-1.5 flex-wrap">
+                                <p className="font-bold text-foreground text-xs truncate">{mod.label}</p>
+                                <span className="text-[10px] text-muted-foreground font-semibold">
+                                  {modActiveCount}/{mod.subcategories.length}
+                                </span>
+                                {plusCount > 0 && <span className="text-[9px] text-emerald-400 font-bold">+{plusCount}</span>}
+                                {minusCount > 0 && <span className="text-[9px] text-rose-400 font-bold">−{minusCount}</span>}
+                              </div>
                             </div>
                           </button>
                           <button
                             type="button"
                             onClick={() => toggleAccordion(mod.key)}
                             className="p-1.5 rounded-lg bg-muted/40 text-muted-foreground shrink-0"
-                            title="Desplegar subcategorías"
                           >
-                            {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                            {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                           </button>
                         </div>
 
-                        <div className="grid grid-cols-2 gap-2">
-                          {[
-                            { key: "view" as const, label: "Ver" },
-                            { key: "edit" as const, label: "Editar" },
-                            { key: "create" as const, label: "Crear" },
-                            { key: "delete" as const, label: "Eliminar" },
-                          ].map((permItem) => (
-                            <label
-                              key={permItem.key}
-                              className={cn(
-                                "flex items-center justify-between px-3 py-2 rounded-lg border text-xs font-semibold cursor-pointer",
-                                perms[permItem.key]
-                                  ? "bg-brand-500/10 border-brand-500/30 text-foreground"
-                                  : "bg-muted/20 border-border/50 text-muted-foreground"
+                        <div className="grid grid-cols-4 gap-1.5">
+                          {ACTION_COLUMNS.map((col) => (
+                            <div key={col.key} className="flex flex-col items-center gap-1 p-1.5 rounded-lg bg-muted/20 border border-border/40">
+                              <span className="text-[9px] font-bold uppercase text-muted-foreground">{col.short}</span>
+                              {scopeMode === "roles" ? (
+                                <BinaryTogglePill
+                                  checked={Boolean(modPerms[col.key])}
+                                  disabled={isEditingLocked}
+                                  label={col.label}
+                                  onClick={() => toggleGroupPerm(mod.key, col.key)}
+                                />
+                              ) : (
+                                <TriStateActionButton
+                                  baseValue={Boolean(baseMod?.[col.key])}
+                                  overrideValue={ovMod?.[col.key]}
+                                  effectiveValue={Boolean(modPerms[col.key])}
+                                  disabled={isEditingLocked}
+                                  onCycle={() => cyclePersonalActionOverride(mod.key, col.key)}
+                                />
                               )}
-                            >
-                              <span>{permItem.label}</span>
-                              <input
-                                type="checkbox"
-                                checked={perms[permItem.key]}
-                                onChange={() => togglePerm(mod.key, permItem.key)}
-                                disabled={selectedGroup.id === "superadmin"}
-                                className="h-4 w-4 rounded accent-brand-500 disabled:opacity-50"
-                              />
-                            </label>
+                            </div>
                           ))}
                         </div>
 
-                        {isExpanded && (
-                          <div className="p-2.5 rounded-xl border-l-2 border-brand-500/40 bg-background/60 space-y-2">
-                            <p className="text-[10px] font-black uppercase tracking-wider text-muted-foreground">
-                              Subcategorías ({subcategories.length})
-                            </p>
-                            <div className="space-y-1.5">
-                              {subcategories.map((sub) => {
-                                const isSubActive = perms.subcategories?.[sub.key] ?? perms.view;
-                                return (
-                                  <div
-                                    key={sub.key}
-                                    onClick={() => toggleSubcategory(mod.key, sub.key)}
-                                    className={cn(
-                                      "flex items-center justify-between p-2.5 rounded-lg border cursor-pointer",
-                                      isSubActive
-                                        ? "bg-brand-500/10 border-brand-500/30"
-                                        : "bg-background/60 border-border/40"
-                                    )}
-                                  >
-                                    <div className="min-w-0 pr-2">
-                                      <p className={cn("text-xs font-bold", isSubActive ? "text-brand-400" : "text-foreground")}>
-                                        {sub.label}
-                                      </p>
-                                      <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">{sub.desc}</p>
-                                    </div>
-                                    <input
-                                      type="checkbox"
-                                      checked={isSubActive}
-                                      onChange={() => {}}
-                                      disabled={selectedGroup.id === "superadmin"}
-                                      className="h-4 w-4 rounded accent-brand-500 pointer-events-none shrink-0 disabled:opacity-50"
-                                    />
+                        {isExpanded && subsToRender.length > 0 && (
+                          <div className="pt-1.5 space-y-1.5 border-l-2 border-brand-500/35 pl-2.5">
+                            {subsToRender.map((sub) => {
+                              const effVal = modPerms.subcategories?.[sub.key] ?? modPerms.view;
+                              const baseVal = baseMod?.subcategories?.[sub.key] ?? Boolean(baseMod?.view);
+                              const ovVal = ovMod?.subcategories?.[sub.key];
+
+                              return (
+                                <div
+                                  key={sub.key}
+                                  onClick={() => {
+                                    if (scopeMode === "roles") toggleGroupSubcategory(mod.key, sub.key);
+                                  }}
+                                  className={cn(
+                                    "flex items-center justify-between gap-2 p-2 rounded-lg border text-xs",
+                                    effVal
+                                      ? "bg-brand-500/8 border-brand-500/25"
+                                      : "bg-muted/15 border-border/40",
+                                    scopeMode === "roles" && "cursor-pointer"
+                                  )}
+                                >
+                                  <div className="min-w-0 flex-1">
+                                    <p className="font-semibold text-[11px] leading-tight text-foreground">{sub.label}</p>
+                                    <p className="text-[10px] text-muted-foreground leading-tight mt-0.5 line-clamp-2">{sub.desc}</p>
                                   </div>
-                                );
-                              })}
-                            </div>
+                                  {scopeMode === "roles" ? (
+                                    <BinaryTogglePill
+                                      checked={effVal}
+                                      disabled={isEditingLocked}
+                                      onClick={() => {}}
+                                    />
+                                  ) : (
+                                    <TriStateSegmented
+                                      baseValue={baseVal}
+                                      overrideValue={ovVal}
+                                      disabled={isEditingLocked}
+                                      onChange={(v) => setPersonalSubcategoryOverride(mod.key, sub.key, v)}
+                                    />
+                                  )}
+                                </div>
+                              );
+                            })}
                           </div>
                         )}
                       </div>
@@ -730,155 +1586,153 @@ export function GroupPermissionsManager({ isSuperadmin }: { isSuperadmin?: boole
                   })}
                 </div>
 
+                {/* ── DESKTOP (>= md) TABLA DENSA Y LIMPIA ── */}
                 <div className="hidden md:block overflow-x-auto">
                   <table className="w-full text-left text-xs">
                     <thead>
-                      <tr className="border-b border-border/40 bg-muted/10 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                        <th className="py-3 px-4">Módulo / Panel</th>
-                        <th className="py-3 px-3 text-center w-24">Ver (Lectura)</th>
-                        <th className="py-3 px-3 text-center w-24">Editar</th>
-                        <th className="py-3 px-3 text-center w-24">Crear</th>
-                        <th className="py-3 px-3 text-center w-24">Eliminar</th>
+                      <tr className="border-b border-border/50 bg-muted/15 text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                        <th className="py-2 px-3">Módulo / Sección</th>
+                        {ACTION_COLUMNS.map((col) => (
+                          <th key={col.key} className="py-2 px-2 text-center w-[72px]">
+                            {col.short}
+                          </th>
+                        ))}
                       </tr>
                     </thead>
                     <tbody className="divide-y divide-border/40">
-                      {COMPLETE_MODULE_DEFINITIONS.map((mod) => {
-                        const perms = selectedGroup.permissions[mod.key] || { view: false, edit: false, create: false, delete: false, subcategories: {} };
-                        const isExpanded = !!expandedModules[mod.key];
-                        const subcategories = mod.subcategories;
-
+                      {visibleModules.map(({ mod, modPerms, baseMod, ovMod, subsToRender, modActiveCount, plusCount, minusCount }) => {
+                        const isExpanded = Boolean(expandedModules[mod.key]) || Boolean(qNorm && subsToRender.length > 0);
                         return (
                           <React.Fragment key={mod.key}>
-                            {/* Fila Principal del Módulo */}
-                            <tr className={cn("transition-colors", isExpanded ? "bg-muted/30" : "hover:bg-muted/20")}>
-                              <td className="py-3.5 px-4">
-                                <div className="flex items-center gap-3">
+                            <tr className={cn("transition-colors", isExpanded ? "bg-muted/25" : "hover:bg-muted/15")}>
+                              <td className="py-2 px-3">
+                                <div className="flex items-center gap-2.5">
                                   <button
                                     type="button"
                                     onClick={() => toggleAccordion(mod.key)}
-                                    className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors"
-                                    title="Desplegar subcategorías"
+                                    className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground transition-colors cursor-pointer"
+                                    title="Desplegar subfunciones"
                                   >
-                                    {isExpanded ? <ChevronDown className="h-4 w-4" /> : <ChevronRight className="h-4 w-4" />}
+                                    {isExpanded ? <ChevronDown className="h-3.5 w-3.5" /> : <ChevronRight className="h-3.5 w-3.5" />}
                                   </button>
-
-                                  <div className={cn("h-8 w-8 rounded-lg border grid place-items-center shrink-0", mod.color)}>
-                                    <mod.icon className="h-4 w-4" />
+                                  <div className={cn("h-7 w-7 rounded-lg border grid place-items-center shrink-0", mod.color)}>
+                                    <mod.icon className="h-3.5 w-3.5" />
                                   </div>
-                                  <div className="cursor-pointer" onClick={() => toggleAccordion(mod.key)}>
-                                    <div className="flex items-center gap-2">
+                                  <div
+                                    className="min-w-0 flex-1 cursor-pointer"
+                                    onClick={() => toggleAccordion(mod.key)}
+                                    title={mod.desc}
+                                  >
+                                    <div className="flex items-center gap-1.5 flex-wrap">
                                       <p className="font-bold text-foreground text-xs">{mod.label}</p>
-                                      <span className="text-[9px] px-1.5 py-0.2 rounded bg-muted/80 text-muted-foreground font-semibold">
-                                        {subcategories.length} subfunciones
+                                      <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted text-muted-foreground font-semibold tabular-nums">
+                                        {modActiveCount}/{mod.subcategories.length}
                                       </span>
+                                      {plusCount > 0 && (
+                                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-emerald-500/15 text-emerald-400 font-bold">
+                                          +{plusCount}
+                                        </span>
+                                      )}
+                                      {minusCount > 0 && (
+                                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-rose-500/15 text-rose-400 font-bold">
+                                          −{minusCount}
+                                        </span>
+                                      )}
                                     </div>
-                                    <p className="text-[10px] text-muted-foreground leading-tight">{mod.desc}</p>
+                                    <p className="text-[10px] text-muted-foreground truncate max-w-xl">{mod.desc}</p>
                                   </div>
                                 </div>
                               </td>
 
-                              {/* Columna Ver */}
-                              <td className="py-3.5 px-3 text-center">
-                                <label className="inline-flex items-center justify-center cursor-pointer p-1">
-                                  <input
-                                    type="checkbox"
-                                    checked={perms.view}
-                                    onChange={() => togglePerm(mod.key, "view")}
-                                    disabled={selectedGroup.id === "superadmin"}
-                                    className="h-4 w-4 rounded accent-brand-500 cursor-pointer disabled:opacity-50"
-                                  />
-                                </label>
-                              </td>
-
-                              {/* Columna Editar */}
-                              <td className="py-3.5 px-3 text-center">
-                                <label className="inline-flex items-center justify-center cursor-pointer p-1">
-                                  <input
-                                    type="checkbox"
-                                    checked={perms.edit}
-                                    onChange={() => togglePerm(mod.key, "edit")}
-                                    disabled={selectedGroup.id === "superadmin"}
-                                    className="h-4 w-4 rounded accent-brand-500 cursor-pointer disabled:opacity-50"
-                                  />
-                                </label>
-                              </td>
-
-                              {/* Columna Crear */}
-                              <td className="py-3.5 px-3 text-center">
-                                <label className="inline-flex items-center justify-center cursor-pointer p-1">
-                                  <input
-                                    type="checkbox"
-                                    checked={perms.create}
-                                    onChange={() => togglePerm(mod.key, "create")}
-                                    disabled={selectedGroup.id === "superadmin"}
-                                    className="h-4 w-4 rounded accent-brand-500 cursor-pointer disabled:opacity-50"
-                                  />
-                                </label>
-                              </td>
-
-                              {/* Columna Eliminar */}
-                              <td className="py-3.5 px-3 text-center">
-                                <label className="inline-flex items-center justify-center cursor-pointer p-1">
-                                  <input
-                                    type="checkbox"
-                                    checked={perms.delete}
-                                    onChange={() => togglePerm(mod.key, "delete")}
-                                    disabled={selectedGroup.id === "superadmin"}
-                                    className="h-4 w-4 rounded accent-brand-500 cursor-pointer disabled:opacity-50"
-                                  />
-                                </label>
-                              </td>
+                              {ACTION_COLUMNS.map((col) => (
+                                <td key={col.key} className="py-2 px-2 text-center">
+                                  {scopeMode === "roles" ? (
+                                    <BinaryTogglePill
+                                      checked={Boolean(modPerms[col.key])}
+                                      disabled={isEditingLocked}
+                                      label={col.label}
+                                      onClick={() => toggleGroupPerm(mod.key, col.key)}
+                                    />
+                                  ) : (
+                                    <TriStateActionButton
+                                      baseValue={Boolean(baseMod?.[col.key])}
+                                      overrideValue={ovMod?.[col.key]}
+                                      effectiveValue={Boolean(modPerms[col.key])}
+                                      disabled={isEditingLocked}
+                                      onCycle={() => cyclePersonalActionOverride(mod.key, col.key)}
+                                    />
+                                  )}
+                                </td>
+                              ))}
                             </tr>
 
-                            {/* Desglose de Subcategorías (Acordeón) */}
-                            {isExpanded && (
-                              <tr className="bg-muted/15">
-                                <td colSpan={5} className="p-0 border-b border-border/40">
-                                  <div className="p-4 pl-14 space-y-2 border-l-2 border-brand-500/40 bg-background/50 m-2 rounded-xl">
-                                    <div className="flex items-center justify-between pb-2 border-b border-border/30">
-                                      <p className="text-[11px] font-black uppercase tracking-wider text-muted-foreground flex items-center gap-1.5">
-                                        <Sliders className="h-3 w-3 text-brand-400" /> Subcategorías de {mod.label}
-                                      </p>
-                                      <span className="text-[10px] text-muted-foreground">
-                                        Active o desactive visibilidad individual
-                                      </span>
-                                    </div>
+                            {isExpanded && subsToRender.length > 0 && (
+                              <tr className="bg-muted/10">
+                                <td colSpan={5} className="p-2 pl-10 border-b border-border/40">
+                                  <div className="p-2.5 rounded-xl border border-border/50 bg-background/70 grid grid-cols-1 xl:grid-cols-2 gap-1.5">
+                                    {subsToRender.map((sub) => {
+                                      const effVal = modPerms.subcategories?.[sub.key] ?? modPerms.view;
+                                      const baseVal = baseMod?.subcategories?.[sub.key] ?? Boolean(baseMod?.view);
+                                      const ovVal = ovMod?.subcategories?.[sub.key];
 
-                                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-1">
-                                      {subcategories.map((sub) => {
-                                        const isSubActive = perms.subcategories?.[sub.key] ?? perms.view;
-
-                                        return (
-                                          <div
-                                            key={sub.key}
-                                            onClick={() => toggleSubcategory(mod.key, sub.key)}
-                                            className={cn(
-                                              "flex items-center justify-between p-2.5 rounded-lg border cursor-pointer transition-all",
-                                              isSubActive
-                                                ? "bg-brand-500/10 border-brand-500/30"
-                                                : "bg-background/60 border-border/40 hover:bg-muted/40"
-                                            )}
-                                          >
-                                            <div className="min-w-0 pr-2">
-                                              <p className={cn("text-xs font-bold", isSubActive ? "text-brand-400" : "text-foreground")}>
-                                                {sub.label}
-                                              </p>
-                                              <p className="text-[10px] text-muted-foreground leading-tight mt-0.5">
-                                                {sub.desc}
-                                              </p>
-                                            </div>
-
-                                            <input
-                                              type="checkbox"
-                                              checked={isSubActive}
-                                              onChange={() => {}}
-                                              disabled={selectedGroup.id === "superadmin"}
-                                              className="h-4 w-4 rounded accent-brand-500 pointer-events-none shrink-0 disabled:opacity-50"
-                                            />
+                                      return (
+                                        <div
+                                          key={sub.key}
+                                          onClick={() => {
+                                            if (scopeMode === "roles" && !isEditingLocked) {
+                                              toggleGroupSubcategory(mod.key, sub.key);
+                                            }
+                                          }}
+                                          title={sub.desc}
+                                          className={cn(
+                                            "flex items-center justify-between gap-2 px-2.5 py-2 rounded-lg border transition-all",
+                                            scopeMode === "personal" && ovVal === true
+                                              ? "bg-emerald-500/8 border-emerald-500/35"
+                                              : scopeMode === "personal" && ovVal === false
+                                              ? "bg-rose-500/8 border-rose-500/35"
+                                              : effVal
+                                              ? "bg-brand-500/8 border-brand-500/25"
+                                              : "bg-muted/15 border-border/40 hover:bg-muted/35",
+                                            scopeMode === "roles" && !isEditingLocked && "cursor-pointer"
+                                          )}
+                                        >
+                                          <div className="min-w-0 flex-1">
+                                            <p
+                                              className={cn(
+                                                "text-[11px] font-bold leading-tight truncate",
+                                                ovVal === true
+                                                  ? "text-emerald-400"
+                                                  : ovVal === false
+                                                  ? "text-rose-400"
+                                                  : effVal
+                                                  ? "text-foreground"
+                                                  : "text-muted-foreground"
+                                              )}
+                                            >
+                                              {sub.label}
+                                            </p>
+                                            <p className="text-[10px] text-muted-foreground leading-tight mt-0.5 line-clamp-1">
+                                              {sub.desc}
+                                            </p>
                                           </div>
-                                        );
-                                      })}
-                                    </div>
+
+                                          {scopeMode === "roles" ? (
+                                            <BinaryTogglePill
+                                              checked={effVal}
+                                              disabled={isEditingLocked}
+                                              onClick={() => {}}
+                                            />
+                                          ) : (
+                                            <TriStateSegmented
+                                              baseValue={baseVal}
+                                              overrideValue={ovVal}
+                                              disabled={isEditingLocked}
+                                              onChange={(v) => setPersonalSubcategoryOverride(mod.key, sub.key, v)}
+                                            />
+                                          )}
+                                        </div>
+                                      );
+                                    })}
                                   </div>
                                 </td>
                               </tr>
@@ -889,12 +1743,10 @@ export function GroupPermissionsManager({ isSuperadmin }: { isSuperadmin?: boole
                     </tbody>
                   </table>
                 </div>
-
-              </div>
-
-            </div>
-          )}
-        </div>
+              </>
+            )}
+          </div>
+        </section>
       </div>
     </div>
   );

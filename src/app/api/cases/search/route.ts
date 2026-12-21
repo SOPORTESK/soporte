@@ -106,7 +106,7 @@ export async function GET(req: NextRequest) {
     const adminFilterMode = String(searchParams.get("adminFilterMode") || "mine");
 
     const role = String(agentCfg.rol || "tecnico");
-    const perms = await getAgentGroupPermissions(role);
+    const perms = await getAgentGroupPermissions(role, user.email);
     const inboxSubs = ((perms as any)?.inbox?.subcategories || {}) as Record<string, boolean>;
     const canSupervise = Boolean(
       role === "superadmin" ||

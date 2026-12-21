@@ -233,7 +233,7 @@ export async function POST(req: NextRequest) {
       .maybeSingle();
 
     const role = caller?.rol || "tecnico";
-    const perms = await getAgentGroupPermissions(role);
+    const perms = await getAgentGroupPermissions(role, userEmail);
     const canManage =
       role === "superadmin" ||
       role === "admin" ||

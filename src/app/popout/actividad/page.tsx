@@ -33,7 +33,7 @@ export default async function PopoutActividadPage() {
 
   const rol = agentConfig?.rol || "tecnico";
   const isSuperadmin = rol === "superadmin";
-  const userPerms = await getAgentGroupPermissions(rol);
+  const userPerms = await getAgentGroupPermissions(rol, user.email);
   const canViewActivity = isSuperadmin || (
     (userPerms as any).activity?.subcategories?.panel_externo_visibilidad === true
   );

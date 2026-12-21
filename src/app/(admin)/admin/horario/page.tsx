@@ -32,7 +32,7 @@ export default async function AdminHorarioPage({
   const rol = agentRow?.rol || "tecnico";
   const isSuperadmin = rol === "superadmin";
   const isAdmin = rol === "admin" || isSuperadmin;
-  const userPerms = await getAgentGroupPermissions(agentRow as any);
+  const userPerms = await getAgentGroupPermissions(rol, user.email);
 
   const canViewHorario =
     isSuperadmin ||

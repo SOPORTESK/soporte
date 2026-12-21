@@ -125,7 +125,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const adminHref = isTecnico ? "/admin/equipo" : "/admin";
   const fullName = [currentAgent.nombre, currentAgent.apellido].filter(Boolean).join(" ") || email;
 
-  const userPerms = await getAgentGroupPermissions(currentAgent.rol);
+  const userPerms = await getAgentGroupPermissions(currentAgent.rol, email);
   const isSuperadmin = currentAgent.rol === "superadmin";
   const canViewActivityTracker = isSuperadmin || (
     (userPerms as any).activity?.subcategories?.panel_externo_visibilidad === true

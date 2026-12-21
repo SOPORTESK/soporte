@@ -33,7 +33,7 @@ export default async function PopoutGarantiasPage() {
 
   const rol = agentConfig?.rol || "tecnico";
   const isSuperadmin = rol === "superadmin";
-  const userPerms = await getAgentGroupPermissions(rol);
+  const userPerms = await getAgentGroupPermissions(rol, user.email);
 
   const canViewMisGarantias = isSuperadmin || (
     (userPerms as any).garantias?.subcategories?.mis_garantias_modal !== false

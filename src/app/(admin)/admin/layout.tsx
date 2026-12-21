@@ -120,7 +120,7 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     );
   }
 
-  const userPerms = await getAgentGroupPermissions(a.rol);
+  const userPerms = await getAgentGroupPermissions(a.rol, email);
   const isSuperadmin = a.rol === "superadmin";
   const isAdmin = ["admin", "superadmin"].includes(a.rol);
   const isTecnico = a.rol === "tecnico";

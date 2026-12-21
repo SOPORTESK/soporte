@@ -40,7 +40,7 @@ export default async function PopoutAgendaPage() {
   };
 
   const isSuperadmin = currentAgent.rol === "superadmin";
-  const userPerms = await getAgentGroupPermissions(currentAgent.rol);
+  const userPerms = await getAgentGroupPermissions(currentAgent.rol, currentAgent.email);
   const canViewAgenda = isSuperadmin || (
     (userPerms as any).activity?.subcategories?.agenda_calendario ?? true
   );

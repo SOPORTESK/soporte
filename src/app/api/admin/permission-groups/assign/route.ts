@@ -1,6 +1,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { broadcastAgentEvent } from "@/lib/realtime-broadcast";
+import { invalidatePermissionsCache } from "@/lib/permissions";
+import { cacheDelete } from "@/lib/supabase/cache";
 
 export const dynamic = "force-dynamic";
 
@@ -48,6 +50,12 @@ export async function POST(req: NextRequest) {
       .single();
 
     if (error) throw error;
+
+    const norm = String(data?.email || email).trim().toLowerCase();
+    cacheDelete(`agent_config_${email}`);
+    cacheDelete(`agent_config_${norm}`);
+    cacheDelete(`agent_full_${norm}`);
+    invalidatePermissionsCache();
 
     await broadcastAgentEvent({
       eventType: "UPDATE",

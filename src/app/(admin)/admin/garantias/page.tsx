@@ -44,7 +44,7 @@ export default async function AdminGarantiasPage() {
 
   const isSuperadmin = currentAgent?.rol === "superadmin";
   const isAdmin = currentAgent?.rol === "admin" || isSuperadmin;
-  const userPerms = await getAgentGroupPermissions(currentAgent?.rol || "tecnico");
+  const userPerms = await getAgentGroupPermissions(currentAgent?.rol || "tecnico", user.email);
   const canViewGarantias = isSuperadmin || (userPerms as any).garantias?.view === true || (isAdmin && (userPerms as any).garantias?.view !== false);
 
   if (!canViewGarantias) {

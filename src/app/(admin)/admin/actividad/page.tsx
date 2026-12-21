@@ -27,7 +27,7 @@ export default async function ActividadPage() {
   );
 
   const isSuperadmin = agent?.rol === "superadmin";
-  const userPerms = await getAgentGroupPermissions(agent?.rol || "");
+  const userPerms = await getAgentGroupPermissions(agent?.rol || "", email);
   const canViewActividad = isSuperadmin || (userPerms as any).activity?.subcategories?.registro_actividad === true;
 
   if (!canViewActividad) {

@@ -54,7 +54,7 @@ export default async function PopoutInternalChatPage({
   const currentAgent = agentRes.data as any;
   const rol = currentAgent?.rol || "tecnico";
   const isSuperadmin = rol === "superadmin";
-  const userPerms = await getAgentGroupPermissions(rol);
+  const userPerms = await getAgentGroupPermissions(rol, email);
   const inboxSubs: Record<string, boolean> = ((userPerms as any)?.inbox?.subcategories || {}) as Record<string, boolean>;
   const canViewInternalChat = isSuperadmin || inboxSubs.chat_interno_equipo !== false;
 

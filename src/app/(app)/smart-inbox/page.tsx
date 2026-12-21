@@ -23,7 +23,7 @@ export default async function SmartInboxPage({ searchParams }: { searchParams: {
       )
     : { data: null };
 
-  const userPerms = await getAgentGroupPermissions(agentConfig?.rol || "tecnico");
+  const userPerms = await getAgentGroupPermissions(agentConfig?.rol || "tecnico", agentEmail);
   const inboxSubs: Record<string, boolean> = ((userPerms as any)?.inbox?.subcategories || {}) as Record<string, boolean>;
   const isSuperadmin = agentConfig?.rol === "superadmin";
 
