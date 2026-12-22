@@ -154,8 +154,9 @@ export async function GET(
             size: Number(att.size) || (att.content ? att.content.length : 0),
             cid: att.cid || undefined,
             isInline:
-              String(att.contentDisposition || "").toLowerCase() === "inline" &&
-              inlinedIndices.has(index),
+              inlinedIndices.has(index) ||
+              (String(att.contentDisposition || "").toLowerCase() === "inline" &&
+                Boolean(att.cid)),
           })),
         };
 

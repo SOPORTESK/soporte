@@ -8,6 +8,7 @@ import {
   AlignRight,
   Archive,
   ArrowLeft,
+  ArrowUpDown,
   Ban,
   Bold,
   Check,
@@ -20,6 +21,7 @@ import {
   Eye,
   EyeOff,
   FileEdit,
+  Filter,
   Flag,
   Folder,
   FolderInput,
@@ -89,6 +91,7 @@ import {
   type LocalCachedMail,
 } from "@/lib/mail-local-cache";
 import { MailSettingsModal } from "@/components/mail/mail-settings-modal";
+import { MailStorageModal } from "@/components/mail/mail-storage-modal";
 import {
   QuickRuleModal,
   type QuickRuleSeedEmail,
@@ -359,6 +362,18 @@ export function OutlookMailClient({
   const [filter, setFilter] = useState<"all" | "unread" | "flagged">("all");
   const [searchInput, setSearchInput] = useState("");
   const [searchQuery, setSearchQuery] = useState("");
+  const [searchScope, setSearchScope] = useState<"folder" | "all">("folder");
+  const [searchFrom, setSearchFrom] = useState("");
+  const [searchTo, setSearchTo] = useState("");
+  const [searchSubject, setSearchSubject] = useState("");
+  const [searchSince, setSearchSince] = useState("");
+  const [searchBefore, setSearchBefore] = useState("");
+  const [searchHasAttachment, setSearchHasAttachment] = useState(false);
+  const [searchMinSizeMb, setSearchMinSizeMb] = useState(0);
+  const [sortBy, setSortBy] = useState<"date_desc" | "date_asc" | "size_desc" | "sender_asc">("date_desc");
+  const [advSearchOpen, setAdvSearchOpen] = useState(false);
+  const [storageModalOpen, setStorageModalOpen] = useState(false);
+  const [attachmentsExpanded, setAttachmentsExpanded] = useState(false);
   const [messagesLoading, setMessagesLoading] = useState(false);
 
   const [selectedKey, setSelectedKey] = useState<string | null>(null);
@@ -520,6 +535,7 @@ export function OutlookMailClient({
     const closeMenus = () => {
       setMsgContextMenu(null);
       setFolderContextMenu(null);
+      setAdvSearchOpen(false);
     };
     const onKey = (e: KeyboardEvent) => {
       if (e.key === "Escape") {
@@ -527,6 +543,7 @@ export function OutlookMailClient({
         setMoveMenuOpen(false);
         setGroupMenuTarget(null);
         setPreviewAttachment(null);
+        setStorageModalOpen(false);
         setReadingExpanded(false);
       }
     };
@@ -897,11 +914,20 @@ export function OutlookMailClient({
       if (activeSource.kind === "imap") {
         const qs = new URLSearchParams({
           folder: activeSource.folder,
+          scope: searchScope,
           page: String(page),
           limit: String(limit),
           filter,
+          sort: sortBy,
         });
         if (searchQuery) qs.set("q", searchQuery);
+        if (searchFrom.trim()) qs.set("from", searchFrom.trim());
+        if (searchTo.trim()) qs.set("to", searchTo.trim());
+        if (searchSubject.trim()) qs.set("subject", searchSubject.trim());
+        if (searchSince) qs.set("since", searchSince);
+        if (searchBefore) qs.set("before", searchBefore);
+        if (searchHasAttachment) qs.set("hasAttachment", "1");
+        if (searchMinSizeMb > 0) qs.set("minSizeMb", String(searchMinSizeMb));
         const res = await fetch(`/api/mail/messages?${qs.toString()}`, {
           cache: "no-store",
         });
@@ -1009,7 +1035,22 @@ export function OutlookMailClient({
     } finally {
       setMessagesLoading(false);
     }
-  }, [activeSource, page, filter, searchQuery, refreshLocalSources]);
+  }, [
+    activeSource,
+    page,
+    filter,
+    searchQuery,
+    searchScope,
+    searchFrom,
+    searchTo,
+    searchSubject,
+    searchSince,
+    searchBefore,
+    searchHasAttachment,
+    searchMinSizeMb,
+    sortBy,
+    refreshLocalSources,
+  ]);
 
   const loadConfig = useCallback(async () => {
     setBooting(true);
@@ -1060,7 +1101,23 @@ export function OutlookMailClient({
   useEffect(() => {
     if (!configured && activeSource.kind === "imap") return;
     loadMessages();
-  }, [configured, activeSource, page, filter, searchQuery, loadMessages]);
+  }, [
+    configured,
+    activeSource,
+    page,
+    filter,
+    searchQuery,
+    searchScope,
+    searchFrom,
+    searchTo,
+    searchSubject,
+    searchSince,
+    searchBefore,
+    searchHasAttachment,
+    searchMinSizeMb,
+    sortBy,
+    loadMessages,
+  ]);
 
   // ── Auto-sync en vivo cada 15s (nuevos correos + reglas + bloqueo + desvío) ──
   const highestUidRef = useRef(0);
@@ -1118,13 +1175,15 @@ export function OutlookMailClient({
 
   const handleOpenMessage = async (msg: MailMessageSummary) => {
     setCompose(null);
+    setAttachmentsExpanded(false);
     setSelectedKey(`${msg.folder}:${msg.uid}`);
     setSelectedUid(msg.uid);
     setDetailLoading(true);
     setMoveMenuOpen(false);
     try {
       if (activeSource.kind === "imap") {
-        const qs = new URLSearchParams({ folder: activeSource.folder, markRead: "true" });
+        const targetFolder = msg.folder || activeSource.folder;
+        const qs = new URLSearchParams({ folder: targetFolder, markRead: "true" });
         const res = await fetch(`/api/mail/messages/${msg.uid}?${qs.toString()}`, {
           cache: "no-store",
         });
@@ -2007,9 +2066,81 @@ export function OutlookMailClient({
       const aPin = pinnedSet.has(`${a.folder}:${a.uid}`) ? 1 : 0;
       const bPin = pinnedSet.has(`${b.folder}:${b.uid}`) ? 1 : 0;
       if (aPin !== bPin) return bPin - aPin;
-      return b.uid - a.uid;
+      if (sortBy === "size_desc") {
+        return (b.size || 0) - (a.size || 0) || b.uid - a.uid;
+      }
+      if (sortBy === "sender_asc") {
+        const sa = String(a.from?.[0]?.name || a.from?.[0]?.address || "").toLowerCase();
+        const sb = String(b.from?.[0]?.name || b.from?.[0]?.address || "").toLowerCase();
+        const cmp = sa.localeCompare(sb, "es");
+        if (cmp !== 0) return cmp;
+      }
+      const ta = a.date ? new Date(a.date).getTime() : 0;
+      const tb = b.date ? new Date(b.date).getTime() : 0;
+      if (sortBy === "date_asc") return ta - tb || a.uid - b.uid;
+      return tb - ta || b.uid - a.uid;
     });
-  }, [messages, activeSource, pinnedSet]);
+  }, [messages, activeSource, pinnedSet, sortBy]);
+
+  const activeAdvFilterCount = useMemo(() => {
+    let n = 0;
+    if (searchScope === "all") n++;
+    if (searchFrom.trim()) n++;
+    if (searchTo.trim()) n++;
+    if (searchSubject.trim()) n++;
+    if (searchSince) n++;
+    if (searchBefore) n++;
+    if (searchHasAttachment) n++;
+    if (searchMinSizeMb > 0) n++;
+    if (sortBy !== "date_desc") n++;
+    return n;
+  }, [
+    searchScope,
+    searchFrom,
+    searchTo,
+    searchSubject,
+    searchSince,
+    searchBefore,
+    searchHasAttachment,
+    searchMinSizeMb,
+    sortBy,
+  ]);
+
+  const clearAllSearchFilters = () => {
+    setSearchInput("");
+    setSearchQuery("");
+    setSearchScope("folder");
+    setSearchFrom("");
+    setSearchTo("");
+    setSearchSubject("");
+    setSearchSince("");
+    setSearchBefore("");
+    setSearchHasAttachment(false);
+    setSearchMinSizeMb(0);
+    setFilter("all");
+    setSortBy("date_desc");
+    setPage(1);
+  };
+
+  const applyDatePreset = (preset: "today" | "7d" | "30d" | "year") => {
+    const now = new Date();
+    const toIso = (d: Date) =>
+      `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(
+        d.getDate()
+      ).padStart(2, "0")}`;
+    const start = new Date(now);
+    if (preset === "7d") start.setDate(now.getDate() - 7);
+    else if (preset === "30d") start.setDate(now.getDate() - 30);
+    else if (preset === "year") start.setMonth(0, 1);
+    setSearchSince(toIso(start));
+    setSearchBefore(toIso(now));
+    setPage(1);
+  };
+
+  const folderLabelByPath = useMemo(
+    () => new Map(folders.map((f) => [f.path, f.label])),
+    [folders]
+  );
 
   const currentListTitle =
     activeSource.kind === "imap"
@@ -2595,13 +2726,17 @@ export function OutlookMailClient({
           );
         })()}
 
-        {/* Zona central + derecha: Buscador pill + Refrescar + Reglas y Ajustes + Cuenta */}
-        <div className="flex-1 min-w-[160px] max-w-md lg:mx-auto">
+        {/* Zona central + derecha: Buscador avanzado + Refrescar + Reglas y Ajustes + Cuenta */}
+        <div
+          className="flex-1 min-w-[160px] max-w-lg lg:mx-auto relative"
+          onClick={(e) => e.stopPropagation()}
+        >
           <form
             onSubmit={(e) => {
               e.preventDefault();
               setPage(1);
               setSearchQuery(searchInput.trim());
+              setAdvSearchOpen(false);
             }}
             className="relative hidden sm:block w-full"
           >
@@ -2611,23 +2746,274 @@ export function OutlookMailClient({
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
               placeholder="Buscar por remitente, asunto o contenido..."
-              className="w-full pl-8 pr-7 py-1.5 rounded-full border border-border bg-muted/45 text-xs focus:outline-none focus:bg-background focus:ring-2 focus:ring-[#0f6cbd]/30 transition-colors"
+              className="w-full pl-8 pr-24 py-1.5 rounded-full border border-border bg-muted/45 text-xs focus:outline-none focus:bg-background focus:ring-2 focus:ring-[#0f6cbd]/30 transition-colors"
             />
-            {searchInput && (
+            <div className="absolute right-1.5 top-1/2 -translate-y-1/2 flex items-center gap-0.5">
+              {(searchInput || searchQuery) && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchInput("");
+                    setSearchQuery("");
+                    setPage(1);
+                  }}
+                  className="p-1 rounded-full text-muted-foreground hover:text-foreground hover:bg-muted cursor-pointer"
+                  title="Limpiar búsqueda"
+                >
+                  <X className="h-3 w-3" />
+                </button>
+              )}
               <button
                 type="button"
-                onClick={() => {
-                  setSearchInput("");
-                  setSearchQuery("");
-                  setPage(1);
-                }}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
-                title="Limpiar búsqueda"
+                onClick={() => setAdvSearchOpen((v) => !v)}
+                className={cn(
+                  "inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10.5px] font-semibold cursor-pointer transition-colors",
+                  advSearchOpen || activeAdvFilterCount > 0
+                    ? "bg-[#0f6cbd]/15 text-[#0f6cbd]"
+                    : "text-muted-foreground hover:text-foreground hover:bg-muted"
+                )}
+                title="Búsqueda y filtros avanzados"
               >
-                <X className="h-3 w-3" />
+                <Filter className="h-3 w-3" />
+                <span className="hidden md:inline">Filtros</span>
+                {activeAdvFilterCount > 0 && (
+                  <span className="px-1 rounded-full bg-[#0f6cbd] text-white text-[9.5px] leading-tight tabular-nums">
+                    {activeAdvFilterCount}
+                  </span>
+                )}
               </button>
-            )}
+            </div>
           </form>
+
+          {advSearchOpen && (
+            <div className="absolute left-0 sm:left-auto sm:right-0 top-full mt-2 w-[min(94vw,540px)] rounded-2xl border border-border bg-popover text-popover-foreground shadow-[0_16px_48px_rgba(0,0,0,0.28)] dark:shadow-[0_20px_56px_rgba(0,0,0,0.75)] ring-1 ring-black/5 dark:ring-white/10 p-4 z-40 space-y-3.5 text-xs">
+              <div className="flex items-center justify-between gap-2">
+                <p className="text-xs font-bold flex items-center gap-1.5">
+                  <Filter className="h-3.5 w-3.5 text-[#0f6cbd]" />
+                  Búsqueda avanzada
+                </p>
+                <div className="flex items-center gap-0.5 bg-muted/70 p-0.5 rounded-lg">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchScope("folder");
+                      setPage(1);
+                    }}
+                    className={cn(
+                      "px-2 py-0.5 rounded-md text-[10.5px] font-semibold cursor-pointer",
+                      searchScope === "folder"
+                        ? "bg-background text-[#0f6cbd] shadow-xs"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    Carpeta actual
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchScope("all");
+                      setPage(1);
+                    }}
+                    className={cn(
+                      "px-2 py-0.5 rounded-md text-[10.5px] font-semibold cursor-pointer",
+                      searchScope === "all"
+                        ? "bg-background text-[#0f6cbd] shadow-xs"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    Todo el buzón
+                  </button>
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">
+                    De (remitente)
+                  </label>
+                  <input
+                    type="text"
+                    value={searchFrom}
+                    onChange={(e) => setSearchFrom(e.target.value)}
+                    placeholder="nombre o @dominio"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">
+                    Para
+                  </label>
+                  <input
+                    type="text"
+                    value={searchTo}
+                    onChange={(e) => setSearchTo(e.target.value)}
+                    placeholder="destinatario"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="text-[10px] font-bold uppercase text-muted-foreground block mb-1">
+                    Asunto
+                  </label>
+                  <input
+                    type="text"
+                    value={searchSubject}
+                    onChange={(e) => setSearchSubject(e.target.value)}
+                    placeholder="palabras clave"
+                    className="w-full px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                  />
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="text-[10px] font-bold uppercase text-muted-foreground">
+                    Rango de fechas
+                  </label>
+                  <div className="flex items-center gap-1">
+                    {(
+                      [
+                        { id: "today", label: "Hoy" },
+                        { id: "7d", label: "7 días" },
+                        { id: "30d", label: "30 días" },
+                        { id: "year", label: "Este año" },
+                      ] as const
+                    ).map((p) => (
+                      <button
+                        key={p.id}
+                        type="button"
+                        onClick={() => applyDatePreset(p.id)}
+                        className="px-2 py-0.5 rounded-md border border-border bg-muted/40 hover:bg-muted text-[10.5px] font-medium cursor-pointer"
+                      >
+                        {p.label}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-2">
+                  <input
+                    type="date"
+                    value={searchSince}
+                    onChange={(e) => setSearchSince(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                    title="Desde"
+                  />
+                  <input
+                    type="date"
+                    value={searchBefore}
+                    onChange={(e) => setSearchBefore(e.target.value)}
+                    className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                    title="Hasta"
+                  />
+                </div>
+              </div>
+
+              <div className="flex items-center gap-1.5 flex-wrap">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilter((f) => (f === "unread" ? "all" : "unread"));
+                    setPage(1);
+                  }}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full border text-[11px] font-semibold cursor-pointer",
+                    filter === "unread"
+                      ? "border-[#0f6cbd] bg-[#0f6cbd]/12 text-[#0f6cbd]"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  Solo no leídos
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setFilter((f) => (f === "flagged" ? "all" : "flagged"));
+                    setPage(1);
+                  }}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full border text-[11px] font-semibold cursor-pointer",
+                    filter === "flagged"
+                      ? "border-rose-500 bg-rose-500/12 text-rose-500"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  Destacados
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setSearchHasAttachment((v) => !v);
+                    setPage(1);
+                  }}
+                  className={cn(
+                    "px-2.5 py-1 rounded-full border text-[11px] font-semibold cursor-pointer inline-flex items-center gap-1",
+                    searchHasAttachment
+                      ? "border-[#0f6cbd] bg-[#0f6cbd]/12 text-[#0f6cbd]"
+                      : "border-border bg-background text-muted-foreground hover:text-foreground"
+                  )}
+                >
+                  <Paperclip className="h-3 w-3" /> Con adjuntos
+                </button>
+                {[1, 5, 10].map((mb) => (
+                  <button
+                    key={mb}
+                    type="button"
+                    onClick={() => {
+                      setSearchMinSizeMb((cur) => (cur === mb ? 0 : mb));
+                      setPage(1);
+                    }}
+                    className={cn(
+                      "px-2.5 py-1 rounded-full border text-[11px] font-semibold cursor-pointer tabular-nums",
+                      searchMinSizeMb === mb
+                        ? "border-amber-500 bg-amber-500/12 text-amber-500"
+                        : "border-border bg-background text-muted-foreground hover:text-foreground"
+                    )}
+                  >
+                    &gt; {mb} MB
+                  </button>
+                ))}
+              </div>
+
+              <div className="pt-2 border-t border-border/70 flex items-center justify-between gap-2 flex-wrap">
+                <select
+                  value={sortBy}
+                  onChange={(e) => {
+                    setSortBy(e.target.value as any);
+                    setPage(1);
+                  }}
+                  className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
+                >
+                  <option value="date_desc">Más recientes primero</option>
+                  <option value="date_asc">Más antiguos primero</option>
+                  <option value="size_desc">Más pesados primero</option>
+                  <option value="sender_asc">Remitente (A–Z)</option>
+                </select>
+                <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      clearAllSearchFilters();
+                      setAdvSearchOpen(false);
+                    }}
+                    className="px-2.5 py-1.5 rounded-lg border border-border hover:bg-muted text-xs font-semibold cursor-pointer"
+                  >
+                    Limpiar filtros
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSearchQuery(searchInput.trim());
+                      setPage(1);
+                      setAdvSearchOpen(false);
+                    }}
+                    className="px-3.5 py-1.5 rounded-lg bg-[#0f6cbd] hover:bg-[#115ea3] text-white text-xs font-semibold cursor-pointer"
+                  >
+                    Buscar
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
         </div>
 
         <div className="ml-auto lg:ml-0 flex items-center gap-1.5 shrink-0">
@@ -2961,7 +3347,12 @@ export function OutlookMailClient({
                     ? "bg-amber-500"
                     : "bg-[#0f6cbd]";
                 return (
-                  <div className="shrink-0 border-t border-border bg-card/80 px-3 py-2 space-y-1">
+                  <button
+                    type="button"
+                    onClick={() => setStorageModalOpen(true)}
+                    className="shrink-0 w-full text-left border-t border-border bg-card/85 hover:bg-muted/60 px-3 py-2.5 space-y-1.5 transition-colors cursor-pointer"
+                    title="Haz clic para ver cómo se distribuye el espacio"
+                  >
                     <div className="flex items-center justify-between text-[10.5px]">
                       <span className="font-semibold text-muted-foreground">
                         Almacenamiento
@@ -2985,10 +3376,15 @@ export function OutlookMailClient({
                         style={{ width: `${pct}%` }}
                       />
                     </div>
-                    <p className="text-[10px] text-muted-foreground tabular-nums">
-                      {formatBytes(mailQuota.usage)} / {formatBytes(mailQuota.limit)}
-                    </p>
-                  </div>
+                    <div className="flex items-center justify-between gap-2 text-[10px] text-muted-foreground leading-tight">
+                      <span className="tabular-nums truncate">
+                        {formatBytes(mailQuota.usage)} / {formatBytes(mailQuota.limit)}
+                      </span>
+                      <span className="text-[#0f6cbd] font-semibold shrink-0">
+                        Ver →
+                      </span>
+                    </div>
+                  </button>
                 );
               })()}
             </aside>
@@ -3080,6 +3476,36 @@ export function OutlookMailClient({
                   )}
                   <button
                     type="button"
+                    onClick={() => {
+                      const order: Array<"date_desc" | "date_asc" | "size_desc" | "sender_asc"> = [
+                        "date_desc",
+                        "date_asc",
+                        "size_desc",
+                        "sender_asc",
+                      ];
+                      setSortBy((cur) => order[(order.indexOf(cur) + 1) % order.length]);
+                      setPage(1);
+                    }}
+                    className={cn(
+                      "p-1 rounded-md hover:bg-muted cursor-pointer",
+                      sortBy !== "date_desc"
+                        ? "text-[#0f6cbd] bg-[#0f6cbd]/10"
+                        : "text-muted-foreground hover:text-foreground"
+                    )}
+                    title={`Orden: ${
+                      sortBy === "date_desc"
+                        ? "Más recientes"
+                        : sortBy === "date_asc"
+                        ? "Más antiguos"
+                        : sortBy === "size_desc"
+                        ? "Más pesados"
+                        : "Remitente A-Z"
+                    } (clic para cambiar)`}
+                  >
+                    <ArrowUpDown className="h-3.5 w-3.5" />
+                  </button>
+                  <button
+                    type="button"
                     onClick={() =>
                       setListDensity((d) => (d === "comfortable" ? "compact" : "comfortable"))
                     }
@@ -3098,6 +3524,134 @@ export function OutlookMailClient({
                   </button>
                 </div>
               </div>
+
+              {activeSource.kind === "imap" &&
+                (searchQuery || activeAdvFilterCount > 0 || filter !== "all") && (
+                  <div className="shrink-0 px-2.5 py-1.5 border-b border-border/70 bg-muted/25 flex items-center gap-1 flex-wrap text-[10.5px]">
+                    {searchScope === "all" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchScope("folder");
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0f6cbd]/12 text-[#0f6cbd] font-semibold cursor-pointer"
+                      >
+                        Todo el buzón <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                    {searchQuery && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchInput("");
+                          setSearchQuery("");
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-foreground font-medium cursor-pointer max-w-[160px] truncate"
+                      >
+                        &quot;{searchQuery}&quot; <X className="h-2.5 w-2.5 shrink-0" />
+                      </button>
+                    )}
+                    {searchFrom.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchFrom("");
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-foreground font-medium cursor-pointer"
+                      >
+                        De: {searchFrom} <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                    {searchTo.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchTo("");
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-foreground font-medium cursor-pointer"
+                      >
+                        Para: {searchTo} <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                    {searchSubject.trim() && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchSubject("");
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-foreground font-medium cursor-pointer"
+                      >
+                        Asunto: {searchSubject} <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                    {(searchSince || searchBefore) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchSince("");
+                          setSearchBefore("");
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-foreground font-medium cursor-pointer"
+                      >
+                        {searchSince || "..."} → {searchBefore || "..."} <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                    {searchHasAttachment && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchHasAttachment(false);
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-[#0f6cbd]/12 text-[#0f6cbd] font-semibold cursor-pointer"
+                      >
+                        Con adjuntos <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                    {searchMinSizeMb > 0 && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSearchMinSizeMb(0);
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-amber-500/12 text-amber-500 font-semibold cursor-pointer"
+                      >
+                        &gt; {searchMinSizeMb} MB <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                    {sortBy !== "date_desc" && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setSortBy("date_desc");
+                          setPage(1);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-muted text-foreground font-medium cursor-pointer"
+                      >
+                        {sortBy === "date_asc"
+                          ? "Más antiguos"
+                          : sortBy === "size_desc"
+                          ? "Más pesados"
+                          : "A–Z"}{" "}
+                        <X className="h-2.5 w-2.5" />
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      onClick={clearAllSearchFilters}
+                      className="ml-auto text-[#0f6cbd] hover:underline font-semibold cursor-pointer"
+                    >
+                      Limpiar
+                    </button>
+                  </div>
+                )}
 
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden divide-y divide-border/50">
             {activeSource.kind === "outbox" ? (
@@ -3301,6 +3855,11 @@ export function OutlookMailClient({
                         </p>
                         {isPinned && (
                           <Pin className="h-3 w-3 fill-amber-500 text-amber-500 shrink-0" />
+                        )}
+                        {searchScope === "all" && activeSource.kind === "imap" && (
+                          <span className="px-1.5 py-px rounded bg-muted text-muted-foreground text-[9.5px] font-medium shrink-0 max-w-[85px] truncate">
+                            {folderLabelByPath.get(msg.folder) || msg.folder}
+                          </span>
                         )}
                         {msg.hasAttachments && (
                           <Paperclip className="h-3 w-3 text-muted-foreground shrink-0" />
@@ -3850,12 +4409,21 @@ export function OutlookMailClient({
                 </div>
 
                 {selectedDetail.attachments.length > 0 && (() => {
-                  const nonInline = selectedDetail.attachments.filter((a) => !a.isInline);
-                  const visibleAtts =
-                    nonInline.length > 0 ? nonInline : selectedDetail.attachments;
+                  const visibleAtts = selectedDetail.attachments.filter((a) => !a.isInline);
+                  if (visibleAtts.length === 0) return null;
+                  const maxCollapsed = 4;
+                  const shown = attachmentsExpanded
+                    ? visibleAtts
+                    : visibleAtts.slice(0, maxCollapsed);
+                  const hiddenCount = visibleAtts.length - maxCollapsed;
                   return (
-                    <div className="flex items-center gap-2 flex-wrap pt-1">
-                      {visibleAtts.map((att) => {
+                    <div
+                      className={cn(
+                        "flex items-center gap-1.5 flex-wrap pt-1",
+                        attachmentsExpanded && "max-h-36 overflow-y-auto pr-1"
+                      )}
+                    >
+                      {shown.map((att) => {
                         const dlUrl = `/api/mail/messages/${selectedDetail.uid}/attachment?folder=${encodeURIComponent(
                           selectedDetail.folder
                         )}&index=${att.index}`;
@@ -3873,11 +4441,11 @@ export function OutlookMailClient({
                                   uid: selectedDetail.uid,
                                 })
                               }
-                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 cursor-pointer text-left"
+                              className="inline-flex items-center gap-1.5 px-2 py-1 cursor-pointer text-left"
                               title="Vista previa del adjunto"
                             >
-                              <Paperclip className="h-3.5 w-3.5 text-[#0f6cbd] shrink-0" />
-                              <span className="max-w-[190px] truncate font-medium">
+                              <Paperclip className="h-3 w-3 text-[#0f6cbd] shrink-0" />
+                              <span className="max-w-[160px] truncate font-medium">
                                 {att.filename}
                               </span>
                               <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
@@ -3886,14 +4454,23 @@ export function OutlookMailClient({
                             </button>
                             <a
                               href={dlUrl}
-                              className="px-2 py-1.5 border-l border-border/70 text-muted-foreground hover:text-[#0f6cbd] hover:bg-background/70"
+                              className="px-1.5 py-1 border-l border-border/70 text-muted-foreground hover:text-[#0f6cbd] hover:bg-background/70"
                               title={`Descargar ${att.filename}`}
                             >
-                              <Download className="h-3.5 w-3.5" />
+                              <Download className="h-3 w-3" />
                             </a>
                           </div>
                         );
                       })}
+                      {hiddenCount > 0 && (
+                        <button
+                          type="button"
+                          onClick={() => setAttachmentsExpanded((v) => !v)}
+                          className="px-2.5 py-1 rounded-lg border border-[#0f6cbd]/30 bg-[#0f6cbd]/10 hover:bg-[#0f6cbd]/18 text-[#0f6cbd] text-[11px] font-semibold cursor-pointer"
+                        >
+                          {attachmentsExpanded ? "Ver menos" : `+${hiddenCount} más`}
+                        </button>
+                      )}
                     </div>
                   );
                 })()}
@@ -3931,6 +4508,68 @@ export function OutlookMailClient({
         folders={folders}
         onCreateFolder={createFolderApi}
         onSaveRules={handleSaveQuickRules}
+      />
+
+      <MailStorageModal
+        open={storageModalOpen}
+        onClose={() => setStorageModalOpen(false)}
+        onOpenFolder={(folderPath) => {
+          setActiveSource({ kind: "imap", folder: folderPath });
+          setSearchScope("folder");
+          setPage(1);
+          setSelectedUid(null);
+          setSelectedKey(null);
+          setSelectedDetail(null);
+          setCompose(null);
+        }}
+        onEmptyFolder={async (folderPath, folderLabel, messageCount) => {
+          const folderObj = folders.find((f) => f.path === folderPath) || {
+            path: folderPath,
+            name: folderLabel,
+            label: folderLabel,
+            role: "custom" as const,
+            order: 20,
+            messages: messageCount,
+            unseen: 0,
+          };
+          await runFolderAction(folderObj, "emptyFolder", true);
+        }}
+        onOpenMessage={async (folderPath, uid) => {
+          setActiveSource({ kind: "imap", folder: folderPath });
+          setSearchScope("folder");
+          setPage(1);
+          setCompose(null);
+          setAttachmentsExpanded(false);
+          setSelectedKey(`${folderPath}:${uid}`);
+          setSelectedUid(uid);
+          setDetailLoading(true);
+          try {
+            const qs = new URLSearchParams({ folder: folderPath, markRead: "true" });
+            const res = await fetch(`/api/mail/messages/${uid}?${qs.toString()}`, {
+              cache: "no-store",
+            });
+            const data = await res.json();
+            if (res.ok && data?.message) setSelectedDetail(data.message);
+          } catch {}
+          finally {
+            setDetailLoading(false);
+          }
+        }}
+        onDeleteMessage={async (folderPath, uid) => {
+          const res = await fetch(`/api/mail/messages/${uid}`, {
+            method: "PATCH",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ folder: folderPath, action: "delete" }),
+          });
+          if (!res.ok) {
+            const d = await res.json().catch(() => ({}));
+            toast.error(d?.error || "No se pudo eliminar el correo.");
+            return;
+          }
+          toast.success("Correo eliminado.");
+          loadFolders();
+          if (activeSource.kind === "imap") loadMessages();
+        }}
       />
 
       {/* Modal de Vista Previa de Adjuntos */}
