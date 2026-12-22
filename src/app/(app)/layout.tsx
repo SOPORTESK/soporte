@@ -7,7 +7,7 @@ import { LogoutButton } from "@/components/logout-button";
 import { Avatar } from "@/components/ui/avatar";
 import { SidebarLink } from "@/components/sidebar-link";
 import { MobileBottomNav } from "@/components/mobile-bottom-nav";
-import { Inbox, ShieldCheck, ChevronRight, Wrench, FolderKanban, Bot, Calendar } from "lucide-react";
+import { Inbox, ShieldCheck, ChevronRight, Wrench, FolderKanban, Bot, Calendar, Mail } from "lucide-react";
 import type { SekAgent } from "@/lib/types";
 import { GodModeWrapper } from "@/components/god-mode-wrapper";
 import { SidebarUserPanel } from "@/components/sidebar-user-panel";
@@ -154,6 +154,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const canViewInboxPrincipal = isSuperadmin || inboxSubs.inbox_principal !== false;
   const canViewInternalChat = isSuperadmin || inboxSubs.chat_interno_equipo !== false;
   const canUseTechAssistant = isSuperadmin || inboxSubs.asistente_tecnico_ia !== false;
+  const canViewCorreo = isSuperadmin || Boolean(inboxSubs.correo_electronico);
 
   return (
     <GodModeWrapper originalAgent={currentAgent}>
@@ -214,6 +215,9 @@ export default async function AppLayout({ children }: { children: React.ReactNod
           {canViewInboxPrincipal && (
             <SidebarLink href="/inbox" icon={<Inbox className="h-4 w-4" />}>Bandeja</SidebarLink>
           )}
+          {canViewCorreo && (
+            <SidebarLink href="/correo" icon={<Mail className="h-4 w-4" />}>Correo</SidebarLink>
+          )}
         </nav>
 
         <div className="mt-auto shrink-0 border-t border-border/50 bg-card">
@@ -243,6 +247,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
       canViewSoporteAvanzado={canViewSoporteAvanzado}
       canViewMiGestion={canViewMiGestion}
       canViewInboxPrincipal={canViewInboxPrincipal}
+      canViewCorreo={canViewCorreo}
       canViewActivityTracker={canViewActivityTracker}
       canViewAgenda={canViewAgenda}
       canViewMisGarantias={canViewMisGarantias}

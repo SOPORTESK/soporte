@@ -10,7 +10,7 @@ import {
   Moon, Sun, Monitor, Users, Activity, Calendar, Clock,
   Search, Square, Play, CheckCircle2, MessageSquare,
   Plus, RefreshCw, SlidersHorizontal, ArrowUpRight, RotateCcw,
-  ArrowUpDown, Hash, ChevronRight,
+  ArrowUpDown, Hash, ChevronRight, Mail,
 } from "lucide-react";
 import { cn } from "@/lib/utils";
 import { createClient } from "@/lib/supabase/client";
@@ -77,6 +77,7 @@ export interface MobileBottomNavProps {
   canViewSoporteAvanzado?: boolean;
   canViewMiGestion?: boolean;
   canViewInboxPrincipal?: boolean;
+  canViewCorreo?: boolean;
   canViewActivityTracker?: boolean;
   canViewAgenda?: boolean;
   canViewMisGarantias?: boolean;
@@ -185,6 +186,7 @@ function MobileBottomNavInner({
   canViewSoporteAvanzado = true,
   canViewMiGestion = true,
   canViewInboxPrincipal = true,
+  canViewCorreo = false,
   canViewActivityTracker = true,
   canViewAgenda = true,
   canViewMisGarantias = true,
@@ -468,6 +470,7 @@ function MobileBottomNavInner({
     ...(canViewSoporteAvanzado ? [{ href: "/soporte-avanzado", label: "Soporte", icon: Wrench, badgeType: "n2" as const }] : []),
     ...(canViewMiGestion ? [{ href: "/mi-gestion", label: "Gestión", icon: FolderKanban, badgeType: null }] : []),
     ...(canViewInboxPrincipal ? [{ href: "/inbox", label: "Bandeja", icon: Inbox, badgeType: null }] : []),
+    ...(canViewCorreo ? [{ href: "/correo", label: "Correo", icon: Mail, badgeType: null }] : []),
     ...(isAdmin ? [{ href: adminHref, label: "Admin", icon: ShieldCheck, badgeType: null }] : []),
   ];
 

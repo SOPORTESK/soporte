@@ -128,6 +128,7 @@ export const COMPLETE_MODULE_DEFINITIONS: ModuleDef[] = [
       { key: "chat_interno_equipo", label: "Chat Interno del Equipo (# General y Mensajes Directos)", desc: "Acceso al canal grupal del equipo técnico y chats directos entre compañeros en la barra lateral" },
       { key: "asistente_tecnico_ia", label: "Asistente Técnico IA Flotante", desc: "Uso del copiloto técnico flotante para consultas de modelos, garantías y manuales" },
       { key: "web_preview", label: "Vista Previa Web (/inbox/web-preview)", desc: "Simulador de chat web en vivo para pruebas de atención" },
+      { key: "correo_electronico", label: "Correo Electrónico Corporativo (/correo)", desc: "Acceso al cliente de correo estilo Outlook (Entrada, Enviados, Borradores, Spam y Papelera)" },
     ],
   },
   {

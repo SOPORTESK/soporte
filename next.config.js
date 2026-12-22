@@ -6,7 +6,7 @@ const nextConfig = {
   },
   experimental: {
     instrumentationHook: true,
-    serverComponentsExternalPackages: ["pdf-parse", "tesseract.js", "ffmpeg-static", "fluent-ffmpeg", "active-win", "screenshot-desktop"],
+    serverComponentsExternalPackages: ["pdf-parse", "tesseract.js", "ffmpeg-static", "fluent-ffmpeg", "active-win", "screenshot-desktop", "imapflow", "nodemailer", "mailparser"],
   },
   images: {
     unoptimized: true,
