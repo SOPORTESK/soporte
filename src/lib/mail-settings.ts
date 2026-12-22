@@ -44,6 +44,7 @@ export interface MailUserPreferences {
   processedRuleUids: number[];
   outlookImportedAt?: string;
   outlookImportedEmail?: string;
+  hideLocalArchive?: boolean;
   updatedAt?: string;
 }
 
@@ -170,6 +171,7 @@ export function sanitizeMailPreferences(
     ...(src.outlookImportedEmail
       ? { outlookImportedEmail: String(src.outlookImportedEmail).trim().toLowerCase() }
       : {}),
+    ...(src.hideLocalArchive ? { hideLocalArchive: true } : {}),
     updatedAt: src.updatedAt,
   };
 }

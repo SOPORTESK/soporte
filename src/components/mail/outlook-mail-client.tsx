@@ -84,6 +84,7 @@ import {
   type MailUserPreferences,
 } from "@/lib/mail-settings-shared";
 import {
+  clearLocalMailsBySource,
   getAllLocalMails,
   parseSimpleEml,
   saveLocalMails,
@@ -563,6 +564,7 @@ export function OutlookMailClient({
   const [localMailCount, setLocalMailCount] = useState(0);
   const localDirInputRef = useRef<HTMLInputElement | null>(null);
   const currentInboxUidsRef = useRef<Set<number>>(new Set());
+  const localClearedRef = useRef(false);
 
   // Bandeja de salida (Outbox) persistida localmente
   const outboxStorageKey = `sekunet_mail_outbox_${agentEmail.toLowerCase()}`;
@@ -694,6 +696,16 @@ export function OutlookMailClient({
   }, []);
 
   const refreshLocalSources = useCallback(async () => {
+    if (prefs.hideLocalArchive) {
+      setPstFiles([]);
+      setLocalMailCount(0);
+      if (!localClearedRef.current) {
+        localClearedRef.current = true;
+        clearLocalMailsBySource("imap").catch(() => {});
+        clearLocalMailsBySource("eml").catch(() => {});
+      }
+      return;
+    }
     try {
       const cached = await getAllLocalMails();
       setLocalMailCount(filterHistoricalLocal(cached).length);
@@ -709,11 +721,17 @@ export function OutlookMailClient({
         }
       }
     } catch {}
-  }, [filterHistoricalLocal, accountConfig?.email, agentEmail]);
+  }, [filterHistoricalLocal, accountConfig?.email, agentEmail, prefs.hideLocalArchive]);
 
   useEffect(() => {
     refreshLocalSources();
   }, [refreshLocalSources]);
+
+  useEffect(() => {
+    if (prefs.hideLocalArchive && activeSource.kind !== "imap") {
+      setActiveSource({ kind: "imap", folder: "INBOX" });
+    }
+  }, [prefs.hideLocalArchive, activeSource.kind]);
 
   const toggleExpandPst = async (pst: DiscoveredPstFile) => {
     const nextOpen = !pstExpanded[pst.path];
@@ -947,7 +965,7 @@ export function OutlookMailClient({
         setMessages(items);
         setTotalMessages(Number(data.total) || 0);
         // Archivar copia ligera en almacenamiento local para consultas fuera de bandeja
-        if (items.length > 0 && !searchQuery) {
+        if (!prefs.hideLocalArchive && items.length > 0 && !searchQuery) {
           saveLocalMails(
             items.map((m) => ({
               id: `${m.folder}:${m.uid}`,
@@ -1050,6 +1068,7 @@ export function OutlookMailClient({
     searchMinSizeMb,
     sortBy,
     refreshLocalSources,
+    prefs.hideLocalArchive,
   ]);
 
   const loadConfig = useCallback(async () => {
@@ -1195,26 +1214,28 @@ export function OutlookMailClient({
         const detail: MailMessageDetail = data.message;
         setSelectedDetail(detail);
         // Guardar copia completa en memoria local IndexedDB
-        saveLocalMails([
-          {
-            id: `${detail.folder}:${detail.uid}`,
-            source: "imap",
-            folder: detail.folder,
-            uid: detail.uid,
-            subject: detail.subject,
-            from: detail.from,
-            to: detail.to,
-            cc: detail.cc,
-            date: detail.date,
-            seen: true,
-            flagged: detail.flagged,
-            hasAttachments: detail.hasAttachments,
-            size: detail.size,
-            html: detail.html,
-            text: detail.text,
-            cachedAt: Date.now(),
-          },
-        ]).catch(() => {});
+        if (!prefs.hideLocalArchive) {
+          saveLocalMails([
+            {
+              id: `${detail.folder}:${detail.uid}`,
+              source: "imap",
+              folder: detail.folder,
+              uid: detail.uid,
+              subject: detail.subject,
+              from: detail.from,
+              to: detail.to,
+              cc: detail.cc,
+              date: detail.date,
+              seen: true,
+              flagged: detail.flagged,
+              hasAttachments: detail.hasAttachments,
+              size: detail.size,
+              html: detail.html,
+              text: detail.text,
+              cachedAt: Date.now(),
+            },
+          ]).catch(() => {});
+        }
 
         if (!msg.seen) {
           setMessages((prev) =>
@@ -3170,6 +3191,7 @@ export function OutlookMailClient({
                 </div>
 
                 {/* Sección 3: Archivo local */}
+                {!prefs.hideLocalArchive && (
                 <div className="border-t border-border/50 pt-2.5">
                   <div className="px-2 pb-1 flex items-center justify-between gap-1">
                     <button
@@ -3337,6 +3359,7 @@ export function OutlookMailClient({
                     </div>
                   )}
                 </div>
+                )}
               </div>
               {mailQuota && mailQuota.limit > 0 && (() => {
                 const pct = Math.min(100, Math.round((mailQuota.usage / mailQuota.limit) * 100));
