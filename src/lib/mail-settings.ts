@@ -42,6 +42,8 @@ export interface MailUserPreferences {
   typography: MailTypographyConfig;
   pinnedMessages: string[];
   processedRuleUids: number[];
+  outlookImportedAt?: string;
+  outlookImportedEmail?: string;
   updatedAt?: string;
 }
 
@@ -164,6 +166,10 @@ export function sanitizeMailPreferences(
     typography,
     pinnedMessages,
     processedRuleUids,
+    ...(src.outlookImportedAt ? { outlookImportedAt: String(src.outlookImportedAt) } : {}),
+    ...(src.outlookImportedEmail
+      ? { outlookImportedEmail: String(src.outlookImportedEmail).trim().toLowerCase() }
+      : {}),
     updatedAt: src.updatedAt,
   };
 }

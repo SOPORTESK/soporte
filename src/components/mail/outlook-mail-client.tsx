@@ -309,7 +309,9 @@ export function OutlookMailClient({
 
   // Preferencias (Reglas, Bloqueados, Desvío, Grupos, Tipografía)
   const [prefs, setPrefs] = useState<MailUserPreferences>(DEFAULT_MAIL_PREFERENCES);
+  const [prefsLoaded, setPrefsLoaded] = useState(false);
   const [showSettingsModal, setShowSettingsModal] = useState(false);
+  const outlookImportAttemptedRef = useRef<string | null>(null);
 
   // Formulario de conexión
   const [formEmail, setFormEmail] = useState(agentEmail.toLowerCase());
@@ -528,14 +530,15 @@ export function OutlookMailClient({
 
     try {
       const api = typeof window !== "undefined" ? (window as any).electronAPI : null;
-      if (api?.mailLocalDiscover) {
-        const res = await api.mailLocalDiscover();
+      const targetEmail = (accountConfig?.email || agentEmail || "").trim().toLowerCase();
+      if (api?.mailLocalDiscover && targetEmail) {
+        const res = await api.mailLocalDiscover(targetEmail);
         if (Array.isArray(res?.files)) {
           setPstFiles(res.files);
         }
       }
     } catch {}
-  }, [filterHistoricalLocal]);
+  }, [filterHistoricalLocal, accountConfig?.email, agentEmail]);
 
   useEffect(() => {
     refreshLocalSources();
@@ -574,6 +577,9 @@ export function OutlookMailClient({
         if (data?.preferences) setPrefs(data.preferences);
       }
     } catch {}
+    finally {
+      setPrefsLoaded(true);
+    }
   }, []);
 
   const savePreferences = async (next: MailUserPreferences) => {
@@ -622,6 +628,55 @@ export function OutlookMailClient({
       setFoldersLoading(false);
     }
   }, []);
+
+  // ── Importación automática desde Outlook (solo el correo que inició sesión) ──
+  useEffect(() => {
+    if (!configured || !prefsLoaded) return;
+    const targetEmail = (accountConfig?.email || "").trim().toLowerCase();
+    if (!targetEmail) return;
+    if (prefs.outlookImportedEmail === targetEmail) return;
+    if (outlookImportAttemptedRef.current === targetEmail) return;
+
+    const api = typeof window !== "undefined" ? (window as any).electronAPI : null;
+    if (!api?.mailOutlookImport) return;
+
+    outlookImportAttemptedRef.current = targetEmail;
+    let active = true;
+
+    (async () => {
+      try {
+        const localProfile = await api.mailOutlookImport(targetEmail);
+        if (!active || !localProfile) return;
+        const res = await fetch("/api/mail/import-outlook", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            email: targetEmail,
+            folders: localProfile.folders || [],
+            rules: localProfile.rules || [],
+            groups: localProfile.groups || [],
+            signatureHtml: localProfile.signatureHtml || "",
+          }),
+        });
+        if (!res.ok || !active) return;
+        const data = await res.json();
+        if (data?.preferences) setPrefs(data.preferences);
+        const parts: string[] = [];
+        if (data.createdFolders > 0) parts.push(`${data.createdFolders} carpetas`);
+        if (data.addedRules > 0) parts.push(`${data.addedRules} reglas`);
+        if (data.addedGroups > 0) parts.push(`${data.addedGroups} grupos`);
+        if (data.signatureImported) parts.push("firma");
+        if (parts.length > 0) {
+          toast.success(`Perfil de Outlook importado: ${parts.join(", ")}`);
+          loadFolders();
+        }
+      } catch {}
+    })();
+
+    return () => {
+      active = false;
+    };
+  }, [configured, prefsLoaded, accountConfig?.email, prefs.outlookImportedEmail, loadFolders]);
 
   const loadMessages = useCallback(async () => {
     setMessagesLoading(true);

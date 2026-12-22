@@ -16,8 +16,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
   activityStart      : (email, name) => ipcRenderer.send('activity-start', { email, name }),
   activityStop       : () => ipcRenderer.send('activity-stop'),
   setManualTask      : (active, label, startMs) => ipcRenderer.send('manual-task-state', { active: Boolean(active), label: label || '', startMs: Number(startMs) || Date.now() }),
-  mailLocalDiscover    : () => ipcRenderer.invoke('mail-local-discover'),
+  mailLocalDiscover    : (email) => ipcRenderer.invoke('mail-local-discover', { email }),
   mailLocalPstFolders  : (pstPath) => ipcRenderer.invoke('mail-local-pst-folders', { pstPath }),
   mailLocalPstMessages : (payload) => ipcRenderer.invoke('mail-local-pst-messages', payload),
   mailLocalPstMessage  : (payload) => ipcRenderer.invoke('mail-local-pst-message', payload),
+  mailOutlookImport    : (email) => ipcRenderer.invoke('mail-outlook-import', { email }),
 });

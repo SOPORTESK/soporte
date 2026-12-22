@@ -40,6 +40,8 @@ export interface MailUserPreferences {
   typography: MailTypographyConfig;
   pinnedMessages: string[];
   processedRuleUids: number[];
+  outlookImportedAt?: string;
+  outlookImportedEmail?: string;
   updatedAt?: string;
 }
 

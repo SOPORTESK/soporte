@@ -467,18 +467,8 @@ function setupAutoUpdater() {
     setInterval(checkSilently, 30 * 60 * 1000);
 
     autoUpdater.on('update-downloaded', () => {
-      if (_updateInstalling) return;
-      _updateInstalling = true;
-
-      setTimeout(() => {
-        try { stopDesktopTracking(); } catch {}
-        try {
-          for (const w of BrowserWindow.getAllWindows()) {
-            if (!w.isDestroyed()) w.removeAllListeners('close');
-          }
-        } catch {}
-        autoUpdater.quitAndInstall(true, true);
-      }, 1500);
+      // Silencioso y sin interrupciones: se aplica al cerrar/reabrir la aplicación
+      // gracias a autoUpdater.autoInstallOnAppQuit = true.
     });
 
     autoUpdater.on('error', (err) => {
@@ -496,11 +486,27 @@ ipcMain.on('reconectar-servidor', () => { reconnectToActiveServer(); });
 // ─── CORREO LOCAL (.pst en disco) ─────────────────────────────────────────────
 const localMail = require('./local-mail.cjs');
 
-ipcMain.handle('mail-local-discover', async () => {
+ipcMain.handle('mail-local-discover', async (_event, payload) => {
   try {
-    return localMail.discoverLocalPstFiles();
+    return localMail.discoverLocalPstFiles(payload?.email);
   } catch (err) {
     return { files: [], available: false, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('mail-outlook-import', async (_event, payload) => {
+  try {
+    return localMail.importOutlookProfileForEmail(payload?.email);
+  } catch (err) {
+    return {
+      email: payload?.email || '',
+      signatureHtml: '',
+      folders: [],
+      rules: [],
+      groups: [],
+      source: 'error',
+      error: err?.message || String(err),
+    };
   }
 });
 
