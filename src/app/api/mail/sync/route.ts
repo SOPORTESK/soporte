@@ -123,12 +123,12 @@ async function processInboxRules(
       const rawUids = await client.search(criteria, { uid: true });
       const sortedUids = (Array.isArray(rawUids) ? rawUids : []).sort((a, b) => b - a);
       const candidates = forceRunOnAll
-        ? sortedUids.slice(0, 500)
-        : sortedUids.filter((uid) => !seenSet.has(uid)).slice(0, 50);
+        ? sortedUids.slice(0, 5000)
+        : sortedUids.filter((uid) => !seenSet.has(uid)).slice(0, 100);
 
       if (candidates.length === 0) return;
 
-      // Batch-fetch únicamente envelope + flags (muy rápido, sin descargar adjuntos)
+      // Batch-fetch únicamente envelope + flags en lotes de 400 (rápido y seguro en IMAP)
       const fetchedList: Array<{
         uid: number;
         fromAddrs: string[];
@@ -137,29 +137,32 @@ async function processInboxRules(
         subjectText: string;
       }> = [];
 
-      for await (const fetched of client.fetch(
-        candidates,
-        { uid: true, envelope: true, flags: true },
-        { uid: true }
-      )) {
-        const env = fetched.envelope;
-        const fromArr = mapAddresses(env?.from);
-        const toArr = mapAddresses(env?.to);
-        const fromAddrs = fromArr.map((a) => a.address.toLowerCase()).filter(Boolean);
-        const fromText = normalizeMatchText(
-          fromArr.map((a) => `${a.name} ${a.address}`).join(" ")
-        );
-        const toText = normalizeMatchText(
-          toArr.map((a) => `${a.name} ${a.address}`).join(" ")
-        );
-        const subjectText = normalizeMatchText(String(env?.subject || ""));
-        fetchedList.push({
-          uid: fetched.uid,
-          fromAddrs,
-          fromText,
-          toText,
-          subjectText,
-        });
+      for (let i = 0; i < candidates.length; i += 400) {
+        const chunk = candidates.slice(i, i + 400);
+        for await (const fetched of client.fetch(
+          chunk,
+          { uid: true, envelope: true, flags: true },
+          { uid: true }
+        )) {
+          const env = fetched.envelope;
+          const fromArr = mapAddresses(env?.from);
+          const toArr = mapAddresses(env?.to);
+          const fromAddrs = fromArr.map((a) => a.address.toLowerCase()).filter(Boolean);
+          const fromText = normalizeMatchText(
+            fromArr.map((a) => `${a.name} ${a.address}`).join(" ")
+          );
+          const toText = normalizeMatchText(
+            toArr.map((a) => `${a.name} ${a.address}`).join(" ")
+          );
+          const subjectText = normalizeMatchText(String(env?.subject || ""));
+          fetchedList.push({
+            uid: fetched.uid,
+            fromAddrs,
+            fromText,
+            toText,
+            subjectText,
+          });
+        }
       }
 
       let transporter: ReturnType<typeof createSmtpTransporter> | null = null;
@@ -287,10 +290,12 @@ async function processInboxRules(
         }
       }
 
-      // Ejecutar flags en lote
+      // Ejecutar flags en lote (chunks de 200)
       if (markReadUids.length > 0) {
         try {
-          await client.messageFlagsAdd(markReadUids, ["\\Seen"], { uid: true });
+          for (let i = 0; i < markReadUids.length; i += 200) {
+            await client.messageFlagsAdd(markReadUids.slice(i, i + 200), ["\\Seen"], { uid: true });
+          }
           markedReadCount += markReadUids.length;
         } catch (err: any) {
           errorCount++;
@@ -299,7 +304,9 @@ async function processInboxRules(
       }
       if (flagUids.length > 0) {
         try {
-          await client.messageFlagsAdd(flagUids, ["\\Flagged"], { uid: true });
+          for (let i = 0; i < flagUids.length; i += 200) {
+            await client.messageFlagsAdd(flagUids.slice(i, i + 200), ["\\Flagged"], { uid: true });
+          }
           flaggedCount += flagUids.length;
         } catch (err: any) {
           errorCount++;
@@ -307,10 +314,12 @@ async function processInboxRules(
         }
       }
 
-      // Ejecutar movimientos en lote por carpeta destino
+      // Ejecutar movimientos en lote por carpeta destino (chunks de 200)
       for (const [targetPath, uids] of Array.from(movesByTarget.entries())) {
         try {
-          await client.messageMove(uids, targetPath, { uid: true });
+          for (let i = 0; i < uids.length; i += 200) {
+            await client.messageMove(uids.slice(i, i + 200), targetPath, { uid: true });
+          }
           movedCount += uids.length;
         } catch (moveErr: any) {
           errorCount++;

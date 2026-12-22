@@ -783,7 +783,12 @@ export function OutlookMailClient({
   };
 
   const runRulesNow = async () => {
-    const res = await fetch("/api/mail/sync", { method: "POST" });
+    const targetFolder = activeSource.kind === "imap" ? activeSource.folder : "INBOX";
+    const res = await fetch("/api/mail/sync", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ folder: targetFolder }),
+    });
     const data = await res.json();
     if (!res.ok) {
       toast.error(data?.error || "Error al ejecutar reglas");
