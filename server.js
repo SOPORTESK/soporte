@@ -75,5 +75,13 @@ app.prepare().then(() => {
     } catch (e) {
       console.error('[DriveCleanup] Error cargando motor de limpieza:', e.message);
     }
+
+    // Motor autónomo Keep-Alive para evitar pausas por inactividad en proyectos Supabase Free
+    try {
+      const { initSupabaseKeepAliveEngine } = require('./scripts/supabase-keepalive-engine.cjs');
+      initSupabaseKeepAliveEngine();
+    } catch (e) {
+      console.error('[Supabase KeepAlive] Error cargando motor:', e.message);
+    }
   });
 });
