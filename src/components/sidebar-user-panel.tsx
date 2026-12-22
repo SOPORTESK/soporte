@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useState, useRef, useEffect, useMemo, useCallback } from "react";
-import { Camera, Lock, Eye, EyeOff, Check, X, ChevronUp, ChevronDown, ChevronLeft, Circle, LogOut, Activity as ActivityIcon, FileText, ChevronRight, X as XIcon, RefreshCw, Wrench, Coffee, Timer, BarChart3, Package, LayoutDashboard, ClipboardList, Sparkles, UserPlus, Briefcase, GraduationCap, Users, Utensils, Sandwich, Bath, Square, Trash2, Clock, CheckCircle2, Calendar, Maximize2, Minimize2, Plus, UserCheck, Save, MessageSquare, Search, Play, Layers, ShieldCheck, Phone, Settings, User, ExternalLink } from "lucide-react";
+import { Camera, Lock, Eye, EyeOff, Check, X, ChevronUp, ChevronDown, ChevronLeft, Circle, LogOut, Activity as ActivityIcon, FileText, ChevronRight, X as XIcon, RefreshCw, Wrench, Coffee, Timer, BarChart3, Package, LayoutDashboard, ClipboardList, Sparkles, UserPlus, Briefcase, GraduationCap, Users, Utensils, Sandwich, Bath, Square, Trash2, Clock, CheckCircle2, Calendar, Maximize2, Minimize2, Plus, UserCheck, Save, MessageSquare, Search, Play, Layers, ShieldCheck, Phone, Settings, User, ExternalLink, Info, Copy } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { subscribeCasesRealtime, subscribeAgentsRealtime, emitAgentBroadcastClient } from "@/lib/cases-realtime-bus";
 import { subscribeOracleRealtime } from "@/lib/oracle-realtime-client";
@@ -277,7 +277,37 @@ export function SidebarUserPanel({
   const hasActivityAccess = canViewActivityTracker !== undefined ? canViewActivityTracker : canAccessAdmin;
   const hasManageManualTasksAccess = canManageManualTasks !== undefined ? canManageManualTasks : canAccessAdmin;
   const [open, setOpen] = useState(false);
-  const [tab, setTab] = useState<"profile" | "team" | "activity" | "agenda">("profile");
+  const [tab, setTab] = useState<"profile" | "team" | "activity" | "agenda" | "about">("profile");
+  const [aboutInfo, setAboutInfo] = useState<{
+    appName?: string;
+    version?: string;
+    commit?: string;
+    buildId?: string;
+    nextVersion?: string;
+    nodeVersion?: string;
+    uptimeSeconds?: number;
+  } | null>(null);
+  const [aboutLoading, setAboutLoading] = useState(false);
+
+  const loadAboutInfo = useCallback(async () => {
+    setAboutLoading(true);
+    try {
+      const res = await fetch("/api/app-version", { cache: "no-store" });
+      if (res.ok) {
+        const data = await res.json();
+        setAboutInfo(data);
+      }
+    } catch {}
+    finally {
+      setAboutLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (tab === "about" && open && !aboutInfo && !aboutLoading) {
+      loadAboutInfo();
+    }
+  }, [tab, open, aboutInfo, aboutLoading, loadAboutInfo]);
   const [showAgendaModal, setShowAgendaModal] = useState(false);
   const [panelAgendaEvents, setPanelAgendaEvents] = useState<AgendaEvent[]>([]);
   const [panelAgendaTasks, setPanelAgendaTasks] = useState<AgendaTask[]>([]);
@@ -1911,14 +1941,34 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
               >
                 <ShieldCheck className="h-4 w-4 text-brand-500" />
                 {/* Tooltip ARRIBA */}
-                <span className="pointer-events-none absolute bottom-[calc(100%+8px)] right-1 z-50 opacity-0 group-hover/tab:opacity-100 transition-all duration-150 transform translate-y-1 group-hover/tab:translate-y-0">
+                <span className="pointer-events-none absolute bottom-[calc(100%+8px)] left-1/2 -translate-x-1/2 z-50 opacity-0 group-hover/tab:opacity-100 transition-all duration-150 transform translate-y-1 group-hover/tab:translate-y-0">
                   <span className="relative block bg-slate-900/95 dark:bg-slate-800/95 text-slate-100 text-[11px] font-semibold px-2.5 py-1 rounded-md shadow-2xl border border-slate-700/60 whitespace-nowrap">
                     Mis Garantías
-                    <span className="absolute -bottom-1 right-3 w-2 h-2 bg-slate-900/95 dark:bg-slate-800/95 border-b border-r border-slate-700/60 rotate-45" />
+                    <span className="absolute -bottom-1 left-1/2 -translate-x-1/2 w-2 h-2 bg-slate-900/95 dark:bg-slate-800/95 border-b border-r border-slate-700/60 rotate-45" />
                   </span>
                 </span>
               </button>
             )}
+
+            {/* Tab 6: Acerca del software */}
+            <button
+              type="button"
+              onClick={() => setTab("about")}
+              className={`group/tab relative flex-1 py-2.5 transition-all flex items-center justify-center border-b-2 focus:outline-none cursor-pointer ${
+                tab === "about"
+                  ? "text-sky-400 border-sky-500 bg-sky-500/5 font-semibold"
+                  : "text-muted-foreground border-transparent hover:text-foreground hover:bg-muted/30"
+              }`}
+              aria-label="Acerca del software y versión"
+            >
+              <Info className="h-4 w-4" />
+              <span className="pointer-events-none absolute bottom-[calc(100%+8px)] right-1 z-50 opacity-0 group-hover/tab:opacity-100 transition-all duration-150 transform translate-y-1 group-hover/tab:translate-y-0">
+                <span className="relative block bg-slate-900/95 dark:bg-slate-800/95 text-slate-100 text-[11px] font-semibold px-2.5 py-1 rounded-md shadow-2xl border border-slate-700/60 whitespace-nowrap">
+                  Acerca del software
+                  <span className="absolute -bottom-1 right-3 w-2 h-2 bg-slate-900/95 dark:bg-slate-800/95 border-b border-r border-slate-700/60 rotate-45" />
+                </span>
+              </span>
+            </button>
           </div>
 
           {/* Contenedor del contenido con tamaño uniforme fijo y scroll independiente */}
@@ -2967,6 +3017,156 @@ function ManualTaskTimerBadge({ start }: { start: number }) {
               </button>
             </div>
           )}
+
+          {tab === "about" && (() => {
+            const ua = typeof navigator !== "undefined" ? navigator.userAgent : "";
+            const isElectronClient =
+              typeof window !== "undefined" &&
+              (Boolean((window as any).electronAPI?.isElectron) || /electron/i.test(ua));
+            const electronVer = ua.match(/Electron\/([\d.]+)/i)?.[1];
+            const chromeVer = ua.match(/Chrome\/([\d.]+)/i)?.[1];
+            const osLabel = /Windows NT 10\.0/i.test(ua)
+              ? "Windows 10/11"
+              : /Windows/i.test(ua)
+              ? "Windows"
+              : /Mac OS X/i.test(ua)
+              ? "macOS"
+              : /Android/i.test(ua)
+              ? "Android"
+              : /iPhone|iPad/i.test(ua)
+              ? "iOS"
+              : /Linux/i.test(ua)
+              ? "Linux"
+              : "Desconocido";
+            const clientLabel = isElectronClient
+              ? `Escritorio Electron${electronVer ? ` ${electronVer}` : ""}`
+              : `Navegador Web${chromeVer ? ` · Chromium ${chromeVer}` : ""}`;
+            const hostLabel = typeof window !== "undefined" ? window.location.host : "—";
+            const versionLabel = aboutInfo?.version ? `v${aboutInfo.version}` : "—";
+            const buildShort = aboutInfo?.buildId ? String(aboutInfo.buildId).slice(0, 10) : "—";
+            const commitShort = aboutInfo?.commit || "—";
+            const copyDiag = async () => {
+              const text = [
+                `Producto: ${aboutInfo?.appName || "Soporte Sekunet"}`,
+                `Versión: ${versionLabel}`,
+                `Compilación: ${buildShort} (commit ${commitShort})`,
+                `Cliente: ${clientLabel}`,
+                `Sistema operativo: ${osLabel}`,
+                `Servidor: ${hostLabel} · Node ${aboutInfo?.nodeVersion || "—"}`,
+                `Motor: Next.js ${aboutInfo?.nextVersion || "—"} · Tiempo real Oracle`,
+                `Usuario: ${safeAgent.email} (${safeAgent.rol})`,
+              ].join("\n");
+              try {
+                await navigator.clipboard.writeText(text);
+                toast.success("Diagnóstico copiado al portapapeles");
+              } catch {
+                toast.error("No se pudo copiar al portapapeles");
+              }
+            };
+            const handleReloadApp = () => {
+              if (typeof window !== "undefined" && (window as any).electronAPI?.recargar) {
+                (window as any).electronAPI.recargar();
+              } else if (typeof window !== "undefined") {
+                window.location.reload();
+              }
+            };
+            return (
+              <div className="p-4 space-y-4">
+                {/* Cabecera corporativa */}
+                <div className="flex flex-col items-center text-center pt-1 pb-2 border-b border-border/60">
+                  <div className="relative h-14 w-14 rounded-2xl bg-slate-950 border border-border/80 shadow-lg grid place-items-center overflow-hidden mb-3">
+                    <img src="/logoTienda3D.png" alt="Sekunet" className="h-11 w-11 object-contain" />
+                  </div>
+                  <h3 className="text-sm font-black tracking-tight text-foreground">
+                    {aboutInfo?.appName || "Soporte Sekunet"}
+                  </h3>
+                  <p className="text-[11px] text-muted-foreground mt-0.5">
+                    Plataforma de Atención &amp; Operaciones
+                  </p>
+                  <div className="mt-2.5 flex items-center gap-1.5 flex-wrap justify-center">
+                    <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold font-mono bg-sky-500/12 text-sky-500 border border-sky-500/25">
+                      {aboutLoading ? "Cargando..." : versionLabel}
+                    </span>
+                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-500/12 text-emerald-500 border border-emerald-500/25">
+                      <span className="h-1.5 w-1.5 rounded-full bg-emerald-500" />
+                      Actualizaciones automáticas
+                    </span>
+                  </div>
+                </div>
+
+                {/* Especificaciones técnicas */}
+                <div className="rounded-xl border border-border/70 bg-muted/20 divide-y divide-border/60 text-xs">
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-muted-foreground">Versión de plataforma</span>
+                    <span className="font-mono font-semibold text-foreground">{versionLabel}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-muted-foreground">Compilación</span>
+                    <span className="font-mono font-semibold text-foreground truncate" title={`${aboutInfo?.buildId || ""} · ${commitShort}`}>
+                      {buildShort} · {commitShort}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-muted-foreground">Cliente</span>
+                    <span className="font-medium text-foreground text-right truncate">{clientLabel}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-muted-foreground">Sistema operativo</span>
+                    <span className="font-medium text-foreground">{osLabel}</span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-muted-foreground">Servidor</span>
+                    <span className="font-mono text-[11px] text-foreground truncate max-w-[165px]" title={hostLabel}>
+                      {hostLabel}
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-muted-foreground">Motor</span>
+                    <span className="font-medium text-foreground text-right">
+                      Next.js {aboutInfo?.nextVersion || "—"} · Oracle
+                    </span>
+                  </div>
+                  <div className="flex items-center justify-between gap-2 px-3 py-2">
+                    <span className="text-muted-foreground">Entorno Node</span>
+                    <span className="font-mono text-foreground">{aboutInfo?.nodeVersion || "—"}</span>
+                  </div>
+                </div>
+
+                {/* Acciones */}
+                <div className="grid grid-cols-2 gap-2">
+                  <button
+                    type="button"
+                    onClick={copyDiag}
+                    className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl border border-border bg-background hover:bg-muted text-[11px] font-bold text-foreground transition-colors cursor-pointer"
+                  >
+                    <Copy className="h-3.5 w-3.5 text-sky-500" />
+                    Copiar diagnóstico
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      loadAboutInfo();
+                      handleReloadApp();
+                    }}
+                    className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-sky-600 hover:bg-sky-500 text-white text-[11px] font-bold transition-colors cursor-pointer shadow-xs"
+                  >
+                    <RefreshCw className={`h-3.5 w-3.5 ${aboutLoading ? "animate-spin" : ""}`} />
+                    Refrescar versión
+                  </button>
+                </div>
+
+                {/* Pie corporativo */}
+                <div className="pt-1 text-center space-y-0.5">
+                  <p className="text-[10px] font-semibold text-muted-foreground">
+                    © 2026 Sekunet · Todos los derechos reservados
+                  </p>
+                  <p className="text-[10px] text-muted-foreground/75">
+                    Software corporativo de uso interno
+                  </p>
+                </div>
+              </div>
+            );
+          })()}
           </div>
         </div>
       )}
