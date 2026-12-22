@@ -34,6 +34,23 @@ interface QuickRuleModalProps {
   onSaveRules: (newRules: MailRule[], runNow: boolean) => Promise<void>;
 }
 
+const SHARED_SENDER_PREFIXES = [
+  "recibofacturas@",
+  "noreply@",
+  "no-reply@",
+  "notificaciones@",
+  "soporte@",
+  "tickets@",
+  "info@",
+];
+
+function isSharedSenderAddress(address: string, displayName: string): boolean {
+  const addr = String(address || "").trim().toLowerCase();
+  const name = String(displayName || "").trim();
+  if (!addr || !name || name.toLowerCase() === addr) return false;
+  return SHARED_SENDER_PREFIXES.some((prefix) => addr.startsWith(prefix));
+}
+
 export function QuickRuleModal({
   open,
   onClose,
@@ -50,29 +67,60 @@ export function QuickRuleModal({
     fromName: "",
   };
 
+  const movableFolders = useMemo(
+    () => folders.filter((f) => f.role !== "inbox"),
+    [folders]
+  );
+
+  const isSharedFirst = useMemo(
+    () => isSharedSenderAddress(first.fromAddress, first.fromName),
+    [first.fromAddress, first.fromName]
+  );
+
+  const hasSharedMultiName = useMemo(() => {
+    const byAddr = new Map<string, Set<string>>();
+    for (const s of seedEmails) {
+      const addr = String(s.fromAddress || "").trim().toLowerCase();
+      const name = String(s.fromName || "").trim();
+      if (!addr || !name) continue;
+      if (isSharedSenderAddress(addr, name)) return true;
+      const set = byAddr.get(addr) || new Set<string>();
+      set.add(name.toLowerCase());
+      byAddr.set(addr, set);
+      if (set.size > 1) return true;
+    }
+    return false;
+  }, [seedEmails]);
+
   const uniqueSenders = useMemo(() => {
     const map = new Map<string, { address: string; name: string; count: number }>();
     for (const s of seedEmails) {
       const addr = String(s.fromAddress || "").trim().toLowerCase();
+      const name = String(s.fromName || addr).trim();
       if (!addr) continue;
-      const prev = map.get(addr);
+      const key = hasSharedMultiName ? `${addr}::${name.toLowerCase()}` : addr;
+      const prev = map.get(key);
       if (prev) {
         prev.count++;
       } else {
-        map.set(addr, { address: addr, name: s.fromName || addr, count: 1 });
+        map.set(key, { address: addr, name, count: 1 });
       }
     }
     return Array.from(map.values());
-  }, [seedEmails]);
+  }, [seedEmails, hasSharedMultiName]);
 
   const firstDomain = useMemo(() => {
     const parts = String(first.fromAddress || "").toLowerCase().split("@");
     return parts.length === 2 ? `@${parts[1]}` : "";
   }, [first.fromAddress]);
 
-  const [singleMode, setSingleMode] = useState<"sender" | "domain" | "subject">("sender");
+  const [singleMode, setSingleMode] = useState<
+    "sender" | "senderName" | "domain" | "subject"
+  >("sender");
   const [selectedSenders, setSelectedSenders] = useState<string[]>([]);
-  const [groupMatchBy, setGroupMatchBy] = useState<"sender" | "domain">("sender");
+  const [groupMatchBy, setGroupMatchBy] = useState<"sender" | "name" | "domain">(
+    "sender"
+  );
   const [ruleName, setRuleName] = useState("");
   const [customMatch, setCustomMatch] = useState("");
   const [action, setAction] = useState<MailRuleActionType>("move");
@@ -89,34 +137,56 @@ export function QuickRuleModal({
 
   useEffect(() => {
     if (!open) return;
-    setSelectedSenders(uniqueSenders.map((u) => u.address));
-    setSingleMode("sender");
-    setGroupMatchBy("sender");
-    setCustomMatch(first.fromAddress.toLowerCase());
+    setSelectedSenders(
+      uniqueSenders.map((u) =>
+        hasSharedMultiName ? u.name : u.address
+      )
+    );
+    const defaultSingle = isSharedFirst ? "senderName" : "sender";
+    setSingleMode(defaultSingle);
+    setGroupMatchBy(hasSharedMultiName ? "name" : "sender");
+    setCustomMatch(
+      defaultSingle === "senderName"
+        ? first.fromName
+        : first.fromAddress.toLowerCase()
+    );
     setRuleName(
       isGroup
-        ? `Regla grupal (${uniqueSenders.length} remitentes)`
+        ? `Regla grupal (${uniqueSenders.length} ${hasSharedMultiName ? "remitentes" : "correos"})`
         : `Regla: ${first.fromName || first.fromAddress || "Correo"}`
     );
     setAction("move");
     const defaultTarget =
-      folders.find((f) => f.role === "custom")?.path ||
-      folders.find((f) => f.role === "archive")?.path ||
-      folders[0]?.path ||
-      "INBOX";
+      movableFolders.find((f) => f.role === "custom")?.path ||
+      movableFolders.find((f) => f.role === "archive")?.path ||
+      movableFolders[0]?.path ||
+      "";
     setTargetFolder(defaultTarget);
     setForwardTo("");
     setRunNow(true);
-    setCreatingFolder(false);
+    setCreatingFolder(movableFolders.length === 0);
     setNewFolderName("");
     setNewFolderParent("");
-  }, [open, first.fromAddress, first.fromName, first.subject, isGroup, uniqueSenders, folders]);
+  }, [
+    open,
+    first.fromAddress,
+    first.fromName,
+    first.subject,
+    isGroup,
+    isSharedFirst,
+    hasSharedMultiName,
+    uniqueSenders,
+    movableFolders,
+  ]);
 
   useEffect(() => {
     if (!open || isGroup) return;
-    if (singleMode === "sender") {
-      setCustomMatch(first.fromAddress.toLowerCase());
+    if (singleMode === "senderName") {
+      setCustomMatch(first.fromName || first.fromAddress);
       setRuleName(`De ${first.fromName || first.fromAddress}`);
+    } else if (singleMode === "sender") {
+      setCustomMatch(first.fromAddress.toLowerCase());
+      setRuleName(`Correo ${first.fromAddress}`);
     } else if (singleMode === "domain") {
       setCustomMatch(firstDomain);
       setRuleName(`Dominio ${firstDomain}`);
@@ -124,7 +194,15 @@ export function QuickRuleModal({
       setCustomMatch(first.subject);
       setRuleName(`Asunto: ${first.subject.slice(0, 32)}`);
     }
-  }, [singleMode, open, isGroup, first.fromAddress, first.fromName, first.subject, firstDomain]);
+  }, [
+    singleMode,
+    open,
+    isGroup,
+    first.fromAddress,
+    first.fromName,
+    first.subject,
+    firstDomain,
+  ]);
 
   if (!open) return null;
 
@@ -159,19 +237,19 @@ export function QuickRuleModal({
     const ts = Date.now();
 
     if (isGroup) {
-      const activeList =
-        groupMatchBy === "domain"
-          ? Array.from(
-              new Set(
-                selectedSenders
-                  .map((addr) => {
-                    const p = addr.split("@");
-                    return p.length === 2 ? `@${p[1]}` : addr;
-                  })
-                  .filter(Boolean)
-              )
-            )
-          : selectedSenders;
+      const activeList = Array.from(
+        new Set(
+          selectedSenders
+            .map((val) => {
+              if (groupMatchBy === "domain") {
+                const p = val.split("@");
+                return p.length === 2 ? `@${p[1]}` : val;
+              }
+              return val;
+            })
+            .filter(Boolean)
+        )
+      );
 
       if (activeList.length === 0) {
         toast.error("Marca al menos un remitente para crear la regla grupal.");
@@ -280,7 +358,27 @@ export function QuickRuleModal({
                 <div className="flex items-center gap-1 bg-muted/60 p-0.5 rounded-lg">
                   <button
                     type="button"
-                    onClick={() => setGroupMatchBy("sender")}
+                    onClick={() => {
+                      setGroupMatchBy("name");
+                      setSelectedSenders(uniqueSenders.map((u) => u.name));
+                    }}
+                    className={cn(
+                      "px-2 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer",
+                      groupMatchBy === "name"
+                        ? "bg-background text-[#0f6cbd] shadow-xs"
+                        : "text-muted-foreground"
+                    )}
+                  >
+                    Por nombre
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setGroupMatchBy("sender");
+                      setSelectedSenders(
+                        Array.from(new Set(uniqueSenders.map((u) => u.address)))
+                      );
+                    }}
                     className={cn(
                       "px-2 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer",
                       groupMatchBy === "sender"
@@ -292,7 +390,12 @@ export function QuickRuleModal({
                   </button>
                   <button
                     type="button"
-                    onClick={() => setGroupMatchBy("domain")}
+                    onClick={() => {
+                      setGroupMatchBy("domain");
+                      setSelectedSenders(
+                        Array.from(new Set(uniqueSenders.map((u) => u.address)))
+                      );
+                    }}
                     className={cn(
                       "px-2 py-0.5 rounded text-[10.5px] font-semibold cursor-pointer",
                       groupMatchBy === "domain"
@@ -304,12 +407,18 @@ export function QuickRuleModal({
                   </button>
                 </div>
               </div>
+              {hasSharedMultiName && (
+                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-[11px] text-sky-700 dark:text-sky-300">
+                  Se detectó un buzón compartido (misma dirección para distintos remitentes). Se recomienda filtrar Por nombre para evitar choques entre reglas.
+                </div>
+              )}
               <div className="max-h-36 overflow-y-auto rounded-xl border border-border divide-y divide-border/60 bg-background">
                 {uniqueSenders.map((u) => {
-                  const checked = selectedSenders.includes(u.address);
+                  const selValue = groupMatchBy === "name" ? u.name : u.address;
+                  const checked = selectedSenders.includes(selValue);
                   return (
                     <label
-                      key={u.address}
+                      key={`${u.address}-${u.name}`}
                       className="flex items-center gap-2.5 px-3 py-1.5 hover:bg-muted/40 cursor-pointer"
                     >
                       <input
@@ -317,10 +426,12 @@ export function QuickRuleModal({
                         checked={checked}
                         onChange={(e) => {
                           if (e.target.checked) {
-                            setSelectedSenders((prev) => [...prev, u.address]);
+                            setSelectedSenders((prev) =>
+                              Array.from(new Set([...prev, selValue]))
+                            );
                           } else {
                             setSelectedSenders((prev) =>
-                              prev.filter((x) => x !== u.address)
+                              prev.filter((x) => x !== selValue)
                             );
                           }
                         }}
@@ -339,10 +450,16 @@ export function QuickRuleModal({
               <span className="text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground block">
                 Cuando el correo cumpla:
               </span>
-              <div className="grid grid-cols-3 gap-1.5">
+              {isSharedFirst && (
+                <div className="rounded-lg border border-sky-500/30 bg-sky-500/10 px-2.5 py-1.5 text-[11px] text-sky-700 dark:text-sky-300">
+                  Este correo usa un buzón compartido ({first.fromAddress}). Seleccionamos Nombre visible ({first.fromName}) para no chocar con otras personas.
+                </div>
+              )}
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5">
                 {(
                   [
-                    { id: "sender", label: "Mismo remitente" },
+                    { id: "senderName", label: "Nombre visible" },
+                    { id: "sender", label: "Mismo correo" },
                     { id: "domain", label: "Mismo dominio" },
                     { id: "subject", label: "Asunto contiene" },
                   ] as const
@@ -396,11 +513,15 @@ export function QuickRuleModal({
                     onChange={(e) => setTargetFolder(e.target.value)}
                     className="flex-1 min-w-0 px-3 py-1.5 rounded-lg border border-border bg-background text-xs"
                   >
-                    {folders.map((f) => (
-                      <option key={f.path} value={f.path}>
-                        {f.label} ({f.path})
-                      </option>
-                    ))}
+                    {movableFolders.length === 0 ? (
+                      <option value="">Crea una carpeta destino</option>
+                    ) : (
+                      movableFolders.map((f) => (
+                        <option key={f.path} value={f.path}>
+                          {f.label} ({f.path})
+                        </option>
+                      ))
+                    )}
                   </select>
                   <button
                     type="button"
@@ -428,7 +549,7 @@ export function QuickRuleModal({
                         className="px-2.5 py-1 rounded-lg border border-border bg-background text-xs"
                       >
                         <option value="">Carpeta principal (raíz)</option>
-                        {folders.map((f) => (
+                        {movableFolders.map((f) => (
                           <option key={f.path} value={f.path}>
                             Dentro de: {f.label}
                           </option>

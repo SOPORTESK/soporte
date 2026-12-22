@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
   AlignCenter,
+  AlignJustify,
   AlignLeft,
   AlignRight,
   Archive,
@@ -34,8 +35,12 @@ import {
   LogOut,
   Mail,
   MailOpen,
+  Maximize2,
+  Minimize2,
   Minus,
   MoreVertical,
+  PanelLeftClose,
+  PanelLeftOpen,
   Paperclip,
   Pencil,
   Pin,
@@ -44,12 +49,14 @@ import {
   Reply,
   ReplyAll,
   RotateCcw,
+  Rows3,
   Search,
   Send,
   SendHorizontal,
   Settings2,
   Shield,
   ShieldAlert,
+  SlidersHorizontal,
   Trash2,
   Underline,
   Upload,
@@ -366,6 +373,88 @@ export function OutlookMailClient({
     folder: MailFolderItem;
   } | null>(null);
 
+  // Diseño redimensionable y expandible (persistido en localStorage)
+  const [sidebarWidth, setSidebarWidth] = useState(244);
+  const [listWidth, setListWidth] = useState(368);
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+  const [readingExpanded, setReadingExpanded] = useState(false);
+  const [listDensity, setListDensity] = useState<"comfortable" | "compact">("comfortable");
+  const [mailboxSectionOpen, setMailboxSectionOpen] = useState(true);
+  const [foldersSectionOpen, setFoldersSectionOpen] = useState(true);
+  const [localSectionOpen, setLocalSectionOpen] = useState(true);
+  const [resizingPane, setResizingPane] = useState<"sidebar" | "list" | null>(null);
+  const resizeStartRef = useRef<{ x: number; width: number }>({ x: 0, width: 244 });
+  const layoutLoadedRef = useRef(false);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem("sekunet_mail_layout_v1");
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (typeof parsed.sidebarWidth === "number") {
+          setSidebarWidth(Math.min(360, Math.max(180, parsed.sidebarWidth)));
+        }
+        if (typeof parsed.listWidth === "number") {
+          setListWidth(Math.min(560, Math.max(280, parsed.listWidth)));
+        }
+        if (typeof parsed.sidebarCollapsed === "boolean") {
+          setSidebarCollapsed(parsed.sidebarCollapsed);
+        }
+        if (typeof parsed.readingExpanded === "boolean") {
+          setReadingExpanded(parsed.readingExpanded);
+        }
+        if (parsed.listDensity === "compact" || parsed.listDensity === "comfortable") {
+          setListDensity(parsed.listDensity);
+        }
+      }
+    } catch {}
+    layoutLoadedRef.current = true;
+  }, []);
+
+  useEffect(() => {
+    if (!layoutLoadedRef.current) return;
+    try {
+      localStorage.setItem(
+        "sekunet_mail_layout_v1",
+        JSON.stringify({
+          sidebarWidth,
+          listWidth,
+          sidebarCollapsed,
+          readingExpanded,
+          listDensity,
+        })
+      );
+    } catch {}
+  }, [sidebarWidth, listWidth, sidebarCollapsed, readingExpanded, listDensity]);
+
+  useEffect(() => {
+    if (!resizingPane) return;
+    const onMove = (e: MouseEvent) => {
+      const delta = e.clientX - resizeStartRef.current.x;
+      if (resizingPane === "sidebar") {
+        setSidebarWidth(Math.min(360, Math.max(180, resizeStartRef.current.width + delta)));
+      } else {
+        setListWidth(Math.min(560, Math.max(280, resizeStartRef.current.width + delta)));
+      }
+    };
+    const onUp = () => setResizingPane(null);
+    window.addEventListener("mousemove", onMove);
+    window.addEventListener("mouseup", onUp);
+    return () => {
+      window.removeEventListener("mousemove", onMove);
+      window.removeEventListener("mouseup", onUp);
+    };
+  }, [resizingPane]);
+
+  const startResize = (pane: "sidebar" | "list", e: React.MouseEvent) => {
+    e.preventDefault();
+    resizeStartRef.current = {
+      x: e.clientX,
+      width: pane === "sidebar" ? sidebarWidth : listWidth,
+    };
+    setResizingPane(pane);
+  };
+
   useEffect(() => {
     setSelectedUids(new Set());
   }, [activeSource, page, filter, searchQuery]);
@@ -380,6 +469,7 @@ export function OutlookMailClient({
         closeMenus();
         setMoveMenuOpen(false);
         setGroupMenuTarget(null);
+        setReadingExpanded(false);
       }
     };
     window.addEventListener("click", closeMenus);
@@ -1095,11 +1185,20 @@ export function OutlookMailClient({
     await createFolderApi(name.trim(), parentPath);
   };
 
-  const folderTreeRows = useMemo(() => {
+  const { systemFolderRows, customFolderRows } = useMemo(() => {
     type FolderNode = { folder: MailFolderItem; depth: number; hasChildren: boolean };
+    const SYSTEM_ORDER: Record<string, number> = {
+      inbox: 1,
+      drafts: 2,
+      sent: 3,
+      junk: 4,
+      trash: 5,
+      archive: 6,
+    };
     const byPath = new Map(folders.map((f) => [f.path, f]));
     const childrenMap = new Map<string, MailFolderItem[]>();
-    const roots: MailFolderItem[] = [];
+    const systemRoots: MailFolderItem[] = [];
+    const customRoots: MailFolderItem[] = [];
 
     for (const f of folders) {
       const delim = f.delimiter || ".";
@@ -1107,33 +1206,52 @@ export function OutlookMailClient({
       const lastIdx = f.path.lastIndexOf(delim);
       if (lastIdx > 0) {
         const candidate = f.path.slice(0, lastIdx);
-        if (byPath.has(candidate)) parentPath = candidate;
+        // No anidar carpetas del namespace INBOX.* debajo de Bandeja de entrada
+        if (candidate.toUpperCase() !== "INBOX" && byPath.has(candidate)) {
+          parentPath = candidate;
+        }
       }
       if (parentPath) {
         const arr = childrenMap.get(parentPath) || [];
         arr.push(f);
         childrenMap.set(parentPath, arr);
+      } else if (f.role !== "custom") {
+        systemRoots.push(f);
       } else {
-        roots.push(f);
+        customRoots.push(f);
       }
     }
 
-    const out: FolderNode[] = [];
-    const walk = (list: MailFolderItem[], depth: number) => {
+    systemRoots.sort(
+      (a, b) => (SYSTEM_ORDER[a.role] || 99) - (SYSTEM_ORDER[b.role] || 99)
+    );
+    customRoots.sort((a, b) => a.label.localeCompare(b.label, "es"));
+
+    const walk = (list: MailFolderItem[], depth: number, acc: FolderNode[]) => {
       for (const item of list) {
         const kids = childrenMap.get(item.path) || [];
-        out.push({ folder: item, depth, hasChildren: kids.length > 0 });
+        acc.push({ folder: item, depth, hasChildren: kids.length > 0 });
         if (kids.length > 0 && !collapsedFolders.has(item.path)) {
           walk(
-            [...kids].sort((a, b) => a.label.localeCompare(b.label)),
-            depth + 1
+            [...kids].sort((a, b) => a.label.localeCompare(b.label, "es")),
+            depth + 1,
+            acc
           );
         }
       }
     };
-    walk(roots, 0);
-    return out;
+
+    const sysOut: FolderNode[] = [];
+    const cusOut: FolderNode[] = [];
+    walk(systemRoots, 0, sysOut);
+    walk(customRoots, 0, cusOut);
+    return { systemFolderRows: sysOut, customFolderRows: cusOut };
   }, [folders, collapsedFolders]);
+
+  const activeRulesCount = useMemo(
+    () => prefs.rules.filter((r) => r.enabled).length,
+    [prefs.rules]
+  );
 
   const toggleSelectUid = (uid: number, e?: React.MouseEvent) => {
     if (e) e.stopPropagation();
@@ -1981,29 +2099,207 @@ export function OutlookMailClient({
     );
   }
 
-  // ── Workspace Outlook Desktop Pro ────────────────────────────────────────
-  return (
-    <div className="flex-1 min-h-0 flex flex-col bg-background overflow-hidden">
-      {/* Ribbon compacto estilo Outlook Desktop */}
-      <header className="shrink-0 border-b border-border bg-card px-2.5 py-1.5 flex items-center gap-1.5 flex-wrap">
-        <button
-          type="button"
-          onClick={openComposeNew}
-          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0f6cbd] hover:bg-[#115ea3] text-white text-xs font-semibold shadow-xs cursor-pointer shrink-0"
+  // ── Workspace Outlook Desktop Pro (redimensionable y expandible) ─────────
+  const renderFolderRow = ({
+    folder: f,
+    depth,
+    hasChildren,
+  }: {
+    folder: MailFolderItem;
+    depth: number;
+    hasChildren: boolean;
+  }) => {
+    const Icon = getFolderIcon(f.role);
+    const active = activeSource.kind === "imap" && activeSource.folder === f.path;
+    const isCollapsed = collapsedFolders.has(f.path);
+    return (
+      <React.Fragment key={f.path}>
+        <div
+          onContextMenu={(e) => {
+            e.preventDefault();
+            e.stopPropagation();
+            setMsgContextMenu(null);
+            setFolderContextMenu({ x: e.clientX, y: e.clientY, folder: f });
+          }}
+          className={cn(
+            "group/fld relative flex items-center rounded-lg transition-colors",
+            active ? "bg-[#0f6cbd]/14" : "hover:bg-muted/70"
+          )}
+          style={{ paddingLeft: `${depth * 14}px` }}
         >
-          <Plus className="h-3.5 w-3.5" />
-          Correo nuevo
-        </button>
+          {active && (
+            <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#0f6cbd]" />
+          )}
+          {hasChildren ? (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setCollapsedFolders((prev) => {
+                  const next = new Set(prev);
+                  if (next.has(f.path)) next.delete(f.path);
+                  else next.add(f.path);
+                  return next;
+                });
+              }}
+              className="p-0.5 ml-1 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+              aria-label={isCollapsed ? "Expandir subcarpetas" : "Contraer subcarpetas"}
+            >
+              <ChevronDown
+                className={cn(
+                  "h-3 w-3 transition-transform",
+                  isCollapsed && "-rotate-90"
+                )}
+              />
+            </button>
+          ) : (
+            <span className="w-4 shrink-0" />
+          )}
+          <button
+            type="button"
+            onClick={() => {
+              setActiveSource({ kind: "imap", folder: f.path });
+              setPage(1);
+              setSelectedUid(null);
+              setSelectedKey(null);
+              setSelectedDetail(null);
+              setCompose(null);
+              setReadingExpanded(false);
+            }}
+            className={cn(
+              "flex-1 min-w-0 flex items-center gap-2 pr-2 py-1.5 text-[12.5px] cursor-pointer",
+              active ? "text-[#0f6cbd] font-semibold" : "text-foreground/85"
+            )}
+          >
+            <Icon
+              className={cn(
+                "h-3.5 w-3.5 shrink-0",
+                active ? "text-[#0f6cbd]" : "text-muted-foreground"
+              )}
+            />
+            <span className="truncate flex-1 text-left">{f.label}</span>
+            {f.unseen > 0 ? (
+              <span className="text-[10.5px] font-bold text-[#0f6cbd] tabular-nums px-1.5 rounded-full bg-[#0f6cbd]/12">
+                {f.unseen}
+              </span>
+            ) : f.role === "drafts" && f.messages > 0 ? (
+              <span className="text-[10.5px] text-muted-foreground tabular-nums">
+                {f.messages}
+              </span>
+            ) : null}
+          </button>
+          <div className="hidden group-hover/fld:flex items-center pr-1 shrink-0">
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                setMsgContextMenu(null);
+                setFolderContextMenu({
+                  x: rect.right + 4,
+                  y: rect.top,
+                  folder: f,
+                });
+              }}
+              className="p-1 rounded-md hover:bg-background text-muted-foreground hover:text-foreground cursor-pointer"
+              title={`Opciones de ${f.label}`}
+            >
+              <MoreVertical className="h-3.5 w-3.5" />
+            </button>
+          </div>
+        </div>
+        {f.role === "drafts" && (
+          <div
+            className={cn(
+              "relative flex items-center rounded-lg transition-colors",
+              activeSource.kind === "outbox" ? "bg-[#0f6cbd]/14" : "hover:bg-muted/70"
+            )}
+          >
+            {activeSource.kind === "outbox" && (
+              <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r bg-[#0f6cbd]" />
+            )}
+            <span className="w-4 shrink-0" />
+            <button
+              type="button"
+              onClick={() => {
+                setActiveSource({ kind: "outbox" });
+                setSelectedUid(null);
+                setSelectedKey(null);
+                setSelectedDetail(null);
+                setSelectedOutboxId(null);
+                setCompose(null);
+                setReadingExpanded(false);
+              }}
+              className={cn(
+                "flex-1 min-w-0 flex items-center gap-2 pr-2 py-1.5 text-[12.5px] cursor-pointer",
+                activeSource.kind === "outbox"
+                  ? "text-[#0f6cbd] font-semibold"
+                  : "text-foreground/85"
+              )}
+            >
+              <SendHorizontal
+                className={cn(
+                  "h-3.5 w-3.5 shrink-0",
+                  activeSource.kind === "outbox"
+                    ? "text-[#0f6cbd]"
+                    : "text-muted-foreground"
+                )}
+              />
+              <span className="truncate flex-1 text-left">Bandeja de salida</span>
+              {outboxItems.length > 0 && (
+                <span className="text-[10.5px] font-bold text-amber-500 tabular-nums px-1.5 rounded-full bg-amber-500/12">
+                  {outboxItems.length}
+                </span>
+              )}
+            </button>
+          </div>
+        )}
+      </React.Fragment>
+    );
+  };
 
-        <button
-          type="button"
-          onClick={() => setShowSettingsModal(true)}
-          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold cursor-pointer shrink-0"
-          title="Reglas, Bloqueo, Desvío, Grupos y Tipografía"
-        >
-          <Settings2 className="h-3.5 w-3.5 text-[#0f6cbd]" />
-          <span className="hidden md:inline">Ajustes</span>
-        </button>
+  return (
+    <div
+      className={cn(
+        "flex-1 min-h-0 flex flex-col bg-background overflow-hidden",
+        resizingPane && "select-none cursor-col-resize"
+      )}
+      style={
+        {
+          "--mail-sidebar-w": `${sidebarWidth}px`,
+          "--mail-list-w": `${listWidth}px`,
+        } as React.CSSProperties
+      }
+    >
+      {/* Barra superior unificada */}
+      <header className="shrink-0 min-h-[48px] border-b border-border bg-card px-2.5 sm:px-3 py-1.5 flex items-center gap-2 flex-wrap lg:flex-nowrap">
+        {/* Zona izquierda: Toggle sidebar + Nuevo correo + Acciones contextuales */}
+        <div className="flex items-center gap-1.5 shrink-0">
+          <button
+            type="button"
+            onClick={() => {
+              if (readingExpanded) setReadingExpanded(false);
+              setSidebarCollapsed((v) => !v);
+            }}
+            className="hidden lg:inline-flex p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+            title={sidebarCollapsed ? "Mostrar panel de carpetas" : "Ocultar panel de carpetas"}
+          >
+            {sidebarCollapsed ? (
+              <PanelLeftOpen className="h-4 w-4" />
+            ) : (
+              <PanelLeftClose className="h-4 w-4" />
+            )}
+          </button>
+
+          <button
+            type="button"
+            onClick={openComposeNew}
+            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0f6cbd] hover:bg-[#115ea3] text-white text-xs font-semibold shadow-sm cursor-pointer shrink-0 transition-colors"
+          >
+            <Plus className="h-3.5 w-3.5" />
+            <span>Nuevo correo</span>
+          </button>
+        </div>
 
         {(selectedUids.size > 0 || (selectedUid && !compose)) && activeSource.kind === "imap" && (() => {
           const isBulk = selectedUids.size > 0;
@@ -2185,22 +2481,23 @@ export function OutlookMailClient({
           );
         })()}
 
-        <div className="ml-auto flex items-center gap-1.5 min-w-0">
+        {/* Zona central + derecha: Buscador pill + Refrescar + Reglas y Ajustes + Cuenta */}
+        <div className="flex-1 min-w-[160px] max-w-md lg:mx-auto">
           <form
             onSubmit={(e) => {
               e.preventDefault();
               setPage(1);
               setSearchQuery(searchInput.trim());
             }}
-            className="relative hidden sm:block w-48 md:w-60"
+            className="relative hidden sm:block w-full"
           >
-            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-2.5 top-1/2 -translate-y-1/2" />
+            <Search className="h-3.5 w-3.5 text-muted-foreground absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={searchInput}
               onChange={(e) => setSearchInput(e.target.value)}
-              placeholder="Buscar correos..."
-              className="w-full pl-8 pr-7 py-1.5 rounded-lg border border-border bg-muted/40 text-xs focus:outline-none focus:bg-background focus:ring-2 focus:ring-[#0f6cbd]/30"
+              placeholder="Buscar por remitente, asunto o contenido..."
+              className="w-full pl-8 pr-7 py-1.5 rounded-full border border-border bg-muted/45 text-xs focus:outline-none focus:bg-background focus:ring-2 focus:ring-[#0f6cbd]/30 transition-colors"
             />
             {searchInput && (
               <button
@@ -2210,13 +2507,16 @@ export function OutlookMailClient({
                   setSearchQuery("");
                   setPage(1);
                 }}
-                className="absolute right-2 top-1/2 -translate-y-1/2 text-muted-foreground cursor-pointer"
+                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground cursor-pointer"
+                title="Limpiar búsqueda"
               >
                 <X className="h-3 w-3" />
               </button>
             )}
           </form>
+        </div>
 
+        <div className="ml-auto lg:ml-0 flex items-center gap-1.5 shrink-0">
           <button
             type="button"
             onClick={() => {
@@ -2238,14 +2538,32 @@ export function OutlookMailClient({
 
           <button
             type="button"
+            onClick={() => setShowSettingsModal(true)}
+            className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold cursor-pointer shrink-0 transition-colors"
+            title="Reglas, Bloqueo, Desvío, Grupos y Tipografía"
+          >
+            <SlidersHorizontal className="h-3.5 w-3.5 text-[#0f6cbd]" />
+            <span className="hidden md:inline">Reglas y Ajustes</span>
+            {activeRulesCount > 0 && (
+              <span className="px-1.5 py-px rounded-full bg-[#0f6cbd]/15 text-[#0f6cbd] text-[10px] font-bold tabular-nums">
+                {activeRulesCount}
+              </span>
+            )}
+          </button>
+
+          <button
+            type="button"
             onClick={() => {
               setConnectError(null);
               setServerSettingsOpen(true);
             }}
-            className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-            title={`Cuenta: ${accountConfig?.email || ""}`}
+            className="inline-flex items-center gap-1.5 px-2 py-1.5 rounded-lg border border-border/70 bg-muted/30 hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer transition-colors"
+            title={`Cuenta y servidor IMAP: ${accountConfig?.email || ""}`}
           >
-            <Settings2 className="h-4 w-4" />
+            <Settings2 className="h-3.5 w-3.5 shrink-0" />
+            <span className="hidden xl:inline text-[11px] font-medium max-w-[165px] truncate">
+              {accountConfig?.email}
+            </span>
           </button>
         </div>
       </header>
@@ -2284,389 +2602,349 @@ export function OutlookMailClient({
         })}
       </div>
 
-      {/* Cuerpo 3 paneles */}
+      {/* Cuerpo 3 paneles con divisores arrastrables */}
       <div className="flex-1 min-h-0 flex overflow-hidden">
-        {/* Panel izquierdo: Carpetas + Archivos locales */}
-        <aside className="hidden lg:flex lg:flex-col w-[248px] shrink-0 border-r border-border bg-card/60">
-          <div className="flex-1 overflow-y-auto px-2 py-2.5 space-y-4">
-            {/* Carpetas del buzón */}
-            <div>
-              <div className="px-2 pb-1.5 flex items-center justify-between gap-1">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">
-                  {accountConfig?.email}
-                </p>
-                <button
-                  type="button"
-                  onClick={() => handleCreateFolder()}
-                  className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-[#0f6cbd] cursor-pointer"
-                  title="Crear carpeta principal"
-                >
-                  <FolderPlus className="h-3.5 w-3.5" />
-                </button>
-              </div>
-              <nav className="space-y-0.5">
-                {folderTreeRows.map(({ folder: f, depth, hasChildren }) => {
-                  const Icon = getFolderIcon(f.role);
-                  const active =
-                    activeSource.kind === "imap" && activeSource.folder === f.path;
-                  const isCustom = f.role === "custom";
-                  const isCollapsed = collapsedFolders.has(f.path);
-                  return (
-                    <React.Fragment key={f.path}>
-                    <div
-                      onContextMenu={(e) => {
-                        e.preventDefault();
-                        e.stopPropagation();
-                        setMsgContextMenu(null);
-                        setFolderContextMenu({ x: e.clientX, y: e.clientY, folder: f });
-                      }}
+        {/* Panel izquierdo: Buzón / Carpetas / Archivo local */}
+        {!sidebarCollapsed && !readingExpanded && (
+          <>
+            <aside className="hidden lg:flex lg:flex-col lg:w-[var(--mail-sidebar-w)] shrink-0 bg-card/65 min-w-0">
+              <div className="flex-1 overflow-y-auto px-2 py-2.5 space-y-3.5">
+                {/* Sección 1: Buzón */}
+                <div>
+                  <button
+                    type="button"
+                    onClick={() => setMailboxSectionOpen((v) => !v)}
+                    className="w-full px-2 pb-1 flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground cursor-pointer"
+                  >
+                    <ChevronDown
                       className={cn(
-                        "group/fld flex items-center rounded-lg transition-colors",
-                        active ? "bg-[#0f6cbd]/14" : "hover:bg-muted/70"
+                        "h-3 w-3 transition-transform",
+                        !mailboxSectionOpen && "-rotate-90"
                       )}
-                      style={{ paddingLeft: `${depth * 14}px` }}
+                    />
+                    <span>Buzón</span>
+                  </button>
+                  {mailboxSectionOpen && (
+                    <nav className="space-y-0.5 mt-0.5">
+                      {systemFolderRows.map(renderFolderRow)}
+                    </nav>
+                  )}
+                </div>
+
+                {/* Sección 2: Carpetas personalizadas */}
+                <div className="border-t border-border/50 pt-2.5">
+                  <div className="px-2 pb-1 flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setFoldersSectionOpen((v) => !v)}
+                      className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground cursor-pointer min-w-0"
                     >
-                      {hasChildren ? (
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            setCollapsedFolders((prev) => {
-                              const next = new Set(prev);
-                              if (next.has(f.path)) next.delete(f.path);
-                              else next.add(f.path);
-                              return next;
-                            });
-                          }}
-                          className="p-0.5 ml-0.5 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
-                        >
-                          <ChevronDown
-                            className={cn(
-                              "h-3 w-3 transition-transform",
-                              isCollapsed && "-rotate-90"
-                            )}
-                          />
-                        </button>
+                      <ChevronDown
+                        className={cn(
+                          "h-3 w-3 transition-transform shrink-0",
+                          !foldersSectionOpen && "-rotate-90"
+                        )}
+                      />
+                      <span className="truncate">Carpetas</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleCreateFolder()}
+                      className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-[#0f6cbd] cursor-pointer shrink-0"
+                      title="Crear carpeta principal"
+                    >
+                      <FolderPlus className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                  {foldersSectionOpen && (
+                    <nav className="space-y-0.5 mt-0.5">
+                      {customFolderRows.length === 0 ? (
+                        <p className="px-2.5 py-2 text-[11px] text-muted-foreground">
+                          Sin carpetas personalizadas
+                        </p>
                       ) : (
-                        <span className="w-3.5 shrink-0" />
+                        customFolderRows.map(renderFolderRow)
                       )}
+                    </nav>
+                  )}
+                </div>
+
+                {/* Sección 3: Archivo local */}
+                <div className="border-t border-border/50 pt-2.5">
+                  <div className="px-2 pb-1 flex items-center justify-between gap-1">
+                    <button
+                      type="button"
+                      onClick={() => setLocalSectionOpen((v) => !v)}
+                      className="flex items-center gap-1 text-[10px] font-bold uppercase tracking-wider text-muted-foreground hover:text-foreground cursor-pointer min-w-0"
+                    >
+                      <ChevronDown
+                        className={cn(
+                          "h-3 w-3 transition-transform shrink-0",
+                          !localSectionOpen && "-rotate-90"
+                        )}
+                      />
+                      <span className="truncate">Archivo local</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => localDirInputRef.current?.click()}
+                      className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-[#0f6cbd] cursor-pointer shrink-0"
+                      title="Importar carpeta .eml"
+                    >
+                      <Upload className="h-3.5 w-3.5" />
+                    </button>
+                    <input
+                      ref={localDirInputRef}
+                      type="file"
+                      multiple
+                      // @ts-expect-error webkitdirectory supported by Chromium/Electron
+                      webkitdirectory=""
+                      className="hidden"
+                      onChange={(e) => {
+                        handleImportEmlFolder(e.target.files);
+                        e.target.value = "";
+                      }}
+                    />
+                  </div>
+
+                  {localSectionOpen && (
+                    <div className="space-y-0.5 mt-0.5">
                       <button
                         type="button"
                         onClick={() => {
-                          setActiveSource({ kind: "imap", folder: f.path });
+                          setActiveSource({ kind: "local", source: "all" });
                           setPage(1);
                           setSelectedUid(null);
                           setSelectedKey(null);
                           setSelectedDetail(null);
                           setCompose(null);
+                          setReadingExpanded(false);
                         }}
                         className={cn(
-                          "flex-1 min-w-0 flex items-center gap-2 pr-2 py-1.5 text-[12.5px] cursor-pointer",
-                          active ? "text-[#0f6cbd] font-semibold" : "text-foreground/85"
+                          "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] cursor-pointer",
+                          activeSource.kind === "local" && activeSource.source === "all"
+                            ? "bg-[#0f6cbd]/12 text-[#0f6cbd] font-semibold"
+                            : "text-foreground/80 hover:bg-muted/70"
                         )}
+                        title="Correos archivados localmente fuera de Bandeja de entrada"
                       >
-                        <Icon
-                          className={cn(
-                            "h-3.5 w-3.5 shrink-0",
-                            active ? "text-[#0f6cbd]" : "text-muted-foreground"
-                          )}
-                        />
-                        <span className="truncate flex-1 text-left">{f.label}</span>
-                        {f.unseen > 0 ? (
-                          <span className="text-[10.5px] font-bold text-[#0f6cbd] tabular-nums">
-                            {f.unseen}
-                          </span>
-                        ) : f.role === "drafts" && f.messages > 0 ? (
-                          <span className="text-[10.5px] text-muted-foreground tabular-nums">
-                            {f.messages}
-                          </span>
-                        ) : null}
+                        <Database className="h-3.5 w-3.5 shrink-0 text-sky-500" />
+                        <span className="truncate flex-1 text-left">Archivo histórico</span>
+                        <span className="text-[10px] text-muted-foreground tabular-nums">
+                          {localMailCount}
+                        </span>
                       </button>
-                      <div className="hidden group-hover/fld:flex items-center pr-1 shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
-                            setMsgContextMenu(null);
-                            setFolderContextMenu({
-                              x: rect.right + 4,
-                              y: rect.top,
-                              folder: f,
-                            });
-                          }}
-                          className="p-1 rounded-md hover:bg-background text-muted-foreground hover:text-foreground cursor-pointer"
-                          title={`Opciones de ${f.label}`}
-                        >
-                          <MoreVertical className="h-3.5 w-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                    {f.role === "drafts" && (
-                      <div
-                        className={cn(
-                          "flex items-center rounded-lg transition-colors",
-                          activeSource.kind === "outbox"
-                            ? "bg-[#0f6cbd]/14"
-                            : "hover:bg-muted/70"
-                        )}
-                      >
-                        <span className="w-3.5 shrink-0" />
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setActiveSource({ kind: "outbox" });
-                            setSelectedUid(null);
-                            setSelectedKey(null);
-                            setSelectedDetail(null);
-                            setSelectedOutboxId(null);
-                            setCompose(null);
-                          }}
-                          className={cn(
-                            "flex-1 min-w-0 flex items-center gap-2 pr-2 py-1.5 text-[12.5px] cursor-pointer",
-                            activeSource.kind === "outbox"
-                              ? "text-[#0f6cbd] font-semibold"
-                              : "text-foreground/85"
-                          )}
-                        >
-                          <SendHorizontal
-                            className={cn(
-                              "h-3.5 w-3.5 shrink-0",
-                              activeSource.kind === "outbox"
-                                ? "text-[#0f6cbd]"
-                                : "text-muted-foreground"
-                            )}
-                          />
-                          <span className="truncate flex-1 text-left">Bandeja de salida</span>
-                          {outboxItems.length > 0 && (
-                            <span className="text-[10.5px] font-bold text-amber-500 tabular-nums">
-                              {outboxItems.length}
-                            </span>
-                          )}
-                        </button>
-                      </div>
-                    )}
-                    </React.Fragment>
-                  );
-                })}
-              </nav>
-            </div>
 
-            {/* Archivo histórico local (.pst en disco + copias fuera de bandeja + .eml) */}
-            <div className="border-t border-border/60 pt-3">
-              <div className="px-2 pb-1.5 flex items-center justify-between gap-1">
-                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Archivo local
-                </p>
-                <button
-                  type="button"
-                  onClick={() => localDirInputRef.current?.click()}
-                  className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-[#0f6cbd] cursor-pointer"
-                  title="Importar carpeta .eml"
-                >
-                  <Upload className="h-3.5 w-3.5" />
-                </button>
-                <input
-                  ref={localDirInputRef}
-                  type="file"
-                  multiple
-                  // @ts-expect-error webkitdirectory supported by Chromium/Electron
-                  webkitdirectory=""
-                  className="hidden"
-                  onChange={(e) => {
-                    handleImportEmlFolder(e.target.files);
-                    e.target.value = "";
-                  }}
-                />
-              </div>
-
-              <div className="space-y-0.5">
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveSource({ kind: "local", source: "all" });
-                    setPage(1);
-                    setSelectedUid(null);
-                    setSelectedKey(null);
-                    setSelectedDetail(null);
-                    setCompose(null);
-                  }}
-                  className={cn(
-                    "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] cursor-pointer",
-                    activeSource.kind === "local" && activeSource.source === "all"
-                      ? "bg-[#0f6cbd]/12 text-[#0f6cbd] font-semibold"
-                      : "text-foreground/80 hover:bg-muted/70"
-                  )}
-                  title="Correos archivados localmente fuera de Bandeja de entrada"
-                >
-                  <Database className="h-3.5 w-3.5 shrink-0 text-sky-500" />
-                  <span className="truncate flex-1 text-left">Archivo histórico</span>
-                  <span className="text-[10px] text-muted-foreground tabular-nums">
-                    {localMailCount}
-                  </span>
-                </button>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setActiveSource({ kind: "local", source: "eml" });
-                    setPage(1);
-                    setSelectedUid(null);
-                    setSelectedKey(null);
-                    setSelectedDetail(null);
-                    setCompose(null);
-                  }}
-                  className={cn(
-                    "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] cursor-pointer",
-                    activeSource.kind === "local" && activeSource.source === "eml"
-                      ? "bg-[#0f6cbd]/12 text-[#0f6cbd] font-semibold"
-                      : "text-foreground/80 hover:bg-muted/70"
-                  )}
-                >
-                  <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                  <span className="truncate flex-1 text-left">Archivo .eml</span>
-                </button>
-
-                {pstFiles.map((pst) => {
-                  const expanded = Boolean(pstExpanded[pst.path]);
-                  const pFolders = pstFoldersMap[pst.path] || [];
-                  const errMsg = pstErrorMap[pst.path];
-                  return (
-                    <div key={pst.path} className="pt-0.5">
                       <button
                         type="button"
-                        onClick={() => toggleExpandPst(pst)}
-                        className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[12px] hover:bg-muted/70 cursor-pointer text-left"
-                        title={`${pst.path} (${formatBytes(pst.size)})`}
+                        onClick={() => {
+                          setActiveSource({ kind: "local", source: "eml" });
+                          setPage(1);
+                          setSelectedUid(null);
+                          setSelectedKey(null);
+                          setSelectedDetail(null);
+                          setCompose(null);
+                          setReadingExpanded(false);
+                        }}
+                        className={cn(
+                          "w-full flex items-center gap-2 px-2.5 py-1.5 rounded-lg text-[12px] cursor-pointer",
+                          activeSource.kind === "local" && activeSource.source === "eml"
+                            ? "bg-[#0f6cbd]/12 text-[#0f6cbd] font-semibold"
+                            : "text-foreground/80 hover:bg-muted/70"
+                        )}
                       >
-                        <HardDrive className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
-                        <span className="truncate flex-1 font-medium">{pst.name}</span>
-                        <ChevronDown
-                          className={cn(
-                            "h-3 w-3 text-muted-foreground transition-transform shrink-0",
-                            !expanded && "-rotate-90"
-                          )}
-                        />
+                        <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500" />
+                        <span className="truncate flex-1 text-left">Archivo .eml</span>
                       </button>
-                      {expanded && (
-                        <div className="pl-4 space-y-0.5 mt-0.5">
-                          {errMsg ? (
-                            <p className="text-[10px] text-amber-500 px-2 py-1">{errMsg}</p>
-                          ) : pFolders.length === 0 ? (
-                            <p className="text-[10px] text-muted-foreground px-2 py-1">
-                              Sin carpetas visibles
-                            </p>
-                          ) : (
-                            pFolders.map((pf) => {
-                              const active =
-                                activeSource.kind === "pst" &&
-                                activeSource.pstPath === pst.path &&
-                                activeSource.folderPath === pf.path;
-                              return (
-                                <button
-                                  key={pf.path}
-                                  type="button"
-                                  onClick={() => {
-                                    setActiveSource({
-                                      kind: "pst",
-                                      pstPath: pst.path,
-                                      pstName: pst.name,
-                                      folderPath: pf.path,
-                                      folderName: pf.name,
-                                    });
-                                    setPage(1);
-                                    setSelectedUid(null);
-                                    setSelectedKey(null);
-                                    setSelectedDetail(null);
-                                    setCompose(null);
-                                  }}
-                                  className={cn(
-                                    "w-full flex items-center gap-1.5 px-2 py-1 rounded text-[11.5px] cursor-pointer",
-                                    active
-                                      ? "bg-[#0f6cbd]/12 text-[#0f6cbd] font-semibold"
-                                      : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
-                                  )}
-                                >
-                                  <Folder className="h-3 w-3 shrink-0" />
-                                  <span className="truncate flex-1 text-left">{pf.name}</span>
-                                  {pf.contentCount > 0 && (
-                                    <span className="text-[10px] tabular-nums opacity-75">
-                                      {pf.contentCount}
-                                    </span>
-                                  )}
-                                </button>
-                              );
-                            })
-                          )}
-                        </div>
-                      )}
+
+                      {pstFiles.map((pst) => {
+                        const expanded = Boolean(pstExpanded[pst.path]);
+                        const pFolders = pstFoldersMap[pst.path] || [];
+                        const errMsg = pstErrorMap[pst.path];
+                        return (
+                          <div key={pst.path} className="pt-0.5">
+                            <button
+                              type="button"
+                              onClick={() => toggleExpandPst(pst)}
+                              className="w-full flex items-center gap-1.5 px-2 py-1.5 rounded-lg text-[12px] hover:bg-muted/70 cursor-pointer text-left"
+                              title={`${pst.path} (${formatBytes(pst.size)})`}
+                            >
+                              <HardDrive className="h-3.5 w-3.5 shrink-0 text-emerald-500" />
+                              <span className="truncate flex-1 font-medium">{pst.name}</span>
+                              <ChevronDown
+                                className={cn(
+                                  "h-3 w-3 text-muted-foreground transition-transform shrink-0",
+                                  !expanded && "-rotate-90"
+                                )}
+                              />
+                            </button>
+                            {expanded && (
+                              <div className="pl-4 space-y-0.5 mt-0.5">
+                                {errMsg ? (
+                                  <p className="text-[10px] text-amber-500 px-2 py-1">{errMsg}</p>
+                                ) : pFolders.length === 0 ? (
+                                  <p className="text-[10px] text-muted-foreground px-2 py-1">
+                                    Sin carpetas visibles
+                                  </p>
+                                ) : (
+                                  pFolders.map((pf) => {
+                                    const active =
+                                      activeSource.kind === "pst" &&
+                                      activeSource.pstPath === pst.path &&
+                                      activeSource.folderPath === pf.path;
+                                    return (
+                                      <button
+                                        key={pf.path}
+                                        type="button"
+                                        onClick={() => {
+                                          setActiveSource({
+                                            kind: "pst",
+                                            pstPath: pst.path,
+                                            pstName: pst.name,
+                                            folderPath: pf.path,
+                                            folderName: pf.name,
+                                          });
+                                          setPage(1);
+                                          setSelectedUid(null);
+                                          setSelectedKey(null);
+                                          setSelectedDetail(null);
+                                          setCompose(null);
+                                          setReadingExpanded(false);
+                                        }}
+                                        className={cn(
+                                          "w-full flex items-center gap-1.5 px-2 py-1 rounded text-[11.5px] cursor-pointer",
+                                          active
+                                            ? "bg-[#0f6cbd]/12 text-[#0f6cbd] font-semibold"
+                                            : "text-muted-foreground hover:text-foreground hover:bg-muted/60"
+                                        )}
+                                      >
+                                        <Folder className="h-3 w-3 shrink-0" />
+                                        <span className="truncate flex-1 text-left">{pf.name}</span>
+                                        {pf.contentCount > 0 && (
+                                          <span className="text-[10px] tabular-nums opacity-75">
+                                            {pf.contentCount}
+                                          </span>
+                                        )}
+                                      </button>
+                                    );
+                                  })
+                                )}
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })}
                     </div>
-                  );
-                })}
+                  )}
+                </div>
               </div>
+            </aside>
+
+            {/* Divisor arrastrable Sidebar ↔ Lista */}
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              onMouseDown={(e) => startResize("sidebar", e)}
+              onDoubleClick={() => setSidebarWidth(244)}
+              title="Arrastra para redimensionar · Doble clic para restablecer"
+              className="hidden lg:flex w-[5px] items-center justify-center cursor-col-resize group/split shrink-0 z-10 hover:bg-[#0f6cbd]/10 transition-colors"
+            >
+              <div
+                className={cn(
+                  "h-full w-px transition-colors",
+                  resizingPane === "sidebar"
+                    ? "bg-[#0f6cbd]"
+                    : "bg-border group-hover/split:bg-[#0f6cbd]"
+                )}
+              />
             </div>
-          </div>
-        </aside>
+          </>
+        )}
 
         {/* Panel central: Lista de correos */}
-        <section
-          className={cn(
-            "w-full lg:w-[340px] xl:w-[365px] shrink-0 border-r border-border bg-background flex flex-col min-h-0",
-            showDetailOnMobile && "hidden lg:flex"
-          )}
-        >
-          <div className="shrink-0 px-2.5 pt-2 pb-2 border-b border-border flex items-center justify-between gap-2">
-            <div className="flex items-center gap-2 min-w-0">
-              {activeSource.kind === "imap" && messages.length > 0 && (
-                <button
-                  type="button"
-                  onClick={toggleSelectAllVisible}
-                  className={cn(
-                    "h-4 w-4 rounded border grid place-items-center shrink-0 transition-colors cursor-pointer",
-                    allVisibleSelected || someVisibleSelected
-                      ? "bg-[#0f6cbd] border-[#0f6cbd] text-white"
-                      : "border-border hover:border-[#0f6cbd] bg-background"
-                  )}
-                  title={allVisibleSelected ? "Desmarcar todos" : "Marcar todos"}
-                >
-                  {allVisibleSelected ? (
-                    <Check className="h-3 w-3 stroke-[3]" />
-                  ) : someVisibleSelected ? (
-                    <Minus className="h-3 w-3 stroke-[3]" />
-                  ) : null}
-                </button>
+        {!readingExpanded && (
+          <>
+            <section
+              className={cn(
+                "w-full lg:w-[var(--mail-list-w)] shrink-0 bg-background flex flex-col min-h-0 min-w-0",
+                showDetailOnMobile && "hidden lg:flex"
               )}
-              <h2 className="text-[13px] font-bold truncate">{currentListTitle}</h2>
-            </div>
-            {activeSource.kind === "imap" && (
-              <div className="flex items-center gap-0.5 bg-muted/60 p-0.5 rounded-lg shrink-0">
-                {(
-                  [
-                    { id: "all", label: "Todos" },
-                    { id: "unread", label: "No leídos" },
-                    { id: "flagged", label: "Marc." },
-                  ] as const
-                ).map((tab) => (
+            >
+              <div className="shrink-0 px-3 py-2 border-b border-border bg-card/40 flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  {activeSource.kind === "imap" && messages.length > 0 && (
+                    <button
+                      type="button"
+                      onClick={toggleSelectAllVisible}
+                      className={cn(
+                        "h-4 w-4 rounded border grid place-items-center shrink-0 transition-colors cursor-pointer",
+                        allVisibleSelected || someVisibleSelected
+                          ? "bg-[#0f6cbd] border-[#0f6cbd] text-white"
+                          : "border-border hover:border-[#0f6cbd] bg-background"
+                      )}
+                      title={allVisibleSelected ? "Desmarcar todos" : "Marcar todos"}
+                    >
+                      {allVisibleSelected ? (
+                        <Check className="h-3 w-3 stroke-[3]" />
+                      ) : someVisibleSelected ? (
+                        <Minus className="h-3 w-3 stroke-[3]" />
+                      ) : null}
+                    </button>
+                  )}
+                  <h2 className="text-[13px] font-bold truncate">{currentListTitle}</h2>
+                  <span className="px-1.5 py-px rounded-full bg-muted text-muted-foreground text-[10px] font-semibold tabular-nums shrink-0">
+                    {totalMessages.toLocaleString("es-CR")}
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  {activeSource.kind === "imap" && (
+                    <div className="flex items-center gap-0.5 bg-muted/60 p-0.5 rounded-lg shrink-0">
+                      {(
+                        [
+                          { id: "all", label: "Todos" },
+                          { id: "unread", label: "No leídos" },
+                          { id: "flagged", label: "Marc." },
+                        ] as const
+                      ).map((tab) => (
+                        <button
+                          key={tab.id}
+                          type="button"
+                          onClick={() => {
+                            setFilter(tab.id);
+                            setPage(1);
+                          }}
+                          className={cn(
+                            "px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold cursor-pointer transition-colors",
+                            filter === tab.id
+                              ? "bg-background text-[#0f6cbd] shadow-xs"
+                              : "text-muted-foreground hover:text-foreground"
+                          )}
+                        >
+                          {tab.label}
+                        </button>
+                      ))}
+                    </div>
+                  )}
                   <button
-                    key={tab.id}
                     type="button"
-                    onClick={() => {
-                      setFilter(tab.id);
-                      setPage(1);
-                    }}
-                    className={cn(
-                      "px-2 py-0.5 rounded-md text-[10.5px] font-semibold cursor-pointer",
-                      filter === tab.id
-                        ? "bg-background text-[#0f6cbd] shadow-xs"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
+                    onClick={() =>
+                      setListDensity((d) => (d === "comfortable" ? "compact" : "comfortable"))
+                    }
+                    className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                    title={
+                      listDensity === "comfortable"
+                        ? "Cambiar a vista compacta"
+                        : "Cambiar a vista cómoda"
+                    }
                   >
-                    {tab.label}
+                    {listDensity === "comfortable" ? (
+                      <AlignJustify className="h-3.5 w-3.5" />
+                    ) : (
+                      <Rows3 className="h-3.5 w-3.5" />
+                    )}
                   </button>
-                ))}
+                </div>
               </div>
-            )}
-          </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden divide-y divide-border/50">
             {activeSource.kind === "outbox" ? (
@@ -2773,14 +3051,15 @@ export function OutlookMailClient({
                       setMsgContextMenu({ x: e.clientX, y: e.clientY, msg });
                     }}
                     className={cn(
-                      "group/row w-full text-left px-3 py-2.5 flex items-start gap-2.5 relative transition-colors cursor-pointer",
+                      "group/row w-full text-left px-3 flex items-start gap-2.5 relative transition-colors cursor-pointer",
+                      listDensity === "compact" ? "py-1.5" : "py-2.5",
                       isChecked
                         ? "bg-[#0f6cbd]/16"
                         : isSelected
                         ? "bg-[#0f6cbd]/12"
                         : isPinned
                         ? "bg-amber-500/[0.06] hover:bg-amber-500/[0.1]"
-                        : "hover:bg-muted/50",
+                        : "hover:bg-muted/55",
                       !msg.seen && !isSelected && !isChecked && !isPinned && "bg-[#0f6cbd]/[0.03]"
                     )}
                   >
@@ -2788,14 +3067,18 @@ export function OutlookMailClient({
                       <span className="absolute left-0 top-1 bottom-1 w-[3px] rounded-r bg-[#0f6cbd]" />
                     )}
                     <div
-                      className="relative h-7 w-7 shrink-0 mt-0.5 flex items-center justify-center"
+                      className={cn(
+                        "relative shrink-0 flex items-center justify-center",
+                        listDensity === "compact" ? "h-6 w-6 mt-0.5" : "h-7 w-7 mt-0.5"
+                      )}
                       onClick={(e) => {
                         if (activeSource.kind === "imap") toggleSelectUid(msg.uid, e);
                       }}
                     >
                       <div
                         className={cn(
-                          "h-7 w-7 rounded-full grid place-items-center text-[10px] font-bold transition-opacity",
+                          "rounded-full grid place-items-center text-[10px] font-bold transition-opacity",
+                          listDensity === "compact" ? "h-6 w-6" : "h-7 w-7",
                           activeSource.kind === "imap" &&
                             (selectedUids.size > 0
                               ? "opacity-0"
@@ -2829,7 +3112,7 @@ export function OutlookMailClient({
                         </div>
                       )}
                     </div>
-                    <div className="min-w-0 flex-1">
+                    <div className="min-w-0 flex-1 pr-1">
                       <div className="flex items-center justify-between gap-2">
                         <span
                           className={cn(
@@ -2843,7 +3126,7 @@ export function OutlookMailClient({
                         </span>
                         <span
                           className={cn(
-                            "text-[10.5px] shrink-0 tabular-nums",
+                            "text-[10.5px] shrink-0 whitespace-nowrap tabular-nums",
                             !msg.seen
                               ? "font-semibold text-[#0f6cbd]"
                               : "text-muted-foreground"
@@ -2852,7 +3135,7 @@ export function OutlookMailClient({
                           {formatListDate(msg.date)}
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5 mt-0.5">
+                      <div className="flex items-center gap-1.5 mt-0.5 min-w-0">
                         <p
                           className={cn(
                             "text-[11.5px] truncate flex-1",
@@ -2863,45 +3146,58 @@ export function OutlookMailClient({
                         >
                           {msg.subject}
                         </p>
+                        {isPinned && (
+                          <Pin className="h-3 w-3 fill-amber-500 text-amber-500 shrink-0" />
+                        )}
                         {msg.hasAttachments && (
                           <Paperclip className="h-3 w-3 text-muted-foreground shrink-0" />
                         )}
                         {msg.flagged && (
                           <Flag className="h-3 w-3 fill-rose-500 text-rose-500 shrink-0" />
                         )}
-                        {activeSource.kind === "imap" && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              togglePinMessage(msg.folder, msg.uid);
-                            }}
-                            className={cn(
-                              "p-0.5 rounded hover:bg-background cursor-pointer shrink-0",
-                              isPinned
-                                ? "inline-flex text-amber-500"
-                                : "hidden group-hover/row:inline-flex text-muted-foreground hover:text-amber-500"
-                            )}
-                            title={isPinned ? "Desfijar mensaje" : "Fijar al inicio"}
-                          >
-                            <Pin className={cn("h-3 w-3", isPinned && "fill-amber-500")} />
-                          </button>
-                        )}
-                        {activeSource.kind === "imap" && (
-                          <button
-                            type="button"
-                            onClick={(e) => {
-                              e.stopPropagation();
-                              openQuickRuleForMessages([msg]);
-                            }}
-                            className="hidden group-hover/row:inline-flex p-0.5 rounded hover:bg-background text-muted-foreground hover:text-[#0f6cbd] cursor-pointer shrink-0"
-                            title="Crear regla para este correo"
-                          >
-                            <Shield className="h-3 w-3" />
-                          </button>
-                        )}
                       </div>
                     </div>
+                    {/* Acciones rápidas flotantes al pasar el cursor (sin mover ni recortar el texto) */}
+                    {activeSource.kind === "imap" && (
+                      <div className="hidden group-hover/row:flex items-center gap-0.5 absolute right-2 top-1/2 -translate-y-1/2 rounded-lg border border-border bg-card shadow-md px-1 py-0.5 z-10">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            togglePinMessage(msg.folder, msg.uid);
+                          }}
+                          className={cn(
+                            "p-1 rounded hover:bg-muted cursor-pointer",
+                            isPinned ? "text-amber-500" : "text-muted-foreground hover:text-amber-500"
+                          )}
+                          title={isPinned ? "Desfijar mensaje" : "Fijar al inicio"}
+                        >
+                          <Pin className={cn("h-3 w-3", isPinned && "fill-amber-500")} />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            openQuickRuleForMessages([msg]);
+                          }}
+                          className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-[#0f6cbd] cursor-pointer"
+                          title="Crear regla para este correo"
+                        >
+                          <Shield className="h-3 w-3" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            runMessageAction(msg.uid, "delete");
+                          }}
+                          className="p-1 rounded hover:bg-rose-500/10 text-muted-foreground hover:text-rose-500 cursor-pointer"
+                          title="Eliminar"
+                        >
+                          <Trash2 className="h-3 w-3" />
+                        </button>
+                      </div>
+                    )}
                   </div>
                 );
               })
@@ -2934,13 +3230,34 @@ export function OutlookMailClient({
               </button>
             </div>
           </div>
-        </section>
+            </section>
+
+            {/* Divisor arrastrable Lista ↔ Lectura */}
+            <div
+              role="separator"
+              aria-orientation="vertical"
+              onMouseDown={(e) => startResize("list", e)}
+              onDoubleClick={() => setListWidth(368)}
+              title="Arrastra para redimensionar · Doble clic para restablecer"
+              className="hidden lg:flex w-[5px] items-center justify-center cursor-col-resize group/split shrink-0 z-10 hover:bg-[#0f6cbd]/10 transition-colors"
+            >
+              <div
+                className={cn(
+                  "h-full w-px transition-colors",
+                  resizingPane === "list"
+                    ? "bg-[#0f6cbd]"
+                    : "bg-border group-hover/split:bg-[#0f6cbd]"
+                )}
+              />
+            </div>
+          </>
+        )}
 
         {/* Panel derecho: Lectura / Redactor enriquecido */}
         <section
           className={cn(
             "flex-1 min-w-0 min-h-0 flex flex-col bg-muted/20",
-            !showDetailOnMobile && "hidden lg:flex"
+            !showDetailOnMobile && !readingExpanded && "hidden lg:flex"
           )}
         >
           {compose ? (
@@ -3015,6 +3332,18 @@ export function OutlookMailClient({
                       e.target.value = "";
                     }}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setReadingExpanded((v) => !v)}
+                    className="hidden lg:inline-flex p-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                    title={readingExpanded ? "Restaurar paneles (Esc)" : "Expandir redacción"}
+                  >
+                    {readingExpanded ? (
+                      <Minimize2 className="h-3.5 w-3.5" />
+                    ) : (
+                      <Maximize2 className="h-3.5 w-3.5" />
+                    )}
+                  </button>
                   <button
                     type="button"
                     onClick={() => setCompose(null)}
@@ -3290,6 +3619,18 @@ export function OutlookMailClient({
                   </div>
 
                   <div className="flex items-center gap-1 shrink-0 flex-wrap">
+                    <button
+                      type="button"
+                      onClick={() => setReadingExpanded((v) => !v)}
+                      className="hidden lg:inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border border-border hover:bg-muted text-muted-foreground hover:text-foreground text-xs font-semibold cursor-pointer"
+                      title={readingExpanded ? "Restaurar paneles (Esc)" : "Expandir lectura"}
+                    >
+                      {readingExpanded ? (
+                        <Minimize2 className="h-3.5 w-3.5" />
+                      ) : (
+                        <Maximize2 className="h-3.5 w-3.5" />
+                      )}
+                    </button>
                     {activeSource.kind === "imap" && (
                       <>
                         <button
@@ -3386,7 +3727,10 @@ export function OutlookMailClient({
                   title={selectedDetail.subject}
                   sandbox="allow-popups allow-popups-to-escape-sandbox"
                   srcDoc={buildIframeSrcDoc(selectedDetail.html, selectedDetail.text)}
-                  className="w-full h-full border-0 bg-white"
+                  className={cn(
+                    "w-full h-full border-0 bg-white",
+                    resizingPane && "pointer-events-none"
+                  )}
                 />
               </div>
             </div>

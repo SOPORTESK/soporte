@@ -62,21 +62,34 @@ export function MailSettingsModal({
   const [saving, setSaving] = useState(false);
   const [runningRules, setRunningRules] = useState(false);
 
+  const movableFolders = React.useMemo(
+    () => folders.filter((f) => f.role !== "inbox"),
+    [folders]
+  );
+
   // Inputs temporales
   const [newBlocked, setNewBlocked] = useState("");
   const [newRuleName, setNewRuleName] = useState("");
   const [newRuleField, setNewRuleField] = useState<MailRuleConditionField>("from");
   const [newRuleMatch, setNewRuleMatch] = useState("");
   const [newRuleAction, setNewRuleAction] = useState<MailRuleActionType>("move");
-  const [newRuleTarget, setNewRuleTarget] = useState(folders[0]?.path || "INBOX");
+  const [newRuleTarget, setNewRuleTarget] = useState(
+    folders.find((f) => f.role !== "inbox")?.path || ""
+  );
   const [newRuleForward, setNewRuleForward] = useState("");
 
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupEmails, setNewGroupEmails] = useState("");
 
   React.useEffect(() => {
-    if (open) setDraft(preferences);
-  }, [open, preferences]);
+    if (open) {
+      setDraft(preferences);
+      setNewRuleTarget((prev) => {
+        if (prev && movableFolders.some((f) => f.path === prev)) return prev;
+        return movableFolders[0]?.path || "";
+      });
+    }
+  }, [open, preferences, movableFolders]);
 
   if (!open) return null;
 
@@ -97,6 +110,10 @@ export function MailSettingsModal({
       toast.error("Indica el texto o correo que activará la regla.");
       return;
     }
+    if (newRuleAction === "move" && !newRuleTarget) {
+      toast.error("Selecciona una carpeta destino distinta a Bandeja de entrada.");
+      return;
+    }
     const rule: MailRule = {
       id: `rule-${Date.now()}`,
       name: newRuleName.trim() || `${newRuleField}: ${newRuleMatch.trim()}`,
@@ -104,7 +121,7 @@ export function MailSettingsModal({
       field: newRuleField,
       match: newRuleMatch.trim(),
       action: newRuleAction,
-      ...(newRuleAction === "move" ? { targetFolder: newRuleTarget || "INBOX" } : {}),
+      ...(newRuleAction === "move" ? { targetFolder: newRuleTarget } : {}),
       ...(newRuleAction === "forward" ? { forwardTo: newRuleForward.trim() } : {}),
     };
     setDraft((prev) => ({ ...prev, rules: [...prev.rules, rule] }));
@@ -287,11 +304,15 @@ export function MailSettingsModal({
                       onChange={(e) => setNewRuleTarget(e.target.value)}
                       className="px-2.5 py-1.5 rounded-lg border border-border bg-background text-xs"
                     >
-                      {folders.map((f) => (
-                        <option key={f.path} value={f.path}>
-                          {f.label}
-                        </option>
-                      ))}
+                      {movableFolders.length === 0 ? (
+                        <option value="">Crea una carpeta primero</option>
+                      ) : (
+                        movableFolders.map((f) => (
+                          <option key={f.path} value={f.path}>
+                            {f.label}
+                          </option>
+                        ))
+                      )}
                     </select>
                   )}
 
@@ -321,10 +342,39 @@ export function MailSettingsModal({
                     No tienes reglas configuradas todavía.
                   </p>
                 ) : (
-                  draft.rules.map((r) => (
+                  draft.rules.map((r, idx) => {
+                    const normKey = `${r.field}|${String(r.match || "")
+                      .normalize("NFD")
+                      .replace(/[\u0300-\u036f]/g, "")
+                      .trim()
+                      .toLowerCase()}`;
+                    const targetsInbox =
+                      r.action === "move" &&
+                      String(r.targetFolder || "").trim().toUpperCase() === "INBOX";
+                    const hasPriorConflict =
+                      r.enabled &&
+                      draft.rules.slice(0, idx).some((prev) => {
+                        if (!prev.enabled) return false;
+                        const pk = `${prev.field}|${String(prev.match || "")
+                          .normalize("NFD")
+                          .replace(/[\u0300-\u036f]/g, "")
+                          .trim()
+                          .toLowerCase()}`;
+                        return pk === normKey;
+                      });
+                    const warningText = targetsInbox
+                      ? "Destino es Bandeja de entrada — no moverá correos; elimínala o crea otra."
+                      : hasPriorConflict
+                      ? "Conflicto con regla anterior con el mismo criterio."
+                      : null;
+
+                    return (
                     <div
                       key={r.id}
-                      className="rounded-xl border border-border px-3.5 py-2.5 flex items-center justify-between gap-3 bg-background"
+                      className={cn(
+                        "rounded-xl border px-3.5 py-2.5 flex items-center justify-between gap-3 bg-background",
+                        warningText ? "border-amber-500/50 bg-amber-500/[0.04]" : "border-border"
+                      )}
                     >
                       <label className="flex items-start gap-2.5 min-w-0 cursor-pointer">
                         <input
@@ -356,6 +406,11 @@ export function MailSettingsModal({
                                 : "Eliminar"}
                             </span>
                           </p>
+                          {warningText && (
+                            <p className="text-[10.5px] font-semibold text-amber-600 dark:text-amber-400 mt-1">
+                              {warningText}
+                            </p>
+                          )}
                         </div>
                       </label>
                       <button
@@ -366,12 +421,13 @@ export function MailSettingsModal({
                             rules: prev.rules.filter((item) => item.id !== r.id),
                           }))
                         }
-                        className="p-1.5 rounded-lg hover:bg-rose-500/10 text-muted-foreground hover:text-rose-500 cursor-pointer"
+                        className="p-1.5 rounded-lg hover:bg-rose-500/10 text-muted-foreground hover:text-rose-500 cursor-pointer shrink-0"
                       >
                         <Trash2 className="h-3.5 w-3.5" />
                       </button>
                     </div>
-                  ))
+                    );
+                  })
                 )}
               </div>
             </div>

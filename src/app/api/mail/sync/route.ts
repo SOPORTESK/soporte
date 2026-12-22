@@ -50,7 +50,8 @@ function matchesRule(
 async function processInboxRules(
   agentEmail: string,
   cfg: NonNullable<Awaited<ReturnType<typeof getMailAccountConfig>>>,
-  forceRunOnAll = false
+  forceRunOnAll = false,
+  sourceFolder = "INBOX"
 ) {
   const prefs = await getMailUserPreferences(agentEmail);
   const activeRules = prefs.rules.filter((r) => r.enabled);
@@ -115,7 +116,8 @@ async function processInboxRules(
     const trashPath = await findSpecialFolderPath(client, "trash");
     const archivePath = await findSpecialFolderPath(client, "archive");
 
-    const lock = await client.getMailboxLock("INBOX");
+    const effectiveSource = sourceFolder.trim() || "INBOX";
+    const lock = await client.getMailboxLock(effectiveSource);
     try {
       const criteria = forceRunOnAll ? { all: true } : { seen: false };
       const rawUids = await client.search(criteria, { uid: true });
@@ -171,7 +173,11 @@ async function processInboxRules(
       const flagUids: number[] = [];
 
       const queueMove = (target: string, uid: number) => {
-        if (target.toUpperCase() === "INBOX") return;
+        if (!target) return;
+        const targetLower = target.trim().toLowerCase();
+        const sourceLower = effectiveSource.trim().toLowerCase();
+        if (targetLower === sourceLower) return;
+        if (sourceLower === "inbox" && target.trim().toUpperCase() === "INBOX") return;
         const arr = movesByTarget.get(target);
         if (arr) arr.push(uid);
         else movesByTarget.set(target, [uid]);
@@ -262,7 +268,10 @@ async function processInboxRules(
               }
             } else if (rule.action === "move" && rule.targetFolder) {
               const resolved = resolveTargetFolder(rule.targetFolder);
-              if (resolved) {
+              if (
+                resolved &&
+                resolved.trim().toLowerCase() !== effectiveSource.trim().toLowerCase()
+              ) {
                 queueMove(resolved, uid);
                 break;
               }
@@ -472,7 +481,7 @@ export async function GET(req: NextRequest) {
   }
 }
 
-export async function POST() {
+export async function POST(req: NextRequest) {
   const supabase = createClient();
   const {
     data: { user },
@@ -491,8 +500,13 @@ export async function POST() {
   }
 
   try {
-    const result = await processInboxRules(user.email, cfg, true);
-    return NextResponse.json({ success: true, ...result });
+    const body = await req.json().catch(() => null);
+    const folder =
+      typeof body?.folder === "string" && body.folder.trim()
+        ? body.folder.trim()
+        : "INBOX";
+    const result = await processInboxRules(user.email, cfg, true, folder);
+    return NextResponse.json({ success: true, folder, ...result });
   } catch (err: any) {
     return NextResponse.json(
       { error: formatFriendlyMailError(err) },
