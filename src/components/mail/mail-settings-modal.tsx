@@ -220,7 +220,10 @@ export function MailSettingsModal({
                     onClick={async () => {
                       setRunningRules(true);
                       try {
+                        await onSave(draft);
                         await onRunRulesNow();
+                      } catch {
+                        toast.error("No se pudieron guardar las reglas antes de ejecutar.");
                       } finally {
                         setRunningRules(false);
                       }

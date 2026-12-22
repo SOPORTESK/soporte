@@ -600,9 +600,18 @@ export function OutlookMailClient({
       toast.error(data?.error || "Error al ejecutar reglas");
       return;
     }
-    toast.success(
-      `Reglas aplicadas: ${data.processedCount || 0} revisados, ${data.movedCount || 0} movidos, ${data.forwardedCount || 0} reenviados`
-    );
+    const parts: string[] = [`${data.processedCount || 0} revisados`];
+    if (data.movedCount > 0) parts.push(`${data.movedCount} movidos`);
+    if (data.markedReadCount > 0) parts.push(`${data.markedReadCount} leídos`);
+    if (data.flaggedCount > 0) parts.push(`${data.flaggedCount} destacados`);
+    if (data.forwardedCount > 0) parts.push(`${data.forwardedCount} reenviados`);
+    if (data.errorCount > 0) {
+      toast.warning(
+        `Reglas ejecutadas con ${data.errorCount} aviso(s): ${parts.join(", ")}${data.lastError ? ` · ${data.lastError}` : ""}`
+      );
+    } else {
+      toast.success(`Reglas aplicadas: ${parts.join(", ")}`);
+    }
     loadFolders();
     if (activeSource.kind === "imap") loadMessages();
   };

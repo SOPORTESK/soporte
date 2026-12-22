@@ -21,13 +21,21 @@ import {
 export const runtime = "nodejs";
 export const dynamic = "force-dynamic";
 
+function normalizeMatchText(value: string): string {
+  return String(value || "")
+    .normalize("NFD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .trim()
+    .toLowerCase();
+}
+
 function matchesRule(
   rule: MailRule,
   fromText: string,
   toText: string,
   subjectText: string
 ): boolean {
-  const needle = String(rule.match || "").trim().toLowerCase();
+  const needle = normalizeMatchText(rule.match || "");
   if (!needle) return false;
   if (rule.field === "from") return fromText.includes(needle);
   if (rule.field === "to") return toText.includes(needle);
@@ -42,62 +50,135 @@ function matchesRule(
 async function processInboxRules(
   agentEmail: string,
   cfg: NonNullable<Awaited<ReturnType<typeof getMailAccountConfig>>>,
-  forceRunOnUnread = false
+  forceRunOnAll = false
 ) {
   const prefs = await getMailUserPreferences(agentEmail);
+  const activeRules = prefs.rules.filter((r) => r.enabled);
+  const hasForwarding =
+    !forceRunOnAll && prefs.forwarding.enabled && Boolean(prefs.forwarding.forwardTo);
   const hasAnyAutomation =
-    prefs.blockedSenders.length > 0 ||
-    (prefs.forwarding.enabled && Boolean(prefs.forwarding.forwardTo)) ||
-    prefs.rules.some((r) => r.enabled);
+    prefs.blockedSenders.length > 0 || hasForwarding || activeRules.length > 0;
 
   if (!hasAnyAutomation) {
-    return { processedCount: 0, movedCount: 0, forwardedCount: 0 };
+    return {
+      processedCount: 0,
+      movedCount: 0,
+      forwardedCount: 0,
+      flaggedCount: 0,
+      markedReadCount: 0,
+      errorCount: 0,
+      lastError: null as string | null,
+    };
   }
 
   const seenSet = new Set(prefs.processedRuleUids || []);
   let processedCount = 0;
   let movedCount = 0;
   let forwardedCount = 0;
+  let flaggedCount = 0;
+  let markedReadCount = 0;
+  let errorCount = 0;
+  let lastError: string | null = null;
   let prefsDirty = false;
 
   await withImapClient(cfg, async (client) => {
+    const mailboxes = await client.list();
+    const delimiter = mailboxes[0]?.delimiter || ".";
+    const inboxPrefixLower = `inbox${delimiter}`.toLowerCase();
+    const folderLookup = new Map<string, string>();
+    for (const box of mailboxes) {
+      folderLookup.set(normalizeMatchText(box.path), box.path);
+      const relPath = box.path.toLowerCase().startsWith(inboxPrefixLower)
+        ? box.path.slice(inboxPrefixLower.length)
+        : box.path;
+      const normRel = normalizeMatchText(relPath);
+      if (normRel && !folderLookup.has(normRel)) {
+        folderLookup.set(normRel, box.path);
+      }
+      const shortName = normalizeMatchText(String(box.name || box.path));
+      if (shortName && !folderLookup.has(shortName)) {
+        folderLookup.set(shortName, box.path);
+      }
+    }
+
+    const resolveTargetFolder = (rawTarget?: string): string | null => {
+      if (!rawTarget) return null;
+      const norm = normalizeMatchText(rawTarget);
+      if (folderLookup.has(norm)) return folderLookup.get(norm)!;
+      const parts = rawTarget.split(/[\/.]+/).map((p) => p.trim()).filter(Boolean);
+      const normLeaf = normalizeMatchText(parts[parts.length - 1] || "");
+      if (normLeaf && folderLookup.has(normLeaf)) return folderLookup.get(normLeaf)!;
+      return rawTarget;
+    };
+
     const junkPath = await findSpecialFolderPath(client, "junk");
     const trashPath = await findSpecialFolderPath(client, "trash");
     const archivePath = await findSpecialFolderPath(client, "archive");
 
     const lock = await client.getMailboxLock("INBOX");
     try {
-      const criteria = forceRunOnUnread ? { all: true } : { seen: false };
+      const criteria = forceRunOnAll ? { all: true } : { seen: false };
       const rawUids = await client.search(criteria, { uid: true });
-      const candidates = (Array.isArray(rawUids) ? rawUids : [])
-        .sort((a, b) => b - a)
-        .slice(0, forceRunOnUnread ? 60 : 25)
-        .filter((uid) => forceRunOnUnread || !seenSet.has(uid));
+      const sortedUids = (Array.isArray(rawUids) ? rawUids : []).sort((a, b) => b - a);
+      const candidates = forceRunOnAll
+        ? sortedUids.slice(0, 500)
+        : sortedUids.filter((uid) => !seenSet.has(uid)).slice(0, 50);
 
       if (candidates.length === 0) return;
 
-      const transporter = createSmtpTransporter(cfg);
+      // Batch-fetch únicamente envelope + flags (muy rápido, sin descargar adjuntos)
+      const fetchedList: Array<{
+        uid: number;
+        fromAddrs: string[];
+        fromText: string;
+        toText: string;
+        subjectText: string;
+      }> = [];
 
-      for (const uid of candidates) {
-        const fetched = await client.fetchOne(
-          String(uid),
-          { uid: true, envelope: true, flags: true, source: true },
-          { uid: true }
-        );
-        if (!fetched) continue;
-
+      for await (const fetched of client.fetch(
+        candidates,
+        { uid: true, envelope: true, flags: true },
+        { uid: true }
+      )) {
         const env = fetched.envelope;
         const fromArr = mapAddresses(env?.from);
         const toArr = mapAddresses(env?.to);
         const fromAddrs = fromArr.map((a) => a.address.toLowerCase()).filter(Boolean);
-        const fromText = fromArr
-          .map((a) => `${a.name} ${a.address}`.toLowerCase())
-          .join(" ");
-        const toText = toArr
-          .map((a) => `${a.name} ${a.address}`.toLowerCase())
-          .join(" ");
-        const subjectText = String(env?.subject || "").toLowerCase();
+        const fromText = normalizeMatchText(
+          fromArr.map((a) => `${a.name} ${a.address}`).join(" ")
+        );
+        const toText = normalizeMatchText(
+          toArr.map((a) => `${a.name} ${a.address}`).join(" ")
+        );
+        const subjectText = normalizeMatchText(String(env?.subject || ""));
+        fetchedList.push({
+          uid: fetched.uid,
+          fromAddrs,
+          fromText,
+          toText,
+          subjectText,
+        });
+      }
 
+      let transporter: ReturnType<typeof createSmtpTransporter> | null = null;
+      const getTransporter = () => {
+        if (!transporter) transporter = createSmtpTransporter(cfg);
+        return transporter;
+      };
+
+      const movesByTarget = new Map<string, number[]>();
+      const markReadUids: number[] = [];
+      const flagUids: number[] = [];
+
+      const queueMove = (target: string, uid: number) => {
+        if (target.toUpperCase() === "INBOX") return;
+        const arr = movesByTarget.get(target);
+        if (arr) arr.push(uid);
+        else movesByTarget.set(target, [uid]);
+      };
+
+      for (const item of fetchedList) {
+        const { uid, fromAddrs, fromText, toText, subjectText } = item;
         seenSet.add(uid);
         prefsDirty = true;
         processedCount++;
@@ -105,67 +186,26 @@ async function processInboxRules(
         // 1. Bloqueo de remitentes → Correo no deseado
         if (isSenderBlocked(fromAddrs, prefs.blockedSenders)) {
           if (junkPath) {
-            try {
-              await client.messageMove(String(uid), junkPath, { uid: true });
-              movedCount++;
-            } catch {}
+            queueMove(junkPath, uid);
           }
           continue;
         }
 
         // 2. Desvío automático global (solo para correos nuevos no procesados)
         let movedAway = false;
-        if (
-          !forceRunOnUnread &&
-          prefs.forwarding.enabled &&
-          prefs.forwarding.forwardTo &&
-          fetched.source
-        ) {
+        if (hasForwarding) {
           try {
-            const parsed = await simpleParser(fetched.source);
-            await transporter.sendMail({
-              from: cfg.email,
-              to: prefs.forwarding.forwardTo,
-              subject: `[Desviado] ${parsed.subject || "(Sin asunto)"}`,
-              text: parsed.text || "",
-              html: typeof parsed.html === "string" ? parsed.html : parsed.textAsHtml || "",
-              attachments: (parsed.attachments || []).map((a) => ({
-                filename: a.filename || "adjunto",
-                content: a.content,
-                contentType: a.contentType,
-              })),
-            });
-            forwardedCount++;
-            if (!prefs.forwarding.keepCopy && (archivePath || trashPath)) {
-              await client.messageMove(String(uid), (archivePath || trashPath)!, {
-                uid: true,
-              });
-              movedCount++;
-              movedAway = true;
-            }
-          } catch (fwdErr) {
-            console.warn("[mail/sync] Error forwarding UID", uid, fwdErr);
-          }
-        }
-
-        if (movedAway) continue;
-
-        // 3. Reglas personalizadas del usuario
-        for (const rule of prefs.rules) {
-          if (!rule.enabled) continue;
-          if (!matchesRule(rule, fromText, toText, subjectText)) continue;
-
-          try {
-            if (rule.action === "markRead") {
-              await client.messageFlagsAdd(String(uid), ["\\Seen"], { uid: true });
-            } else if (rule.action === "flag") {
-              await client.messageFlagsAdd(String(uid), ["\\Flagged"], { uid: true });
-            } else if (rule.action === "forward" && rule.forwardTo && fetched.source) {
-              const parsed = await simpleParser(fetched.source);
-              await transporter.sendMail({
+            const rawMsg = await client.fetchOne(
+              String(uid),
+              { source: true },
+              { uid: true }
+            );
+            if (rawMsg && rawMsg.source) {
+              const parsed = await simpleParser(rawMsg.source);
+              await getTransporter().sendMail({
                 from: cfg.email,
-                to: rule.forwardTo,
-                subject: `[Regla: ${rule.name}] ${parsed.subject || "(Sin asunto)"}`,
+                to: prefs.forwarding.forwardTo,
+                subject: `[Desviado] ${parsed.subject || "(Sin asunto)"}`,
                 text: parsed.text || "",
                 html: typeof parsed.html === "string" ? parsed.html : parsed.textAsHtml || "",
                 attachments: (parsed.attachments || []).map((a) => ({
@@ -175,18 +215,98 @@ async function processInboxRules(
                 })),
               });
               forwardedCount++;
+              if (!prefs.forwarding.keepCopy && (archivePath || trashPath)) {
+                queueMove((archivePath || trashPath)!, uid);
+                movedAway = true;
+              }
+            }
+          } catch (fwdErr: any) {
+            errorCount++;
+            lastError = fwdErr?.message || "Error al desviar correo";
+            console.warn("[mail/sync] Error forwarding UID", uid, fwdErr);
+          }
+        }
+
+        if (movedAway) continue;
+
+        // 3. Reglas personalizadas del usuario
+        for (const rule of activeRules) {
+          if (!matchesRule(rule, fromText, toText, subjectText)) continue;
+
+          try {
+            if (rule.action === "markRead") {
+              markReadUids.push(uid);
+            } else if (rule.action === "flag") {
+              flagUids.push(uid);
+            } else if (rule.action === "forward" && rule.forwardTo) {
+              const rawMsg = await client.fetchOne(
+                String(uid),
+                { source: true },
+                { uid: true }
+              );
+              if (rawMsg && rawMsg.source) {
+                const parsed = await simpleParser(rawMsg.source);
+                await getTransporter().sendMail({
+                  from: cfg.email,
+                  to: rule.forwardTo,
+                  subject: `[Regla: ${rule.name}] ${parsed.subject || "(Sin asunto)"}`,
+                  text: parsed.text || "",
+                  html: typeof parsed.html === "string" ? parsed.html : parsed.textAsHtml || "",
+                  attachments: (parsed.attachments || []).map((a) => ({
+                    filename: a.filename || "adjunto",
+                    content: a.content,
+                    contentType: a.contentType,
+                  })),
+                });
+                forwardedCount++;
+              }
             } else if (rule.action === "move" && rule.targetFolder) {
-              await client.messageMove(String(uid), rule.targetFolder, { uid: true });
-              movedCount++;
-              break;
+              const resolved = resolveTargetFolder(rule.targetFolder);
+              if (resolved) {
+                queueMove(resolved, uid);
+                break;
+              }
             } else if (rule.action === "delete" && trashPath) {
-              await client.messageMove(String(uid), trashPath, { uid: true });
-              movedCount++;
+              queueMove(trashPath, uid);
               break;
             }
-          } catch (ruleErr) {
+          } catch (ruleErr: any) {
+            errorCount++;
+            lastError = ruleErr?.message || `Error en regla "${rule.name}"`;
             console.warn("[mail/sync] Error applying rule", rule.name, ruleErr);
           }
+        }
+      }
+
+      // Ejecutar flags en lote
+      if (markReadUids.length > 0) {
+        try {
+          await client.messageFlagsAdd(markReadUids, ["\\Seen"], { uid: true });
+          markedReadCount += markReadUids.length;
+        } catch (err: any) {
+          errorCount++;
+          lastError = err?.message || "Error al marcar correos como leídos";
+        }
+      }
+      if (flagUids.length > 0) {
+        try {
+          await client.messageFlagsAdd(flagUids, ["\\Flagged"], { uid: true });
+          flaggedCount += flagUids.length;
+        } catch (err: any) {
+          errorCount++;
+          lastError = err?.message || "Error al destacar correos";
+        }
+      }
+
+      // Ejecutar movimientos en lote por carpeta destino
+      for (const [targetPath, uids] of Array.from(movesByTarget.entries())) {
+        try {
+          await client.messageMove(uids, targetPath, { uid: true });
+          movedCount += uids.length;
+        } catch (moveErr: any) {
+          errorCount++;
+          lastError = `No se pudo mover a "${targetPath}": ${moveErr?.message || "error IMAP"}`;
+          console.warn("[mail/sync] Error moving UIDs to", targetPath, moveErr);
         }
       }
     } finally {
@@ -195,13 +315,25 @@ async function processInboxRules(
   });
 
   if (prefsDirty) {
+    // Limitar processedRuleUids a los 2000 más recientes para no inflar el JSON
+    const trimmedUids = Array.from(seenSet)
+      .sort((a, b) => b - a)
+      .slice(0, 2000);
     await saveMailUserPreferences(agentEmail, {
       ...prefs,
-      processedRuleUids: Array.from(seenSet),
+      processedRuleUids: trimmedUids,
     });
   }
 
-  return { processedCount, movedCount, forwardedCount };
+  return {
+    processedCount,
+    movedCount,
+    forwardedCount,
+    flaggedCount,
+    markedReadCount,
+    errorCount,
+    lastError,
+  };
 }
 
 export async function GET(req: NextRequest) {
