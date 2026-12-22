@@ -466,20 +466,9 @@ function setupAutoUpdater() {
     checkSilently();
     setInterval(checkSilently, 30 * 60 * 1000);
 
-    autoUpdater.on('update-downloaded', (info) => {
+    autoUpdater.on('update-downloaded', () => {
       if (_updateInstalling) return;
       _updateInstalling = true;
-
-      try {
-        if (Notification.isSupported()) {
-          new Notification({
-            title : 'Actualizando Soporte Sekunet',
-            body  : `Instalando versión ${info?.version || 'nueva'} y reiniciando automáticamente...`,
-            icon  : APP_ICON,
-            silent: true,
-          }).show();
-        }
-      } catch {}
 
       setTimeout(() => {
         try { stopDesktopTracking(); } catch {}
@@ -489,7 +478,7 @@ function setupAutoUpdater() {
           }
         } catch {}
         autoUpdater.quitAndInstall(true, true);
-      }, 2000);
+      }, 1500);
     });
 
     autoUpdater.on('error', (err) => {
