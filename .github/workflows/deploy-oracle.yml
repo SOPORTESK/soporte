@@ -43,13 +43,30 @@ jobs:
           npm run build
           test -f .next/BUILD_ID
 
-      - name: Package .next build
-        run: tar -czf /tmp/next-build.tar.gz .next
+      - name: Package .next build & mail runtime deps
+        run: |
+          tar -czf /tmp/next-build.tar.gz .next
+          node -e '
+            const fs = require("fs");
+            const path = require("path");
+            const visited = new Set();
+            function walk(pkg) {
+              if (visited.has(pkg)) return;
+              const p = path.join("node_modules", pkg, "package.json");
+              if (!fs.existsSync(p)) return;
+              visited.add(pkg);
+              const j = JSON.parse(fs.readFileSync(p, "utf8"));
+              for (const dep of Object.keys(j.dependencies || {})) walk(dep);
+            }
+            ["imapflow", "nodemailer", "mailparser"].forEach(walk);
+            fs.writeFileSync("/tmp/mail-deps.list", [...visited].map(p => "node_modules/" + p).join("\n") + "\n");
+          '
+          tar -czf /tmp/mail-deps.tar.gz -T /tmp/mail-deps.list
 
       - name: Upload build to Oracle VM
         run: |
           scp -i ~/.ssh/oracle_key -o StrictHostKeyChecking=no \
-            /tmp/next-build.tar.gz ubuntu@144.24.38.92:/tmp/next-build.tar.gz
+            /tmp/next-build.tar.gz /tmp/mail-deps.tar.gz ubuntu@144.24.38.92:/tmp/
 
       - name: Atomic swap & reload PM2
         run: |
@@ -63,14 +80,11 @@ jobs:
             git config --global --add safe.directory /opt/sekunet || true
             git fetch origin master
             git reset --hard origin/master
-            if [ ! -d node_modules/imapflow ] || [ ! -d node_modules/nodemailer ] || [ ! -d node_modules/mailparser ]; then
-              echo "Installing mail runtime dependencies on Oracle..."
-              npm install --no-save --omit=dev --no-audit --no-fund --ignore-scripts imapflow nodemailer mailparser
-            fi
+            tar -xzf /tmp/mail-deps.tar.gz -C /opt/sekunet
             if [ -d /opt/sekunet/.next ]; then mv /opt/sekunet/.next /opt/sekunet/.next-old; fi
             mv /opt/sekunet/.next-stage/.next /opt/sekunet/.next
             pm2 reload sekunet-chat || pm2 restart sekunet-chat
-            rm -rf /opt/sekunet/.next-stage /opt/sekunet/.next-old /tmp/next-build.tar.gz
+            rm -rf /opt/sekunet/.next-stage /opt/sekunet/.next-old /tmp/next-build.tar.gz /tmp/mail-deps.tar.gz
             for i in \$(seq 1 15); do
               curl -sf -o /dev/null http://127.0.0.1:3100/login && break
               sleep 2
