@@ -10,6 +10,7 @@ import { ResolucionHumanaChart } from "@/components/admin/resolucion-humana-char
 import { MessageVolumeTabs, MessageStatsData } from "@/components/admin/message-volume-tabs";
 import { DataAuditBadge } from "@/components/admin/data-audit-badge";
 import { AtencionSubTabsShell } from "@/components/admin/atencion-subtabs-shell";
+import { isSystemOrBotAgent } from "@/lib/agent-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -698,6 +699,32 @@ export default async function EstadisticasAtencionPage({
     primerCasoMs: number;
     casos: Array<{ id: string | number; title: string; estado: string; created_at: string; cliente: string; canal: string }>;
   }> = {};
+
+  // Pre-sembrar todos los agentes humanos para que los nuevos usuarios aparezcan
+  // automáticamente en métricas y evaluaciones incluso antes de atender su primer caso.
+  (agentes || []).forEach(a => {
+    if (isSystemOrBotAgent(a)) return;
+    const em = String(a.email).trim().toLowerCase();
+    if (!em || statsPorAgente[em]) return;
+    statsPorAgente[em] = {
+      email: em,
+      nombre: agenteMap[em] || em,
+      totalAtendidos: 0,
+      resueltos: 0,
+      activos: 0,
+      escalados: 0,
+      calificaciones: [],
+      tiemposResolucion: [],
+      ultimoCaso: "Sin casos aún",
+      urgentes: 0,
+      casos7d: 0,
+      casos30d: 0,
+      tiemposEfectivos: [],
+      tiemposEspera: [],
+      casos: [],
+      primerCasoMs: Infinity,
+    };
+  });
 
   casosConAsig.forEach(caso => {
     const email = getAgenteEmail(caso);

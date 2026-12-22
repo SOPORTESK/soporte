@@ -20,7 +20,7 @@ export default async function AgendaPage() {
   }
 
   const { data: agentConfig } = await queryWithFallback(
-    "agent_config",
+    `agent_config_${user.email}`,
     async () => {
       const { data, error } = await supabase
         .from("sek_agent_config")

@@ -8,6 +8,8 @@ import { TeamPerformance } from "@/components/admin/team-performance";
 import { DataAuditBadge } from "@/components/admin/data-audit-badge";
 
 import { getUserWithTimeout, queryWithFallback } from "@/lib/supabase/resilient";
+import { getAgentGroupPermissions } from "@/lib/permissions";
+import { isSystemOrBotAgent } from "@/lib/agent-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -77,9 +79,14 @@ export default async function AdminEquipoPage() {
 
   const currentAgent = currentAgentRes.data;
   const isSuperadmin = currentAgent?.rol === "superadmin";
+  const callerPerms = await getAgentGroupPermissions(currentAgent?.rol, email);
+  const canAddAgent =
+    isSuperadmin ||
+    currentAgent?.rol === "admin" ||
+    callerPerms?.team?.subcategories?.add_agent === true;
   const agents = agentsRes.data || [];
   const sekaAgent = agents.find(a => a.email === "system_prompt@sekunet.com");
-  const humanAgents = agents.filter(a => a.email !== "system_prompt@sekunet.com");
+  const humanAgents = agents.filter(a => !isSystemOrBotAgent(a));
 
   const todosCasos = casosRes.data || [];
   const casos = todosCasos.filter(c => c.assigned_to != null);
@@ -319,6 +326,7 @@ export default async function AdminEquipoPage() {
       <TeamPerformance
         agents={agentsWithPerformance}
         isSuperadmin={isSuperadmin}
+        canAddAgent={canAddAgent}
         globalStats={globalStats}
         rolesSummary={{ superadmins, admins, soporteAvanzado }}
       />

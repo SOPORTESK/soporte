@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
+import { isSystemOrBotAgent } from "@/lib/agent-cache";
 
 export const runtime = "nodejs";
 
@@ -97,17 +98,7 @@ export async function GET() {
     ]);
 
     // Filtrar cuentas virtuales del asistente
-    const agents = (agentsRes.data || []).filter((a: any) => {
-      const email = String(a.email || "").toLowerCase();
-      const rol = String(a.rol || "").toLowerCase();
-      return (
-        rol !== "bot" &&
-        rol !== "sistema" &&
-        !email.includes("agent") &&
-        !email.includes("assistant") &&
-        !email.includes("system_prompt")
-      );
-    });
+    const agents = (agentsRes.data || []).filter((a: any) => !isSystemOrBotAgent(a));
 
     return NextResponse.json({ events, tasks, agents });
   } catch (err: any) {

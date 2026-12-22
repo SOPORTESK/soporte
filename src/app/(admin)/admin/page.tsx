@@ -10,6 +10,7 @@ import { CloseStaleCases } from "@/components/admin/close-stale-cases";
 import { LiveDashboardStats } from "@/components/admin/live-dashboard-stats";
 import { getUserWithTimeout, queryWithFallback } from "@/lib/supabase/resilient";
 import { LogoutButton } from "@/components/logout-button";
+import { isSystemOrBotAgent } from "@/lib/agent-cache";
 
 export const dynamic = "force-dynamic";
 
@@ -120,9 +121,13 @@ export default async function AdminDashboardPage() {
           return { data: null, error: summaryError };
         }
 
+        const humanAgentsList = (allAgentesRes.data || []).filter(
+          (a: any) => !isSystemOrBotAgent(a)
+        );
+
         return {
           data: {
-            totalAgentes: agentesRes.count,
+            totalAgentes: humanAgentsList.length,
             totalCasos: casosRes.count,
             countResueltos: resueltosRes.count,
             casosAbiertos: abiertosRes.count,
@@ -132,7 +137,7 @@ export default async function AdminDashboardPage() {
             docChunks: docChunksRes.data,
             totalInventario: inventarioRes.count,
             casosRecientes: recientesRes.data,
-            agentes: allAgentesRes.data,
+            agentes: humanAgentsList,
             agentConfig: agentConfigRes.data,
           },
           error: null,

@@ -23,12 +23,14 @@ import {
 } from "@/lib/schedule-engine";
 import { findActiveHoliday } from "@/lib/cr-holidays";
 import { getHrLeavesMappedForAgents } from "@/lib/hr-personal-db";
+import { getAgentsCacheVersion } from "@/lib/agent-cache";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
 
 const overviewCache = new Map<string, { data: any; expires: number }>();
 const OVERVIEW_CACHE_TTL_MS = 90000; // 90s para mantener consumo mínimo de Egress
+let cachedAgentsVersion = -1;
 
 export interface ScheduleTeamAgentItem {
   email: string;
@@ -54,6 +56,12 @@ export interface ScheduleTeamAgentItem {
 
 export async function GET(req: NextRequest) {
   try {
+    const currentAgentsVersion = getAgentsCacheVersion();
+    if (currentAgentsVersion !== cachedAgentsVersion) {
+      overviewCache.clear();
+      cachedAgentsVersion = currentAgentsVersion;
+    }
+
     const { searchParams } = new URL(req.url);
     const todayCR = getTodayCostaRica();
     const daysParam = Math.min(45, Math.max(1, parseInt(searchParams.get("days") || "7", 10) || 7));

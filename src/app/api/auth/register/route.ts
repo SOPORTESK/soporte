@@ -1,5 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { broadcastAgentEvent } from "@/lib/realtime-broadcast";
+import { invalidateAllAgentCaches } from "@/lib/agent-cache";
 
 function normalizeEmail(raw: string): string {
   return raw
@@ -38,12 +40,21 @@ export async function POST(req: NextRequest) {
       }
     );
 
+    const nombreTrimmed = String(nombre).trim();
+    const apellidoTrimmed = typeof apellido === "string" ? apellido.trim() : "";
+    const fullName = [nombreTrimmed, apellidoTrimmed].filter(Boolean).join(" ").trim();
+
     // 1. Crear usuario en Auth con email confirmado
     const { data: authUser, error: authError } = await supabaseAdmin.auth.admin.createUser({
       email,
       password,
       email_confirm: true,
-      user_metadata: { nombre, apellido }
+      user_metadata: {
+        nombre: nombreTrimmed,
+        apellido: apellidoTrimmed || null,
+        full_name: fullName || email,
+        rol: "tecnico",
+      }
     });
 
     if (authError) {
@@ -55,9 +66,11 @@ export async function POST(req: NextRequest) {
       .from("sek_agent_config")
       .insert({
         email,
-        nombre,
-        apellido,
-        rol: "tecnico"
+        nombre: nombreTrimmed,
+        apellido: apellidoTrimmed || null,
+        rol: "tecnico",
+        status: "offline",
+        modo_no_atendido: false,
       });
 
     if (dbError) {
@@ -66,6 +79,18 @@ export async function POST(req: NextRequest) {
         console.error("[register] Error creando agent config:", dbError);
       }
     }
+
+    invalidateAllAgentCaches(email);
+    await broadcastAgentEvent({
+      eventType: "INSERT",
+      email,
+      nombre: nombreTrimmed,
+      apellido: apellidoTrimmed || undefined,
+      rol: "tecnico",
+      status: "offline",
+      modo_no_atendido: false,
+      fullReload: true,
+    });
 
     return NextResponse.json({ success: true, user: authUser.user });
   } catch (error: any) {

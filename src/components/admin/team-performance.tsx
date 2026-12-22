@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import {
   Edit2,
@@ -55,6 +55,7 @@ interface AgentPerformance {
 interface TeamPerformanceProps {
   agents: AgentPerformance[];
   isSuperadmin: boolean;
+  canAddAgent?: boolean;
   globalStats: {
     totalCasos: number;
     totalResueltos: number;
@@ -106,14 +107,39 @@ const Modal = ({
 export function TeamPerformance({
   agents,
   isSuperadmin,
+  canAddAgent,
   globalStats,
   rolesSummary,
 }: TeamPerformanceProps) {
+  const allowAddAgent = canAddAgent ?? isSuperadmin;
   const [editingAgent, setEditingAgent] = useState<AgentPerformance | null>(null);
   const [resettingAgent, setResettingAgent] = useState<AgentPerformance | null>(null);
   const [isInviting, setIsInviting] = useState(false);
   const [loading, setLoading] = useState(false);
   const [formData, setFormData] = useState<Record<string, any>>({});
+  const [roleOptions, setRoleOptions] = useState<Array<{ id: string; name: string }>>([
+    { id: "tecnico", name: "Soporte Avanzado" },
+    { id: "admin", name: "Admin" },
+    { id: "superadmin", name: "Superadmin" },
+  ]);
+
+  useEffect(() => {
+    if (!isInviting) return;
+    let active = true;
+    fetch("/api/admin/permission-groups")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!active || !Array.isArray(data?.groups) || data.groups.length === 0) return;
+        const mapped = data.groups
+          .filter((g: any) => g?.id && g?.name)
+          .map((g: any) => ({ id: String(g.id), name: String(g.name) }));
+        if (mapped.length > 0) setRoleOptions(mapped);
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [isInviting]);
   const [expandedAgent, setExpandedAgent] = useState<string | null>(null);
   const [activeView, setActiveView] = useState<"rendimiento" | "permisos" | "roles">("rendimiento");
   const [sortBy, setSortBy] = useState<"resueltos" | "calificacion" | "sla" | "nombre">("resueltos");
@@ -417,7 +443,7 @@ export function TeamPerformance({
               </div>
             )}
 
-            {isSuperadmin && (
+            {allowAddAgent && (
               <button
                 type="button"
                 onClick={() => {
@@ -765,16 +791,31 @@ export function TeamPerformance({
       {isInviting && (
         <Modal title="Agregar Nuevo Agente" onClose={() => setIsInviting(false)}>
           <div className="space-y-3">
-            <div>
-              <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1 block">
-                Nombre
-              </label>
-              <input
-                type="text"
-                placeholder="Nombre completo"
-                className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30"
-                onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
-              />
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1 block">
+                  Nombre
+                </label>
+                <input
+                  type="text"
+                  placeholder="Nombre"
+                  value={formData.nombre || ""}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                  onChange={(e) => setFormData({ ...formData, nombre: e.target.value })}
+                />
+              </div>
+              <div>
+                <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1 block">
+                  Apellido
+                </label>
+                <input
+                  type="text"
+                  placeholder="Apellido"
+                  value={formData.apellido || ""}
+                  className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30"
+                  onChange={(e) => setFormData({ ...formData, apellido: e.target.value })}
+                />
+              </div>
             </div>
             <div>
               <label className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground mb-1 block">
@@ -783,6 +824,7 @@ export function TeamPerformance({
               <input
                 type="email"
                 placeholder="correo@ejemplo.com"
+                value={formData.email || ""}
                 className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                 onChange={(e) => setFormData({ ...formData, email: e.target.value })}
               />
@@ -794,6 +836,7 @@ export function TeamPerformance({
               <input
                 type="password"
                 placeholder="Mín. 6 caracteres"
+                value={formData.password || ""}
                 className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30"
                 onChange={(e) => setFormData({ ...formData, password: e.target.value })}
               />
@@ -807,9 +850,13 @@ export function TeamPerformance({
                 onChange={(e) => setFormData({ ...formData, rol: e.target.value })}
                 className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs focus:outline-none focus:ring-2 focus:ring-brand-500/30"
               >
-                <option value="tecnico">Soporte Avanzado</option>
-                <option value="admin">Admin</option>
-                {isSuperadmin && <option value="superadmin">Superadmin</option>}
+                {roleOptions
+                  .filter((opt) => isSuperadmin || opt.id !== "superadmin")
+                  .map((opt) => (
+                    <option key={opt.id} value={opt.id}>
+                      {opt.name}
+                    </option>
+                  ))}
               </select>
             </div>
             <button

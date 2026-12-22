@@ -1,33 +1,8 @@
 import { createClient } from "@/lib/supabase/server";
 import { createServiceClient } from "@/lib/supabase/service";
-import { cacheDelete } from "@/lib/supabase/cache";
-import { revalidatePath } from "next/cache";
 import { NextRequest, NextResponse } from "next/server";
 import { broadcastAgentEvent, broadcastCaseEvents } from "@/lib/realtime-broadcast";
-
-function clearAllAgentCaches(email?: string) {
-  cacheDelete("all_agents_config");
-  cacheDelete("app_work_schedule");
-  cacheDelete("app_overtime_all");
-  cacheDelete("equipo_all_casos");
-  if (email) {
-    const norm = email.trim().toLowerCase();
-    cacheDelete(`agent_config_${email}`);
-    cacheDelete(`agent_config_${norm}`);
-    cacheDelete(`agent_full_${email}`);
-    cacheDelete(`agent_full_${norm}`);
-    cacheDelete(`agent_casos_${email}`);
-    cacheDelete(`agent_casos_${norm}`);
-    cacheDelete(`active_manual_${norm}`);
-  }
-  try {
-    revalidatePath("/admin/equipo");
-    revalidatePath("/admin/equipo/perfil");
-    revalidatePath("/admin/actividad");
-    revalidatePath("/admin/settings");
-    revalidatePath("/admin");
-  } catch {}
-}
+import { invalidateAllAgentCaches } from "@/lib/agent-cache";
 
 // GET - Listar agentes activos del sistema
 export async function GET() {
@@ -180,7 +155,7 @@ export async function PATCH(req: NextRequest) {
     }
   }
 
-  clearAllAgentCaches(normEmail);
+  invalidateAllAgentCaches(normEmail);
   await broadcastAgentEvent({
     eventType: "UPDATE",
     email: updatedAgent?.email || normEmail,
@@ -345,7 +320,7 @@ export async function DELETE(req: NextRequest) {
     console.error("[admin/agentes DELETE] Error cleaning activity logs:", e);
   }
 
-  clearAllAgentCaches(normEmail);
+  invalidateAllAgentCaches(normEmail);
   await broadcastAgentEvent({
     eventType: "DELETE",
     email: normEmail,

@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { createServiceClient } from "@/lib/supabase/service";
 import { computeUnifiedActivityMetrics } from "@/lib/activity-engine";
 import { getAppMappings, getWorkSchedule, getTodayCostaRica } from "@/lib/activity-db";
+import { getAgentsCacheVersion } from "@/lib/agent-cache";
 
 export const dynamic = "force-dynamic";
 export const revalidate = 0;
@@ -9,6 +10,7 @@ export const revalidate = 0;
 let liveCache: { data: any; expires: number } | null = null;
 const LIVE_CACHE_TTL_MS = 120000;
 const AGENTS_CACHE_TTL_MS = 5 * 60_000;
+let cachedAgentsVersion = -1;
 
 let dayIncrementalState: {
   todayStr: string;
@@ -20,6 +22,13 @@ let dayIncrementalState: {
 
 export async function GET(_req: NextRequest) {
   try {
+    const currentAgentsVersion = getAgentsCacheVersion();
+    if (currentAgentsVersion !== cachedAgentsVersion) {
+      liveCache = null;
+      dayIncrementalState = null;
+      cachedAgentsVersion = currentAgentsVersion;
+    }
+
     const now = new Date();
     const nowMs = now.getTime();
     if (liveCache && nowMs < liveCache.expires) {
