@@ -30,7 +30,7 @@ export async function GET() {
   }
 
   try {
-    const folders = await withImapClient(cfg, async (client) => {
+    const payload = await withImapClient(cfg, async (client) => {
       const list = await client.list();
       const results: MailFolderItem[] = [];
 
@@ -63,10 +63,18 @@ export async function GET() {
       }
 
       results.sort((a, b) => a.order - b.order || a.label.localeCompare(b.label));
-      return results;
+      const rawQuota = await client.getQuota("INBOX").catch(() => null);
+      const quota =
+        rawQuota && typeof rawQuota === "object" && rawQuota.storage?.limit
+          ? {
+              usage: Number(rawQuota.storage.usage) || 0,
+              limit: Number(rawQuota.storage.limit) || 0,
+            }
+          : null;
+      return { folders: results, quota };
     });
 
-    return NextResponse.json({ folders });
+    return NextResponse.json(payload);
   } catch (err: any) {
     return NextResponse.json(
       { error: formatFriendlyMailError(err) },

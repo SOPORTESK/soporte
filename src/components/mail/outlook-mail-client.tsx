@@ -346,6 +346,7 @@ export function OutlookMailClient({
   // Estado del buzón
   const [folders, setFolders] = useState<MailFolderItem[]>([]);
   const [foldersLoading, setFoldersLoading] = useState(false);
+  const [mailQuota, setMailQuota] = useState<{ usage: number; limit: number } | null>(null);
   const [activeSource, setActiveSource] = useState<ActiveSource>({
     kind: "imap",
     folder: "INBOX",
@@ -594,20 +595,26 @@ export function OutlookMailClient({
   // Acciones de buzón (Marcar todos como leídos, vaciar carpeta, etc.)
   const runFolderAction = async (
     folder: MailFolderItem,
-    action: "markAllRead" | "markAllUnread" | "emptyFolder"
+    action: "markAllRead" | "markAllUnread" | "emptyFolder",
+    permanent = false
   ) => {
+    const isPerm = permanent || folder.role === "trash" || folder.role === "junk";
     if (action === "emptyFolder") {
-      const confirmText =
-        folder.role === "trash" || folder.role === "junk"
-          ? `¿Eliminar definitivamente todos los mensajes de "${folder.label}"?`
-          : `¿Mover todos los mensajes de "${folder.label}" a Elementos eliminados?`;
+      const countStr = folder.messages.toLocaleString("es-CR");
+      const confirmText = isPerm
+        ? `¿Eliminar definitivamente los ${countStr} mensaje(s) de "${folder.label}" para liberar espacio en el servidor? Esta acción no se puede deshacer.`
+        : `¿Mover todos los mensajes de "${folder.label}" (${countStr}) a Elementos eliminados?`;
       if (!confirm(confirmText)) return;
     }
     try {
       const res = await fetch("/api/mail/folders/actions", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ folder: folder.path, action }),
+        body: JSON.stringify({
+          folder: folder.path,
+          action,
+          ...(action === "emptyFolder" ? { permanent: isPerm } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
@@ -777,6 +784,11 @@ export function OutlookMailClient({
       }
       const list: MailFolderItem[] = Array.isArray(data.folders) ? data.folders : [];
       setFolders(list);
+      setMailQuota(
+        data?.quota && Number(data.quota.limit) > 0
+          ? { usage: Number(data.quota.usage) || 0, limit: Number(data.quota.limit) || 0 }
+          : null
+      );
       const inbox = list.find((f) => f.role === "inbox");
       if (inbox) emitUnseenCount(inbox.unseen);
     } catch {}
@@ -2282,11 +2294,11 @@ export function OutlookMailClient({
             <span className="truncate flex-1 text-left">{f.label}</span>
             {f.unseen > 0 ? (
               <span className="text-[10.5px] font-bold text-[#0f6cbd] tabular-nums px-1.5 rounded-full bg-[#0f6cbd]/12">
-                {f.unseen}
+                {f.unseen.toLocaleString("es-CR")}
               </span>
-            ) : f.role === "drafts" && f.messages > 0 ? (
-              <span className="text-[10.5px] text-muted-foreground tabular-nums">
-                {f.messages}
+            ) : f.messages > 0 ? (
+              <span className="text-[10px] text-muted-foreground/80 tabular-nums">
+                {f.messages.toLocaleString("es-CR")}
               </span>
             ) : null}
           </button>
@@ -2940,6 +2952,45 @@ export function OutlookMailClient({
                   )}
                 </div>
               </div>
+              {mailQuota && mailQuota.limit > 0 && (() => {
+                const pct = Math.min(100, Math.round((mailQuota.usage / mailQuota.limit) * 100));
+                const barClass =
+                  pct >= 92
+                    ? "bg-rose-500"
+                    : pct >= 80
+                    ? "bg-amber-500"
+                    : "bg-[#0f6cbd]";
+                return (
+                  <div className="shrink-0 border-t border-border bg-card/80 px-3 py-2 space-y-1">
+                    <div className="flex items-center justify-between text-[10.5px]">
+                      <span className="font-semibold text-muted-foreground">
+                        Almacenamiento
+                      </span>
+                      <span
+                        className={cn(
+                          "font-bold tabular-nums",
+                          pct >= 92
+                            ? "text-rose-500"
+                            : pct >= 80
+                            ? "text-amber-500"
+                            : "text-foreground"
+                        )}
+                      >
+                        {pct}%
+                      </span>
+                    </div>
+                    <div className="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                      <div
+                        className={cn("h-full rounded-full transition-all", barClass)}
+                        style={{ width: `${pct}%` }}
+                      />
+                    </div>
+                    <p className="text-[10px] text-muted-foreground tabular-nums">
+                      {formatBytes(mailQuota.usage)} / {formatBytes(mailQuota.limit)}
+                    </p>
+                  </div>
+                );
+              })()}
             </aside>
 
             {/* Divisor arrastrable Sidebar ↔ Lista */}
@@ -4198,19 +4249,51 @@ export function OutlookMailClient({
           >
             <FolderPlus className="h-3.5 w-3.5" /> Nueva subcarpeta
           </button>
-          {(folderContextMenu.folder.role === "trash" ||
-            folderContextMenu.folder.role === "junk") && (
+          {folderContextMenu.folder.role === "trash" ||
+          folderContextMenu.folder.role === "junk" ? (
             <button
               type="button"
               onClick={() => {
                 const f = folderContextMenu.folder;
                 setFolderContextMenu(null);
-                runFolderAction(f, "emptyFolder");
+                runFolderAction(f, "emptyFolder", true);
               }}
               className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 text-[12px] cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" /> Vaciar carpeta
             </button>
+          ) : (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const f = folderContextMenu.folder;
+                  setFolderContextMenu(null);
+                  runFolderAction(f, "emptyFolder", false);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted text-foreground flex items-center gap-2 text-[12px] cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5 text-muted-foreground" />
+                Vaciar carpeta (a Papelera)
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const f = folderContextMenu.folder;
+                  setFolderContextMenu(null);
+                  runFolderAction(f, "emptyFolder", true);
+                }}
+                className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 text-[12px] cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" />
+                <span className="truncate">
+                  Vaciar y liberar espacio
+                  {folderContextMenu.folder.messages > 0
+                    ? ` (${folderContextMenu.folder.messages.toLocaleString("es-CR")})`
+                    : ""}
+                </span>
+              </button>
+            </>
           )}
           {folderContextMenu.folder.role === "custom" && (
             <>
