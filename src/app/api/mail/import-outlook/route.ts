@@ -108,6 +108,34 @@ export async function POST(req: NextRequest) {
   }
 
   const prefs = await getMailUserPreferences(user.email);
+  const brokenRelativeImgRe =
+    /<img[^>]+src=["'](?!https?:|data:|cid:)[^"']+["']/i;
+
+  if (body?.repairSignatureOnly === true) {
+    const incomingSig =
+      typeof body?.signatureHtml === "string" ? body.signatureHtml.trim() : "";
+    if (!incomingSig || brokenRelativeImgRe.test(incomingSig)) {
+      return NextResponse.json({
+        success: false,
+        signatureRepaired: false,
+        preferences: prefs,
+      });
+    }
+    const savedPrefs = await saveMailUserPreferences(user.email, {
+      ...prefs,
+      typography: {
+        ...prefs.typography,
+        signatureHtml: incomingSig,
+        autoAppendSignature: true,
+      },
+    });
+    return NextResponse.json({
+      success: true,
+      signatureRepaired: true,
+      preferences: savedPrefs,
+    });
+  }
+
   const alreadyImported =
     prefs.outlookImportedEmail?.trim().toLowerCase() === cfgEmail &&
     !body?.force;
@@ -360,7 +388,16 @@ export async function POST(req: NextRequest) {
 
     let signatureImported = false;
     const nextTypography = { ...prefs.typography };
-    if (signatureHtml && !nextTypography.signatureHtml.trim()) {
+    const existingSigBroken = brokenRelativeImgRe.test(
+      nextTypography.signatureHtml || ""
+    );
+    const incomingSigValid =
+      Boolean(signatureHtml) && !brokenRelativeImgRe.test(signatureHtml);
+    if (
+      signatureHtml &&
+      (!nextTypography.signatureHtml.trim() ||
+        (existingSigBroken && incomingSigValid))
+    ) {
       nextTypography.signatureHtml = signatureHtml;
       nextTypography.autoAppendSignature = true;
       signatureImported = true;

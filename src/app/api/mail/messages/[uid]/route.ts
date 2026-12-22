@@ -78,10 +78,55 @@ export async function GET(
           ? [String(parsed.references)]
           : [];
 
-        const rawHtml =
+        let rawHtml =
           typeof parsed.html === "string"
             ? parsed.html
             : parsed.textAsHtml || "";
+
+        // Reemplazar imágenes inline cid: por data: URIs base64 (hasta 4 MB por imagen)
+        const cidDataMap = new Map<string, { dataUri: string; index: number }>();
+        const attachmentsList = Array.isArray(parsed.attachments)
+          ? parsed.attachments
+          : [];
+        attachmentsList.forEach((att, index) => {
+          const rawCid = String(att.cid || (att as any).contentId || "")
+            .trim()
+            .replace(/^<|>$/g, "")
+            .toLowerCase();
+          const cType = String(att.contentType || "").toLowerCase();
+          if (
+            !rawCid ||
+            !cType.startsWith("image/") ||
+            !att.content ||
+            att.content.length > 4 * 1024 * 1024
+          ) {
+            return;
+          }
+          const dataUri = `data:${cType};base64,${att.content.toString("base64")}`;
+          cidDataMap.set(rawCid, { dataUri, index });
+          const localPart = rawCid.split("@")[0];
+          if (localPart && !cidDataMap.has(localPart)) {
+            cidDataMap.set(localPart, { dataUri, index });
+          }
+        });
+
+        const inlinedIndices = new Set<number>();
+        if (rawHtml && cidDataMap.size > 0) {
+          rawHtml = rawHtml.replace(
+            /src=(["'])cid:([^"']+)\1/gi,
+            (match, quote, cidVal) => {
+              const key = String(cidVal || "")
+                .trim()
+                .replace(/^<|>$/g, "")
+                .toLowerCase();
+              const entry =
+                cidDataMap.get(key) || cidDataMap.get(key.split("@")[0]);
+              if (!entry) return match;
+              inlinedIndices.add(entry.index);
+              return `src=${quote}${entry.dataUri}${quote}`;
+            }
+          );
+        }
 
         const result: MailMessageDetail = {
           uid,
@@ -95,19 +140,22 @@ export async function GET(
           seen: shouldMarkRead ? true : alreadySeen,
           flagged: Boolean(fetched.flags?.has("\\Flagged")),
           answered: Boolean(fetched.flags?.has("\\Answered")),
-          hasAttachments: Array.isArray(parsed.attachments) && parsed.attachments.length > 0,
+          hasAttachments: attachmentsList.length > 0,
           size: Number(fetched.size) || 0,
           messageId: parsed.messageId || undefined,
           inReplyTo: parsed.inReplyTo || undefined,
           references: refs,
           html: sanitizeMailHtml(rawHtml),
           text: parsed.text || "",
-          attachments: (parsed.attachments || []).map((att, index) => ({
+          attachments: attachmentsList.map((att, index) => ({
             index,
             filename: att.filename || `adjunto-${index + 1}`,
             contentType: att.contentType || "application/octet-stream",
             size: Number(att.size) || (att.content ? att.content.length : 0),
             cid: att.cid || undefined,
+            isInline:
+              String(att.contentDisposition || "").toLowerCase() === "inline" &&
+              inlinedIndices.has(index),
           })),
         };
 

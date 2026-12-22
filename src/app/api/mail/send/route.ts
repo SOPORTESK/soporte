@@ -52,6 +52,8 @@ export async function POST(req: NextRequest) {
       filename: string;
       content: Buffer;
       contentType?: string;
+      cid?: string;
+      contentDisposition?: "inline" | "attachment";
     }> = [];
 
     if (contentType.includes("multipart/form-data")) {
@@ -99,6 +101,33 @@ export async function POST(req: NextRequest) {
       ? `"${cfg.displayName.replace(/"/g, "")}" <${cfg.email}>`
       : cfg.email;
 
+    // Convertir imágenes data:image/...;base64,... en adjuntos inline cid: para máxima compatibilidad
+    let outgoingHtml = html || textToHtml(text);
+    const inlineTs = Date.now();
+    let inlineIdx = 0;
+    outgoingHtml = outgoingHtml.replace(
+      /src=(["'])data:(image\/[a-z0-9.+-]+);base64,([^"']+)\1/gi,
+      (_match, quote, mimeRaw, b64) => {
+        try {
+          const mime = String(mimeRaw).toLowerCase();
+          const rawExt = mime.split("/")[1] || "png";
+          const ext = rawExt.includes("jpeg") ? "jpg" : rawExt.replace(/[^a-z0-9]/g, "") || "png";
+          const cid = `inline-${inlineTs}-${inlineIdx}@sekunet.local`;
+          attachments.push({
+            filename: `inline-${inlineIdx}.${ext}`,
+            content: Buffer.from(b64, "base64"),
+            contentType: mime,
+            cid,
+            contentDisposition: "inline",
+          });
+          inlineIdx++;
+          return `src=${quote}cid:${cid}${quote}`;
+        } catch {
+          return _match;
+        }
+      }
+    );
+
     const mailOptions: Record<string, any> = {
       from: fromHeader,
       to,
@@ -106,7 +135,7 @@ export async function POST(req: NextRequest) {
       ...(bcc ? { bcc } : {}),
       subject: subject || "(Sin asunto)",
       text: text || "",
-      html: html || textToHtml(text),
+      html: outgoingHtml,
       ...(inReplyTo ? { inReplyTo } : {}),
       ...(references ? { references } : {}),
       ...(attachments.length > 0 ? { attachments } : {}),

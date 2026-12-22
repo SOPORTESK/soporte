@@ -15,6 +15,8 @@ import {
   ChevronLeft,
   ChevronRight,
   Database,
+  Download,
+  ExternalLink,
   Eye,
   EyeOff,
   FileEdit,
@@ -68,6 +70,7 @@ import { cn } from "@/lib/utils";
 import type {
   MailAccountPublicConfig,
   MailAddressItem,
+  MailAttachmentMeta,
   MailFolderItem,
   MailFolderRole,
   MailMessageDetail,
@@ -252,6 +255,11 @@ function formatBytes(bytes: number): string {
   return `${(bytes / (1024 * 1024 * 1024)).toFixed(2)} GB`;
 }
 
+function hasBrokenRelativeImg(html: string): boolean {
+  if (!html) return false;
+  return /<img[^>]+src=["'](?!https?:|data:|cid:)[^"']+["']/i.test(html);
+}
+
 function buildIframeSrcDoc(html: string, text: string): string {
   const bodyContent = html
     ? html
@@ -266,6 +274,7 @@ function buildIframeSrcDoc(html: string, text: string): string {
 <html lang="es">
 <head>
   <meta charset="UTF-8" />
+  <meta name="referrer" content="no-referrer" />
   <base target="_blank" />
   <style>
     html, body {
@@ -372,6 +381,53 @@ export function OutlookMailClient({
     y: number;
     folder: MailFolderItem;
   } | null>(null);
+  const [previewAttachment, setPreviewAttachment] = useState<{
+    att: MailAttachmentMeta;
+    folder: string;
+    uid: number;
+  } | null>(null);
+  const [previewTextContent, setPreviewTextContent] = useState<string>("");
+  const [previewTextLoading, setPreviewTextLoading] = useState(false);
+  const [previewImageZoom, setPreviewImageZoom] = useState(false);
+
+  useEffect(() => {
+    setPreviewImageZoom(false);
+    setPreviewTextContent("");
+    if (!previewAttachment) {
+      setPreviewTextLoading(false);
+      return;
+    }
+    const mime = String(previewAttachment.att.contentType || "").toLowerCase();
+    const fname = String(previewAttachment.att.filename || "").toLowerCase();
+    const isText =
+      mime.startsWith("text/") ||
+      mime === "application/json" ||
+      mime === "application/xml" ||
+      /\.(txt|csv|log|json|xml|md|ini|cfg|yaml|yml)$/i.test(fname);
+    if (!isText) {
+      setPreviewTextLoading(false);
+      return;
+    }
+    let cancelled = false;
+    setPreviewTextLoading(true);
+    const url = `/api/mail/messages/${previewAttachment.uid}/attachment?folder=${encodeURIComponent(
+      previewAttachment.folder
+    )}&index=${previewAttachment.att.index}&inline=1`;
+    fetch(url, { cache: "no-store" })
+      .then((r) => (r.ok ? r.text() : Promise.reject(new Error("read"))))
+      .then((txt) => {
+        if (!cancelled) setPreviewTextContent(txt.slice(0, 200000));
+      })
+      .catch(() => {
+        if (!cancelled) setPreviewTextContent("No se pudo cargar la vista previa de texto.");
+      })
+      .finally(() => {
+        if (!cancelled) setPreviewTextLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [previewAttachment]);
 
   // Diseño redimensionable y expandible (persistido en localStorage)
   const [sidebarWidth, setSidebarWidth] = useState(244);
@@ -469,6 +525,7 @@ export function OutlookMailClient({
         closeMenus();
         setMoveMenuOpen(false);
         setGroupMenuTarget(null);
+        setPreviewAttachment(null);
         setReadingExpanded(false);
       }
     };
@@ -729,15 +786,53 @@ export function OutlookMailClient({
   }, []);
 
   // ── Importación automática desde Outlook (solo el correo que inició sesión) ──
+  const signatureRepairAttemptedRef = useRef<string | null>(null);
   useEffect(() => {
     if (!configured || !prefsLoaded) return;
     const targetEmail = (accountConfig?.email || "").trim().toLowerCase();
     if (!targetEmail) return;
-    if (prefs.outlookImportedEmail === targetEmail) return;
-    if (outlookImportAttemptedRef.current === targetEmail) return;
 
     const api = typeof window !== "undefined" ? (window as any).electronAPI : null;
     if (!api?.mailOutlookImport) return;
+
+    // Auto-reparar imagen de firma si ya se había importado con ruta relativa rota
+    if (prefs.outlookImportedEmail === targetEmail) {
+      if (
+        !hasBrokenRelativeImg(prefs.typography.signatureHtml) ||
+        signatureRepairAttemptedRef.current === targetEmail
+      ) {
+        return;
+      }
+      signatureRepairAttemptedRef.current = targetEmail;
+      let activeRepair = true;
+      (async () => {
+        try {
+          const localProfile = await api.mailOutlookImport(targetEmail);
+          if (!activeRepair || !localProfile?.signatureHtml) return;
+          if (hasBrokenRelativeImg(localProfile.signatureHtml)) return;
+          const res = await fetch("/api/mail/import-outlook", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              email: targetEmail,
+              signatureHtml: localProfile.signatureHtml,
+              repairSignatureOnly: true,
+            }),
+          });
+          if (!res.ok || !activeRepair) return;
+          const data = await res.json();
+          if (data?.signatureRepaired && data?.preferences) {
+            setPrefs(data.preferences);
+            toast.success("Imagen de firma de Outlook reparada automáticamente");
+          }
+        } catch {}
+      })();
+      return () => {
+        activeRepair = false;
+      };
+    }
+
+    if (outlookImportAttemptedRef.current === targetEmail) return;
 
     outlookImportAttemptedRef.current = targetEmail;
     let active = true;
@@ -775,7 +870,14 @@ export function OutlookMailClient({
     return () => {
       active = false;
     };
-  }, [configured, prefsLoaded, accountConfig?.email, prefs.outlookImportedEmail, loadFolders]);
+  }, [
+    configured,
+    prefsLoaded,
+    accountConfig?.email,
+    prefs.outlookImportedEmail,
+    prefs.typography.signatureHtml,
+    loadFolders,
+  ]);
 
   const loadMessages = useCallback(async () => {
     setMessagesLoading(true);
@@ -3384,7 +3486,7 @@ export function OutlookMailClient({
                     <button
                       type="button"
                       onClick={() => setCompose({ ...compose, showCcBcc: true })}
-                      className="text-[11px] font-semibold text-[#0f6cbd] hover:underline cursor-pointer"
+                      className="text-[11px] font-semibold text-[#0f6cbd] hover:underline cursor-pointer shrink-0 whitespace-nowrap"
                     >
                       CC/CCO
                     </button>
@@ -3696,30 +3798,54 @@ export function OutlookMailClient({
                   </div>
                 </div>
 
-                {selectedDetail.attachments.length > 0 && (
-                  <div className="flex items-center gap-2 flex-wrap pt-1">
-                    {selectedDetail.attachments.map((att) => {
-                      const dlUrl = `/api/mail/messages/${selectedDetail.uid}/attachment?folder=${encodeURIComponent(
-                        selectedDetail.folder
-                      )}&index=${att.index}`;
-                      return (
-                        <a
-                          key={`${att.index}-${att.filename}`}
-                          href={dlUrl}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-muted/40 hover:bg-muted text-xs"
-                        >
-                          <Paperclip className="h-3.5 w-3.5 text-[#0f6cbd]" />
-                          <span className="max-w-[200px] truncate font-medium">
-                            {att.filename}
-                          </span>
-                          <span className="text-[10px] text-muted-foreground">
-                            {formatBytes(att.size)}
-                          </span>
-                        </a>
-                      );
-                    })}
-                  </div>
-                )}
+                {selectedDetail.attachments.length > 0 && (() => {
+                  const nonInline = selectedDetail.attachments.filter((a) => !a.isInline);
+                  const visibleAtts =
+                    nonInline.length > 0 ? nonInline : selectedDetail.attachments;
+                  return (
+                    <div className="flex items-center gap-2 flex-wrap pt-1">
+                      {visibleAtts.map((att) => {
+                        const dlUrl = `/api/mail/messages/${selectedDetail.uid}/attachment?folder=${encodeURIComponent(
+                          selectedDetail.folder
+                        )}&index=${att.index}`;
+                        return (
+                          <div
+                            key={`${att.index}-${att.filename}`}
+                            className="inline-flex items-center rounded-lg border border-border bg-muted/40 hover:bg-muted overflow-hidden text-xs transition-colors"
+                          >
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setPreviewAttachment({
+                                  att,
+                                  folder: selectedDetail.folder,
+                                  uid: selectedDetail.uid,
+                                })
+                              }
+                              className="inline-flex items-center gap-1.5 px-2.5 py-1.5 cursor-pointer text-left"
+                              title="Vista previa del adjunto"
+                            >
+                              <Paperclip className="h-3.5 w-3.5 text-[#0f6cbd] shrink-0" />
+                              <span className="max-w-[190px] truncate font-medium">
+                                {att.filename}
+                              </span>
+                              <span className="text-[10px] text-muted-foreground tabular-nums shrink-0">
+                                {formatBytes(att.size)}
+                              </span>
+                            </button>
+                            <a
+                              href={dlUrl}
+                              className="px-2 py-1.5 border-l border-border/70 text-muted-foreground hover:text-[#0f6cbd] hover:bg-background/70"
+                              title={`Descargar ${att.filename}`}
+                            >
+                              <Download className="h-3.5 w-3.5" />
+                            </a>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  );
+                })()}
               </div>
 
               <div className="flex-1 min-h-0 bg-white">
@@ -3755,6 +3881,147 @@ export function OutlookMailClient({
         onCreateFolder={createFolderApi}
         onSaveRules={handleSaveQuickRules}
       />
+
+      {/* Modal de Vista Previa de Adjuntos */}
+      {previewAttachment && (() => {
+        const { att, folder, uid } = previewAttachment;
+        const baseUrl = `/api/mail/messages/${uid}/attachment?folder=${encodeURIComponent(
+          folder
+        )}&index=${att.index}`;
+        const inlineUrl = `${baseUrl}&inline=1`;
+        const mime = String(att.contentType || "").toLowerCase();
+        const fname = String(att.filename || "").toLowerCase();
+        const isImg =
+          mime.startsWith("image/") ||
+          /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(fname);
+        const isPdf = mime === "application/pdf" || /\.pdf$/i.test(fname);
+        const isAudio = mime.startsWith("audio/");
+        const isVideo = mime.startsWith("video/");
+        const isText =
+          mime.startsWith("text/") ||
+          mime === "application/json" ||
+          mime === "application/xml" ||
+          /\.(txt|csv|log|json|xml|md|ini|cfg|yaml|yml)$/i.test(fname);
+
+        return (
+          <div
+            className="fixed inset-0 z-[100] bg-black/70 backdrop-blur-sm flex items-center justify-center p-3 sm:p-6"
+            onClick={() => setPreviewAttachment(null)}
+          >
+            <div
+              className="w-full max-w-5xl max-h-[92vh] rounded-2xl border border-border bg-card text-foreground shadow-2xl flex flex-col overflow-hidden"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="shrink-0 px-4 py-3 border-b border-border bg-muted/30 flex items-center justify-between gap-3">
+                <div className="min-w-0 flex items-center gap-2.5">
+                  <div className="h-8 w-8 rounded-lg bg-[#0f6cbd]/12 text-[#0f6cbd] grid place-items-center shrink-0">
+                    <Paperclip className="h-4 w-4" />
+                  </div>
+                  <div className="min-w-0">
+                    <p className="text-sm font-bold truncate">{att.filename}</p>
+                    <p className="text-[11px] text-muted-foreground truncate">
+                      {formatBytes(att.size)} · {att.contentType}
+                    </p>
+                  </div>
+                </div>
+                <div className="flex items-center gap-1.5 shrink-0">
+                  {(isImg || isPdf || isText || isAudio || isVideo) && (
+                    <a
+                      href={inlineUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold"
+                    >
+                      <ExternalLink className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">Abrir</span>
+                    </a>
+                  )}
+                  <a
+                    href={baseUrl}
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-[#0f6cbd] hover:bg-[#115ea3] text-white text-xs font-semibold"
+                  >
+                    <Download className="h-3.5 w-3.5" />
+                    <span className="hidden sm:inline">Descargar</span>
+                  </a>
+                  <button
+                    type="button"
+                    onClick={() => setPreviewAttachment(null)}
+                    className="p-1.5 rounded-lg hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                    title="Cerrar (Esc)"
+                  >
+                    <X className="h-4 w-4" />
+                  </button>
+                </div>
+              </div>
+
+              <div className="flex-1 min-h-[260px] overflow-auto bg-muted/20 flex items-center justify-center p-3 sm:p-4">
+                {isImg ? (
+                  <img
+                    src={inlineUrl}
+                    alt={att.filename}
+                    onClick={() => setPreviewImageZoom((z) => !z)}
+                    className={cn(
+                      "rounded-lg shadow-md cursor-zoom-in transition-transform bg-white",
+                      previewImageZoom
+                        ? "max-w-none max-h-none cursor-zoom-out"
+                        : "max-w-full max-h-[75vh] object-contain"
+                    )}
+                  />
+                ) : isPdf ? (
+                  <iframe
+                    src={inlineUrl}
+                    title={att.filename}
+                    className="w-full h-[78vh] rounded-lg border border-border bg-white"
+                  />
+                ) : isText ? (
+                  <div className="w-full h-[72vh] rounded-lg border border-border bg-background overflow-auto p-4">
+                    {previewTextLoading ? (
+                      <div className="h-full flex items-center justify-center gap-2 text-xs text-muted-foreground">
+                        <Loader2 className="h-4 w-4 animate-spin text-[#0f6cbd]" />
+                        Cargando vista previa...
+                      </div>
+                    ) : (
+                      <pre className="text-xs font-mono whitespace-pre-wrap break-words text-foreground">
+                        {previewTextContent}
+                      </pre>
+                    )}
+                  </div>
+                ) : isAudio ? (
+                  <div className="w-full max-w-md p-6 rounded-xl border border-border bg-card space-y-3 text-center">
+                    <p className="text-xs font-semibold truncate">{att.filename}</p>
+                    <audio controls src={inlineUrl} className="w-full" />
+                  </div>
+                ) : isVideo ? (
+                  <video
+                    controls
+                    src={inlineUrl}
+                    className="max-w-full max-h-[76vh] rounded-lg bg-black"
+                  />
+                ) : (
+                  <div className="p-8 rounded-2xl border border-border bg-card text-center max-w-sm space-y-3">
+                    <div className="h-12 w-12 rounded-xl bg-muted mx-auto grid place-items-center text-muted-foreground">
+                      <Paperclip className="h-6 w-6" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold break-all">{att.filename}</p>
+                      <p className="text-xs text-muted-foreground mt-1">
+                        {formatBytes(att.size)} · Vista previa no disponible para este formato.
+                      </p>
+                    </div>
+                    <a
+                      href={baseUrl}
+                      className="inline-flex items-center gap-1.5 px-4 py-2 rounded-lg bg-[#0f6cbd] hover:bg-[#115ea3] text-white text-xs font-semibold"
+                    >
+                      <Download className="h-3.5 w-3.5" />
+                      Descargar archivo
+                    </a>
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Menú contextual de correo (clic derecho) */}
       {msgContextMenu && (

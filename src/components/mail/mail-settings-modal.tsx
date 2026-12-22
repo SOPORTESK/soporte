@@ -80,6 +80,7 @@ export function MailSettingsModal({
 
   const [newGroupName, setNewGroupName] = useState("");
   const [newGroupEmails, setNewGroupEmails] = useState("");
+  const sigImgInputRef = React.useRef<HTMLInputElement | null>(null);
 
   React.useEffect(() => {
     if (open) {
@@ -687,25 +688,75 @@ export function MailSettingsModal({
                 </p>
               </div>
 
-              <div className="space-y-2">
-                <label className="flex items-center gap-2 cursor-pointer">
-                  <input
-                    type="checkbox"
-                    checked={draft.typography.autoAppendSignature}
-                    onChange={(e) =>
-                      setDraft((prev) => ({
-                        ...prev,
-                        typography: {
-                          ...prev.typography,
-                          autoAppendSignature: e.target.checked,
-                        },
-                      }))
-                    }
-                  />
-                  <span className="text-xs font-semibold">
-                    Insertar firma automáticamente en correos nuevos y respuestas
-                  </span>
-                </label>
+              <div className="space-y-2.5">
+                <div className="flex items-center justify-between gap-2 flex-wrap">
+                  <label className="flex items-center gap-2 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={draft.typography.autoAppendSignature}
+                      onChange={(e) =>
+                        setDraft((prev) => ({
+                          ...prev,
+                          typography: {
+                            ...prev.typography,
+                            autoAppendSignature: e.target.checked,
+                          },
+                        }))
+                      }
+                    />
+                    <span className="text-xs font-semibold">
+                      Insertar firma automáticamente en correos nuevos y respuestas
+                    </span>
+                  </label>
+                  <div>
+                    <input
+                      ref={sigImgInputRef}
+                      type="file"
+                      accept="image/*"
+                      className="hidden"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        e.target.value = "";
+                        if (!file) return;
+                        if (file.size > 2 * 1024 * 1024) {
+                          toast.error("La imagen de firma no debe superar 2 MB.");
+                          return;
+                        }
+                        const reader = new FileReader();
+                        reader.onload = () => {
+                          const dataUri = String(reader.result || "");
+                          if (!dataUri.startsWith("data:image/")) return;
+                          setDraft((prev) => {
+                            const cur = prev.typography.signatureHtml || "";
+                            const brokenRe =
+                              /(<img[^>]+src=["'])(?!https?:|data:|cid:)[^"']+(["'])/i;
+                            const nextHtml = brokenRe.test(cur)
+                              ? cur.replace(brokenRe, `$1${dataUri}$2`)
+                              : `${cur}${cur.trim() ? "\n" : ""}<p><img src="${dataUri}" alt="Firma" style="max-width:100%;height:auto;" /></p>`;
+                            return {
+                              ...prev,
+                              typography: {
+                                ...prev.typography,
+                                signatureHtml: nextHtml,
+                                autoAppendSignature: true,
+                              },
+                            };
+                          });
+                          toast.success("Imagen aplicada a la firma. Pulsa Guardar ajustes.");
+                        };
+                        reader.readAsDataURL(file);
+                      }}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => sigImgInputRef.current?.click()}
+                      className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg border border-border bg-background hover:bg-muted text-[11px] font-semibold cursor-pointer"
+                    >
+                      <Plus className="h-3.5 w-3.5 text-[#0f6cbd]" />
+                      Insertar / reemplazar imagen en firma
+                    </button>
+                  </div>
+                </div>
                 <textarea
                   value={draft.typography.signatureHtml}
                   onChange={(e) =>
@@ -718,6 +769,25 @@ export function MailSettingsModal({
                   placeholder="Firma corporativa (texto o HTML simple, ej: Saludos, César Batista — Sekunet)"
                   className="w-full px-3 py-2 rounded-xl border border-border bg-background text-xs font-mono"
                 />
+                <div className="space-y-1">
+                  <p className="text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
+                    Vista previa de firma
+                  </p>
+                  <div className="rounded-xl border border-border bg-white p-3 text-slate-900 min-h-[64px] max-h-60 overflow-auto">
+                    {draft.typography.signatureHtml.trim() ? (
+                      <div
+                        className="[&_img]:max-w-full [&_img]:h-auto"
+                        dangerouslySetInnerHTML={{
+                          __html: draft.typography.signatureHtml,
+                        }}
+                      />
+                    ) : (
+                      <p className="text-xs text-slate-400">
+                        Sin firma configurada.
+                      </p>
+                    )}
+                  </div>
+                </div>
               </div>
             </div>
           )}

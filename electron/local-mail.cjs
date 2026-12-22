@@ -308,16 +308,40 @@ function readSignatureForEmail(targetEmail) {
         return cleaned ? ` style="${cleaned}"` : '';
       });
 
-      // Incrustar imágenes locales pequeñas (< 150 KB) de *_archivos / *_files
+      // Incrustar imágenes locales (hasta 2 MB) de *_archivos / *_files
       html = html.replace(/(<img[^>]+src=["'])([^"']+)(["'])/gi, (match, pre, src, post) => {
         if (/^(https?:|data:|cid:)/i.test(src)) return match;
         try {
-          const decoded = decodeURIComponent(src.replace(/\\/g, '/'));
-          const imgPath = path.resolve(sigDir, decoded);
+          const normalizedSrc = src.replace(/\\/g, '/');
+          let decoded = normalizedSrc;
+          try {
+            decoded = decodeURIComponent(normalizedSrc);
+          } catch {}
+          let imgPath = path.resolve(sigDir, decoded);
+          if (!fs.existsSync(imgPath)) {
+            imgPath = path.resolve(sigDir, normalizedSrc);
+          }
+          if (!fs.existsSync(imgPath)) {
+            const baseFile = path.basename(decoded);
+            const subDirs = files.filter((entry) => {
+              const el = entry.toLowerCase();
+              return (
+                (el.includes(exactToken) || el.includes(email)) &&
+                (el.endsWith('_archivos') || el.endsWith('_files'))
+              );
+            });
+            for (const sub of subDirs) {
+              const candidate = path.resolve(sigDir, sub, baseFile);
+              if (fs.existsSync(candidate)) {
+                imgPath = candidate;
+                break;
+              }
+            }
+          }
           if (!imgPath.toLowerCase().startsWith(sigDir.toLowerCase())) return match;
           if (!fs.existsSync(imgPath)) return match;
           const st = fs.statSync(imgPath);
-          if (st.size > 150 * 1024) return match;
+          if (st.size > 2 * 1024 * 1024) return match;
           const ext = path.extname(imgPath).toLowerCase();
           const mime =
             ext === '.png' ? 'image/png' :

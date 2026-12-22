@@ -75,6 +75,7 @@ export interface MailAttachmentMeta {
   contentType: string;
   size: number;
   cid?: string;
+  isInline?: boolean;
 }
 
 export interface MailMessageDetail extends MailMessageSummary {

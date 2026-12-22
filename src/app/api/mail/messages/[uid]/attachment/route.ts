@@ -35,6 +35,7 @@ export async function GET(
   const { searchParams } = new URL(req.url);
   const folder = searchParams.get("folder") || "INBOX";
   const index = parseInt(searchParams.get("index") || "0", 10);
+  const inline = searchParams.get("inline") === "1";
 
   if (!Number.isFinite(uid) || uid <= 0 || !Number.isFinite(index) || index < 0) {
     return NextResponse.json({ error: "Parámetros inválidos" }, { status: 400 });
@@ -68,11 +69,23 @@ export async function GET(
     }
 
     const safeName = attachment.filename.replace(/[\r\n"]/g, "_");
+    const cTypeLower = String(attachment.contentType || "").toLowerCase();
+    const isSafeInlineType =
+      cTypeLower.startsWith("image/") ||
+      cTypeLower === "application/pdf" ||
+      cTypeLower.startsWith("text/") ||
+      cTypeLower === "application/json" ||
+      cTypeLower === "application/xml" ||
+      cTypeLower.startsWith("audio/") ||
+      cTypeLower.startsWith("video/");
+    const useInline = inline && isSafeInlineType;
+
     return new NextResponse(new Uint8Array(attachment.content), {
       status: 200,
       headers: {
-        "Content-Type": attachment.contentType,
-        "Content-Disposition": `attachment; filename="${safeName}"`,
+        "Content-Type": attachment.contentType || "application/octet-stream",
+        "Content-Disposition": `${useInline ? "inline" : "attachment"}; filename="${safeName}"`,
+        ...(useInline ? { "X-Content-Type-Options": "nosniff" } : {}),
         "Cache-Control": "private, no-store",
       },
     });
