@@ -25,6 +25,7 @@
       "electron/**/*",
       "scripts/get-active-win.exe",
       "scripts/get-active-win-url.exe",
+      "public/icon-app-512.png",
       "public/logo.png",
       "public/iSoTienda3D.png",
       "public/logo.ico"

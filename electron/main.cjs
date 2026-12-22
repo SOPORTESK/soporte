@@ -55,8 +55,13 @@ let splashWin = null;
 function getSplashHTML() {
   let iconDataUrl = '';
   try {
-    const iconPath = path.join(__dirname, '../public/icon-app-512.png');
-    if (fs.existsSync(iconPath)) {
+    const candidates = [
+      path.join(__dirname, '../public/icon-app-512.png'),
+      path.join(__dirname, '../public/logo.png'),
+      path.join(__dirname, '../public/iSoTienda3D.png'),
+    ];
+    const iconPath = candidates.find((p) => fs.existsSync(p));
+    if (iconPath) {
       iconDataUrl = 'data:image/png;base64,' + fs.readFileSync(iconPath).toString('base64');
     }
   } catch {}

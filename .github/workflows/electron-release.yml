@@ -5,6 +5,7 @@ on:
     branches: [master]
     paths:
       - 'electron/**'
+      - 'public/icon-app-512.png'
       - 'public/iSoTienda3D.png'
       - 'public/logo.ico'
       - '.github/workflows/electron-release.yml'
