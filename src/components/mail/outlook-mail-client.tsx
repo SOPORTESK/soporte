@@ -2134,7 +2134,7 @@ export function OutlookMailClient({
                   <ChevronDown className="h-3 w-3 opacity-60" />
                 </button>
                 {moveMenuOpen && (
-                  <div className="absolute left-0 top-full mt-1 w-56 rounded-xl border border-border bg-popover shadow-xl py-1 z-30">
+                  <div className="absolute left-0 top-full mt-1 w-60 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-[0_12px_36px_rgba(0,0,0,0.22)] dark:shadow-[0_16px_48px_rgba(0,0,0,0.72)] ring-1 ring-black/5 dark:ring-white/10 p-1.5 z-30">
                     {folders
                       .filter((f) => f.path !== activeImapFolder)
                       .map((f) => {
@@ -2146,7 +2146,7 @@ export function OutlookMailClient({
                             onClick={() =>
                               runBulkAction("move", { targetFolder: f.path }, targetUids)
                             }
-                            className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted flex items-center gap-2 cursor-pointer"
+                            className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12px] hover:bg-muted flex items-center gap-2 cursor-pointer"
                           >
                             <FIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
                             <span className="truncate">{f.label}</span>
@@ -2160,7 +2160,7 @@ export function OutlookMailClient({
                           setMoveMenuOpen(false);
                           handleCreateFolder();
                         }}
-                        className="w-full px-3 py-1.5 text-left text-xs font-semibold text-[#0f6cbd] hover:bg-muted flex items-center gap-2 cursor-pointer"
+                        className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12px] font-semibold text-[#0f6cbd] hover:bg-muted flex items-center gap-2 cursor-pointer"
                       >
                         <FolderPlus className="h-3.5 w-3.5" />
                         Nueva carpeta...
@@ -2382,44 +2382,7 @@ export function OutlookMailClient({
                           </span>
                         ) : null}
                       </button>
-                      <div className="hidden group-hover/fld:flex items-center pr-1 gap-0.5 shrink-0">
-                        <button
-                          type="button"
-                          onClick={(e) => {
-                            e.stopPropagation();
-                            handleCreateFolder(f.path);
-                          }}
-                          className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-[#0f6cbd] cursor-pointer"
-                          title={`Nueva subcarpeta en ${f.label}`}
-                        >
-                          <Plus className="h-3 w-3" />
-                        </button>
-                        {isCustom && (
-                          <>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleRenameFolder(f);
-                              }}
-                              className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground cursor-pointer"
-                              title="Renombrar"
-                            >
-                              <Pencil className="h-3 w-3" />
-                            </button>
-                            <button
-                              type="button"
-                              onClick={(e) => {
-                                e.stopPropagation();
-                                handleDeleteFolder(f);
-                              }}
-                              className="p-0.5 rounded hover:bg-rose-500/10 text-muted-foreground hover:text-rose-500 cursor-pointer"
-                              title="Eliminar carpeta"
-                            >
-                              <Trash2 className="h-3 w-3" />
-                            </button>
-                          </>
-                        )}
+                      <div className="hidden group-hover/fld:flex items-center pr-1 shrink-0">
                         <button
                           type="button"
                           onClick={(e) => {
@@ -2432,10 +2395,10 @@ export function OutlookMailClient({
                               folder: f,
                             });
                           }}
-                          className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground cursor-pointer"
+                          className="p-1 rounded-md hover:bg-background text-muted-foreground hover:text-foreground cursor-pointer"
                           title={`Opciones de ${f.label}`}
                         >
-                          <MoreVertical className="h-3 w-3" />
+                          <MoreVertical className="h-3.5 w-3.5" />
                         </button>
                       </div>
                     </div>
@@ -2705,7 +2668,7 @@ export function OutlookMailClient({
             )}
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border/50">
+          <div className="flex-1 min-h-0 overflow-y-auto overflow-x-hidden divide-y divide-border/50">
             {activeSource.kind === "outbox" ? (
               outboxItems.length === 0 ? (
                 <div className="py-14 px-6 text-center text-muted-foreground">
@@ -2810,7 +2773,7 @@ export function OutlookMailClient({
                       setMsgContextMenu({ x: e.clientX, y: e.clientY, msg });
                     }}
                     className={cn(
-                      "group/row w-full text-left px-2.5 py-2 flex items-start gap-2 relative transition-colors cursor-pointer",
+                      "group/row w-full text-left px-3 py-2.5 flex items-start gap-2.5 relative transition-colors cursor-pointer",
                       isChecked
                         ? "bg-[#0f6cbd]/16"
                         : isSelected
@@ -3100,13 +3063,13 @@ export function OutlookMailClient({
                 </div>
 
                 {groupMenuTarget && (
-                  <div className="absolute right-4 top-10 w-60 rounded-xl border border-border bg-popover shadow-lg py-1 z-30">
+                  <div className="absolute right-4 top-10 w-64 max-h-72 overflow-y-auto rounded-xl border border-border bg-popover text-popover-foreground shadow-[0_12px_36px_rgba(0,0,0,0.22)] dark:shadow-[0_16px_48px_rgba(0,0,0,0.72)] ring-1 ring-black/5 dark:ring-white/10 p-1.5 z-30">
                     {prefs.groups.map((g) => (
                       <button
                         key={g.id}
                         type="button"
                         onClick={() => insertGroupEmails(g.emails)}
-                        className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted cursor-pointer"
+                        className="w-full px-2.5 py-1.5 rounded-lg text-left text-[12px] hover:bg-muted cursor-pointer"
                       >
                         <p className="font-bold truncate">{g.name}</p>
                         <p className="text-[10px] text-muted-foreground truncate">
@@ -3452,10 +3415,10 @@ export function OutlookMailClient({
       {/* Menú contextual de correo (clic derecho) */}
       {msgContextMenu && (
         <div
-          className="fixed z-[90] w-56 rounded-xl border border-border bg-popover shadow-2xl py-1 text-xs"
+          className="fixed z-[90] w-60 rounded-xl border border-border bg-popover text-popover-foreground shadow-[0_12px_36px_rgba(0,0,0,0.22)] dark:shadow-[0_16px_48px_rgba(0,0,0,0.72)] ring-1 ring-black/5 dark:ring-white/10 p-1.5 text-[12px]"
           style={{
-            left: Math.min(msgContextMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 235),
-            top: Math.min(msgContextMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 290),
+            left: Math.max(8, Math.min(msgContextMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 252)),
+            top: Math.max(8, Math.min(msgContextMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 310)),
           }}
           onClick={(e) => e.stopPropagation()}
         >
@@ -3466,7 +3429,7 @@ export function OutlookMailClient({
               setMsgContextMenu(null);
               handleOpenMessage(m);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] cursor-pointer"
           >
             <MailOpen className="h-3.5 w-3.5 text-[#0f6cbd]" /> Abrir correo
           </button>
@@ -3477,7 +3440,7 @@ export function OutlookMailClient({
               setMsgContextMenu(null);
               runMessageAction(m.uid, m.seen ? "markUnread" : "markRead");
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] cursor-pointer"
           >
             <Mail className="h-3.5 w-3.5 text-muted-foreground" />
             {msgContextMenu.msg.seen ? "Marcar como no leído" : "Marcar como leído"}
@@ -3489,7 +3452,7 @@ export function OutlookMailClient({
               setMsgContextMenu(null);
               togglePinMessage(m.folder, m.uid);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] cursor-pointer"
           >
             <Pin className="h-3.5 w-3.5 text-amber-500" />
             {pinnedSet.has(`${msgContextMenu.msg.folder}:${msgContextMenu.msg.uid}`)
@@ -3503,7 +3466,7 @@ export function OutlookMailClient({
               setMsgContextMenu(null);
               runMessageAction(m.uid, m.flagged ? "unflag" : "flag");
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] cursor-pointer"
           >
             <Flag className="h-3.5 w-3.5 text-rose-500" />
             {msgContextMenu.msg.flagged ? "Quitar marca" : "Marcar / Destacar"}
@@ -3516,7 +3479,7 @@ export function OutlookMailClient({
               setMsgContextMenu(null);
               openQuickRuleForMessages([m]);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 font-semibold text-[#0f6cbd] cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] font-semibold text-[#0f6cbd] cursor-pointer"
           >
             <Shield className="h-3.5 w-3.5" /> Crear regla para este correo
           </button>
@@ -3534,7 +3497,7 @@ export function OutlookMailClient({
                 .then(() => runMessageAction(m.uid, "move", { targetRole: "junk" }))
                 .catch(() => {});
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 text-[12px] cursor-pointer"
           >
             <Ban className="h-3.5 w-3.5" /> Bloquear remitente
           </button>
@@ -3545,7 +3508,7 @@ export function OutlookMailClient({
               setMsgContextMenu(null);
               runMessageAction(m.uid, "move", { targetRole: "junk" });
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] cursor-pointer"
           >
             <ShieldAlert className="h-3.5 w-3.5 text-amber-500" /> Mover a No deseado
           </button>
@@ -3557,7 +3520,7 @@ export function OutlookMailClient({
               setMsgContextMenu(null);
               runMessageAction(m.uid, "delete");
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 text-[12px] cursor-pointer"
           >
             <Trash2 className="h-3.5 w-3.5" /> Eliminar
           </button>
@@ -3567,13 +3530,16 @@ export function OutlookMailClient({
       {/* Menú contextual de carpeta / buzón (clic derecho o ⋮) */}
       {folderContextMenu && (
         <div
-          className="fixed z-[90] w-56 rounded-xl border border-border bg-popover shadow-2xl py-1 text-xs"
+          className="fixed z-[90] w-60 rounded-xl border border-border bg-popover text-popover-foreground shadow-[0_12px_36px_rgba(0,0,0,0.22)] dark:shadow-[0_16px_48px_rgba(0,0,0,0.72)] ring-1 ring-black/5 dark:ring-white/10 p-1.5 text-[12px]"
           style={{
-            left: Math.min(folderContextMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 235),
-            top: Math.min(folderContextMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 250),
+            left: Math.max(8, Math.min(folderContextMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 252)),
+            top: Math.max(8, Math.min(folderContextMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 290)),
           }}
           onClick={(e) => e.stopPropagation()}
         >
+          <div className="px-2.5 pt-1 pb-1.5 mb-1 border-b border-border/60 text-[10.5px] font-semibold uppercase tracking-wider text-muted-foreground truncate">
+            {folderContextMenu.folder.label}
+          </div>
           <button
             type="button"
             onClick={() => {
@@ -3581,7 +3547,7 @@ export function OutlookMailClient({
               setFolderContextMenu(null);
               runFolderAction(f, "markAllRead");
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 font-semibold text-foreground cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] font-semibold text-foreground cursor-pointer"
           >
             <MailOpen className="h-3.5 w-3.5 text-[#0f6cbd]" /> Marcar todos como leídos
           </button>
@@ -3592,7 +3558,7 @@ export function OutlookMailClient({
               setFolderContextMenu(null);
               runFolderAction(f, "markAllUnread");
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] cursor-pointer"
           >
             <Mail className="h-3.5 w-3.5 text-muted-foreground" /> Marcar recientes no leídos
           </button>
@@ -3605,7 +3571,7 @@ export function OutlookMailClient({
               loadFolders();
               loadMessages();
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] cursor-pointer"
           >
             <RefreshCw className="h-3.5 w-3.5 text-muted-foreground" /> Actualizar buzón
           </button>
@@ -3617,7 +3583,7 @@ export function OutlookMailClient({
               setFolderContextMenu(null);
               handleCreateFolder(f.path);
             }}
-            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 font-semibold text-[#0f6cbd] cursor-pointer"
+            className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] font-semibold text-[#0f6cbd] cursor-pointer"
           >
             <FolderPlus className="h-3.5 w-3.5" /> Nueva subcarpeta
           </button>
@@ -3630,7 +3596,7 @@ export function OutlookMailClient({
                 setFolderContextMenu(null);
                 runFolderAction(f, "emptyFolder");
               }}
-              className="w-full px-3 py-1.5 text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 cursor-pointer"
+              className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 text-[12px] cursor-pointer"
             >
               <Trash2 className="h-3.5 w-3.5" /> Vaciar carpeta
             </button>
@@ -3644,7 +3610,7 @@ export function OutlookMailClient({
                   setFolderContextMenu(null);
                   handleRenameFolder(f);
                 }}
-                className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-muted flex items-center gap-2 text-[12px] cursor-pointer"
               >
                 <Pencil className="h-3.5 w-3.5 text-muted-foreground" /> Renombrar carpeta
               </button>
@@ -3655,7 +3621,7 @@ export function OutlookMailClient({
                   setFolderContextMenu(null);
                   handleDeleteFolder(f);
                 }}
-                className="w-full px-3 py-1.5 text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 cursor-pointer"
+                className="w-full px-2.5 py-1.5 rounded-lg text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 text-[12px] cursor-pointer"
               >
                 <Trash2 className="h-3.5 w-3.5" /> Eliminar carpeta
               </button>
