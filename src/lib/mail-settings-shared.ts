@@ -38,6 +38,7 @@ export interface MailUserPreferences {
   groups: MailContactGroup[];
   forwarding: MailForwardingConfig;
   typography: MailTypographyConfig;
+  pinnedMessages: string[];
   processedRuleUids: number[];
   updatedAt?: string;
 }
@@ -58,5 +59,6 @@ export const DEFAULT_MAIL_PREFERENCES: MailUserPreferences = {
     signatureHtml: "",
     autoAppendSignature: false,
   },
+  pinnedMessages: [],
   processedRuleUids: [],
 };

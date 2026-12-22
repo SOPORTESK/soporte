@@ -40,6 +40,7 @@ export interface MailUserPreferences {
   groups: MailContactGroup[];
   forwarding: MailForwardingConfig;
   typography: MailTypographyConfig;
+  pinnedMessages: string[];
   processedRuleUids: number[];
   updatedAt?: string;
 }
@@ -60,6 +61,7 @@ export const DEFAULT_MAIL_PREFERENCES: MailUserPreferences = {
     signatureHtml: "",
     autoAppendSignature: false,
   },
+  pinnedMessages: [],
   processedRuleUids: [],
 };
 
@@ -144,12 +146,23 @@ export function sanitizeMailPreferences(
         .slice(0, 300)
     : [];
 
+  const pinnedMessages = Array.isArray(src.pinnedMessages)
+    ? Array.from(
+        new Set(
+          src.pinnedMessages
+            .map((k) => String(k || "").trim())
+            .filter(Boolean)
+        )
+      ).slice(0, 200)
+    : [];
+
   return {
     blockedSenders,
     rules,
     groups,
     forwarding,
     typography,
+    pinnedMessages,
     processedRuleUids,
     updatedAt: src.updatedAt,
   };

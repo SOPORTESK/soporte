@@ -35,14 +35,18 @@ import {
   Mail,
   MailOpen,
   Minus,
+  MoreVertical,
   Paperclip,
   Pencil,
+  Pin,
   Plus,
   RefreshCw,
   Reply,
   ReplyAll,
+  RotateCcw,
   Search,
   Send,
+  SendHorizontal,
   Settings2,
   Shield,
   ShieldAlert,
@@ -121,8 +125,24 @@ interface PstFolderItem {
   unreadCount: number;
 }
 
+interface OutboxItem {
+  id: string;
+  to: string;
+  cc: string;
+  bcc: string;
+  subject: string;
+  text: string;
+  html: string;
+  inReplyTo?: string;
+  references?: string;
+  status: "sending" | "error";
+  error?: string;
+  createdAt: string;
+}
+
 type ActiveSource =
   | { kind: "imap"; folder: string }
+  | { kind: "outbox" }
   | { kind: "pst"; pstPath: string; pstName: string; folderPath: string; folderName: string }
   | { kind: "local"; source: "all" | "eml" };
 
@@ -375,6 +395,101 @@ export function OutlookMailClient({
   const [pstErrorMap, setPstErrorMap] = useState<Record<string, string>>({});
   const [localMailCount, setLocalMailCount] = useState(0);
   const localDirInputRef = useRef<HTMLInputElement | null>(null);
+  const currentInboxUidsRef = useRef<Set<number>>(new Set());
+
+  // Bandeja de salida (Outbox) persistida localmente
+  const outboxStorageKey = `sekunet_mail_outbox_${agentEmail.toLowerCase()}`;
+  const [outboxItems, setOutboxItems] = useState<OutboxItem[]>([]);
+  const [selectedOutboxId, setSelectedOutboxId] = useState<string | null>(null);
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(outboxStorageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (Array.isArray(parsed)) setOutboxItems(parsed);
+      }
+    } catch {}
+  }, [outboxStorageKey]);
+
+  const persistOutbox = useCallback(
+    (next: OutboxItem[]) => {
+      setOutboxItems(next);
+      try {
+        localStorage.setItem(outboxStorageKey, JSON.stringify(next));
+      } catch {}
+    },
+    [outboxStorageKey]
+  );
+
+  // Mensajes fijados al inicio
+  const pinnedSet = useMemo(
+    () => new Set(prefs.pinnedMessages || []),
+    [prefs.pinnedMessages]
+  );
+
+  const togglePinMessage = async (folder: string, uid: number) => {
+    const key = `${folder}:${uid}`;
+    const exists = pinnedSet.has(key);
+    const nextPinned = exists
+      ? (prefs.pinnedMessages || []).filter((k) => k !== key)
+      : [key, ...(prefs.pinnedMessages || [])];
+    try {
+      await savePreferences({ ...prefs, pinnedMessages: nextPinned });
+      toast.success(exists ? "Mensaje desfijado" : "Mensaje fijado al inicio");
+    } catch {
+      toast.error("No se pudo actualizar el estado de fijado.");
+    }
+  };
+
+  // Acciones de buzón (Marcar todos como leídos, vaciar carpeta, etc.)
+  const runFolderAction = async (
+    folder: MailFolderItem,
+    action: "markAllRead" | "markAllUnread" | "emptyFolder"
+  ) => {
+    if (action === "emptyFolder") {
+      const confirmText =
+        folder.role === "trash" || folder.role === "junk"
+          ? `¿Eliminar definitivamente todos los mensajes de "${folder.label}"?`
+          : `¿Mover todos los mensajes de "${folder.label}" a Elementos eliminados?`;
+      if (!confirm(confirmText)) return;
+    }
+    try {
+      const res = await fetch("/api/mail/folders/actions", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ folder: folder.path, action }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data?.error || "No se pudo ejecutar la acción en el buzón.");
+        return;
+      }
+      if (action === "markAllRead") {
+        toast.success(`${data.affected || 0} mensaje(s) marcados como leídos`);
+        if (activeSource.kind === "imap" && activeSource.folder === folder.path) {
+          setMessages((prev) => prev.map((m) => ({ ...m, seen: true })));
+        }
+      } else if (action === "markAllUnread") {
+        toast.success(`${data.affected || 0} mensaje(s) marcados como no leídos`);
+        if (activeSource.kind === "imap" && activeSource.folder === folder.path) {
+          setMessages((prev) => prev.map((m) => ({ ...m, seen: false })));
+        }
+      } else if (action === "emptyFolder") {
+        toast.success(`Carpeta "${folder.label}" vaciada (${data.affected || 0} mensajes)`);
+        if (activeSource.kind === "imap" && activeSource.folder === folder.path) {
+          setMessages([]);
+          setTotalMessages(0);
+          setSelectedUid(null);
+          setSelectedKey(null);
+          setSelectedDetail(null);
+        }
+      }
+      loadFolders();
+    } catch {
+      toast.error("Error de red al ejecutar la acción.");
+    }
+  };
 
   // Redactor enriquecido
   const [compose, setCompose] = useState<ComposeState | null>(null);
@@ -394,10 +509,21 @@ export function OutlookMailClient({
   );
 
   // ── Descubrir .pst locales automáticamente (Electron) + IndexedDB count ──
+  const filterHistoricalLocal = useCallback((rows: LocalCachedMail[]) => {
+    const liveInboxUids = currentInboxUidsRef.current;
+    return rows.filter((m) => {
+      if (m.source === "eml") return true;
+      if (String(m.folder || "").toUpperCase() === "INBOX" && liveInboxUids.has(m.uid)) {
+        return false;
+      }
+      return true;
+    });
+  }, []);
+
   const refreshLocalSources = useCallback(async () => {
     try {
       const cached = await getAllLocalMails();
-      setLocalMailCount(cached.length);
+      setLocalMailCount(filterHistoricalLocal(cached).length);
     } catch {}
 
     try {
@@ -409,7 +535,7 @@ export function OutlookMailClient({
         }
       }
     } catch {}
-  }, []);
+  }, [filterHistoricalLocal]);
 
   useEffect(() => {
     refreshLocalSources();
@@ -521,9 +647,12 @@ export function OutlookMailClient({
           return;
         }
         const items: MailMessageSummary[] = Array.isArray(data.messages) ? data.messages : [];
+        if (activeSource.folder.toUpperCase() === "INBOX" && !searchQuery) {
+          currentInboxUidsRef.current = new Set(items.map((m) => m.uid));
+        }
         setMessages(items);
         setTotalMessages(Number(data.total) || 0);
-        // Guardar copia ligera en IndexedDB local automáticamente
+        // Archivar copia ligera en almacenamiento local para consultas fuera de bandeja
         if (items.length > 0 && !searchQuery) {
           saveLocalMails(
             items.map((m) => ({
@@ -544,6 +673,11 @@ export function OutlookMailClient({
             }))
           ).then(() => refreshLocalSources());
         }
+      } else if (activeSource.kind === "outbox") {
+        setMessages([]);
+        setTotalMessages(outboxItems.length);
+        setMessagesLoading(false);
+        return;
       } else if (activeSource.kind === "pst") {
         const api = (window as any).electronAPI;
         const res = await api.mailLocalPstMessages({
@@ -576,10 +710,12 @@ export function OutlookMailClient({
         setMessages(rows);
         setTotalMessages(Number(res?.total) || rows.length);
       } else if (activeSource.kind === "local") {
-        const found = await searchLocalMails(
+        const rawFound = await searchLocalMails(
           searchQuery,
           activeSource.source === "eml" ? "eml" : undefined
         );
+        const found =
+          activeSource.source === "all" ? filterHistoricalLocal(rawFound) : rawFound;
         const start = (page - 1) * limit;
         const slice = found.slice(start, start + limit);
         setMessages(
@@ -1390,51 +1526,149 @@ export function OutlookMailClient({
     }
     const html = editorRef.current?.innerHTML || "";
     const text = editorRef.current?.innerText || "";
+    const filesCopy = [...compose.files];
+    const outboxId = `out-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const newItem: OutboxItem = {
+      id: outboxId,
+      to: compose.to.trim(),
+      cc: compose.cc.trim(),
+      bcc: compose.bcc.trim(),
+      subject: compose.subject.trim() || "(Sin asunto)",
+      text,
+      html,
+      inReplyTo: compose.inReplyTo,
+      references: compose.references,
+      status: "sending",
+      createdAt: new Date().toISOString(),
+    };
+
+    const updatedQueue = [newItem, ...outboxItems];
+    persistOutbox(updatedQueue);
     setSending(true);
+    setCompose(null);
+
     try {
       let res: Response;
-      if (compose.files.length > 0) {
+      if (filesCopy.length > 0) {
         const form = new FormData();
-        form.append("to", compose.to.trim());
-        if (compose.cc.trim()) form.append("cc", compose.cc.trim());
-        if (compose.bcc.trim()) form.append("bcc", compose.bcc.trim());
-        form.append("subject", compose.subject.trim());
-        form.append("text", text);
-        form.append("html", html);
-        if (compose.inReplyTo) form.append("inReplyTo", compose.inReplyTo);
-        if (compose.references) form.append("references", compose.references);
-        compose.files.forEach((f) => form.append("attachments", f));
+        form.append("to", newItem.to);
+        if (newItem.cc) form.append("cc", newItem.cc);
+        if (newItem.bcc) form.append("bcc", newItem.bcc);
+        form.append("subject", newItem.subject);
+        form.append("text", newItem.text);
+        form.append("html", newItem.html);
+        if (newItem.inReplyTo) form.append("inReplyTo", newItem.inReplyTo);
+        if (newItem.references) form.append("references", newItem.references);
+        filesCopy.forEach((f) => form.append("attachments", f));
         res = await fetch("/api/mail/send", { method: "POST", body: form });
       } else {
         res = await fetch("/api/mail/send", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
-            to: compose.to.trim(),
-            cc: compose.cc.trim(),
-            bcc: compose.bcc.trim(),
-            subject: compose.subject.trim(),
-            text,
-            html,
-            inReplyTo: compose.inReplyTo,
-            references: compose.references,
+            to: newItem.to,
+            cc: newItem.cc,
+            bcc: newItem.bcc,
+            subject: newItem.subject,
+            text: newItem.text,
+            html: newItem.html,
+            inReplyTo: newItem.inReplyTo,
+            references: newItem.references,
           }),
         });
       }
       const data = await res.json();
       if (!res.ok) {
-        toast.error(data?.error || "No se pudo enviar el correo.");
+        const errMsg = data?.error || "No se pudo enviar el correo.";
+        persistOutbox(
+          updatedQueue.map((it) =>
+            it.id === outboxId ? { ...it, status: "error", error: errMsg } : it
+          )
+        );
+        toast.error(`Retenido en Bandeja de salida: ${errMsg}`);
         return;
       }
+      persistOutbox(updatedQueue.filter((it) => it.id !== outboxId));
       toast.success("Correo enviado");
-      setCompose(null);
       loadFolders();
       if (activeFolderObj?.role === "sent") loadMessages();
     } catch {
-      toast.error("Error de red al enviar el correo.");
+      persistOutbox(
+        updatedQueue.map((it) =>
+          it.id === outboxId
+            ? { ...it, status: "error", error: "Sin conexión al servidor de correo." }
+            : it
+        )
+      );
+      toast.error("Sin conexión. Mensaje retenido en Bandeja de salida.");
     } finally {
       setSending(false);
     }
+  };
+
+  const retryOutboxItem = async (item: OutboxItem) => {
+    persistOutbox(
+      outboxItems.map((it) =>
+        it.id === item.id ? { ...it, status: "sending", error: undefined } : it
+      )
+    );
+    try {
+      const res = await fetch("/api/mail/send", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          to: item.to,
+          cc: item.cc,
+          bcc: item.bcc,
+          subject: item.subject,
+          text: item.text,
+          html: item.html,
+          inReplyTo: item.inReplyTo,
+          references: item.references,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        const errMsg = data?.error || "No se pudo reenviar.";
+        persistOutbox(
+          outboxItems.map((it) =>
+            it.id === item.id ? { ...it, status: "error", error: errMsg } : it
+          )
+        );
+        toast.error(errMsg);
+        return;
+      }
+      persistOutbox(outboxItems.filter((it) => it.id !== item.id));
+      if (selectedOutboxId === item.id) setSelectedOutboxId(null);
+      toast.success("Correo enviado correctamente");
+      loadFolders();
+    } catch {
+      persistOutbox(
+        outboxItems.map((it) =>
+          it.id === item.id
+            ? { ...it, status: "error", error: "Error de conexión al reintentar." }
+            : it
+        )
+      );
+      toast.error("Error de red al reintentar envío.");
+    }
+  };
+
+  const editOutboxItem = (item: OutboxItem) => {
+    persistOutbox(outboxItems.filter((it) => it.id !== item.id));
+    setSelectedOutboxId(null);
+    setCompose({
+      mode: "new",
+      to: item.to,
+      cc: item.cc,
+      bcc: item.bcc,
+      showCcBcc: Boolean(item.cc || item.bcc),
+      subject: item.subject,
+      initialHtml: item.html || item.text.replace(/\n/g, "<br/>"),
+      inReplyTo: item.inReplyTo,
+      references: item.references,
+      files: [],
+    });
   };
 
   const handleSaveDraft = async () => {
@@ -1471,14 +1705,26 @@ export function OutlookMailClient({
     }
   };
 
+  const sortedMessages = useMemo(() => {
+    if (activeSource.kind !== "imap") return messages;
+    return [...messages].sort((a, b) => {
+      const aPin = pinnedSet.has(`${a.folder}:${a.uid}`) ? 1 : 0;
+      const bPin = pinnedSet.has(`${b.folder}:${b.uid}`) ? 1 : 0;
+      if (aPin !== bPin) return bPin - aPin;
+      return b.uid - a.uid;
+    });
+  }, [messages, activeSource, pinnedSet]);
+
   const currentListTitle =
     activeSource.kind === "imap"
       ? activeFolderObj?.label || activeSource.folder
+      : activeSource.kind === "outbox"
+      ? "Bandeja de salida"
       : activeSource.kind === "pst"
       ? `${activeSource.folderName || activeSource.pstName}`
       : activeSource.source === "eml"
-      ? "Carpeta local (.eml)"
-      : "Memoria local (caché)";
+      ? "Archivo .eml"
+      : "Archivo histórico";
 
   const totalPages = Math.max(1, Math.ceil(totalMessages / limit));
   const showDetailOnMobile = Boolean(selectedKey || compose);
@@ -2002,8 +2248,8 @@ export function OutlookMailClient({
                   const isCustom = f.role === "custom";
                   const isCollapsed = collapsedFolders.has(f.path);
                   return (
+                    <React.Fragment key={f.path}>
                     <div
-                      key={f.path}
                       onContextMenu={(e) => {
                         e.preventDefault();
                         e.stopPropagation();
@@ -2110,24 +2356,86 @@ export function OutlookMailClient({
                             </button>
                           </>
                         )}
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            const rect = (e.currentTarget as HTMLElement).getBoundingClientRect();
+                            setMsgContextMenu(null);
+                            setFolderContextMenu({
+                              x: rect.right + 4,
+                              y: rect.top,
+                              folder: f,
+                            });
+                          }}
+                          className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground cursor-pointer"
+                          title={`Opciones de ${f.label}`}
+                        >
+                          <MoreVertical className="h-3 w-3" />
+                        </button>
                       </div>
                     </div>
+                    {f.role === "drafts" && (
+                      <div
+                        className={cn(
+                          "flex items-center rounded-lg transition-colors",
+                          activeSource.kind === "outbox"
+                            ? "bg-[#0f6cbd]/14"
+                            : "hover:bg-muted/70"
+                        )}
+                      >
+                        <span className="w-3.5 shrink-0" />
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setActiveSource({ kind: "outbox" });
+                            setSelectedUid(null);
+                            setSelectedKey(null);
+                            setSelectedDetail(null);
+                            setSelectedOutboxId(null);
+                            setCompose(null);
+                          }}
+                          className={cn(
+                            "flex-1 min-w-0 flex items-center gap-2 pr-2 py-1.5 text-[12.5px] cursor-pointer",
+                            activeSource.kind === "outbox"
+                              ? "text-[#0f6cbd] font-semibold"
+                              : "text-foreground/85"
+                          )}
+                        >
+                          <SendHorizontal
+                            className={cn(
+                              "h-3.5 w-3.5 shrink-0",
+                              activeSource.kind === "outbox"
+                                ? "text-[#0f6cbd]"
+                                : "text-muted-foreground"
+                            )}
+                          />
+                          <span className="truncate flex-1 text-left">Bandeja de salida</span>
+                          {outboxItems.length > 0 && (
+                            <span className="text-[10.5px] font-bold text-amber-500 tabular-nums">
+                              {outboxItems.length}
+                            </span>
+                          )}
+                        </button>
+                      </div>
+                    )}
+                    </React.Fragment>
                   );
                 })}
               </nav>
             </div>
 
-            {/* Archivos locales (.pst en disco + Caché IndexedDB + .eml) */}
+            {/* Archivo histórico local (.pst en disco + copias fuera de bandeja + .eml) */}
             <div className="border-t border-border/60 pt-3">
               <div className="px-2 pb-1.5 flex items-center justify-between gap-1">
-                <p className="text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground">
-                  Archivos locales
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground">
+                  Archivo local
                 </p>
                 <button
                   type="button"
                   onClick={() => localDirInputRef.current?.click()}
                   className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-[#0f6cbd] cursor-pointer"
-                  title="Cargar carpeta local (.eml)"
+                  title="Importar carpeta .eml"
                 >
                   <Upload className="h-3.5 w-3.5" />
                 </button>
@@ -2162,9 +2470,10 @@ export function OutlookMailClient({
                       ? "bg-[#0f6cbd]/12 text-[#0f6cbd] font-semibold"
                       : "text-foreground/80 hover:bg-muted/70"
                   )}
+                  title="Correos archivados localmente fuera de Bandeja de entrada"
                 >
                   <Database className="h-3.5 w-3.5 shrink-0 text-sky-500" />
-                  <span className="truncate flex-1 text-left">Memoria local</span>
+                  <span className="truncate flex-1 text-left">Archivo histórico</span>
                   <span className="text-[10px] text-muted-foreground tabular-nums">
                     {localMailCount}
                   </span>
@@ -2188,7 +2497,7 @@ export function OutlookMailClient({
                   )}
                 >
                   <Folder className="h-3.5 w-3.5 shrink-0 text-amber-500" />
-                  <span className="truncate flex-1 text-left">Copias .eml</span>
+                  <span className="truncate flex-1 text-left">Archivo .eml</span>
                 </button>
 
                 {pstFiles.map((pst) => {
@@ -2333,21 +2642,94 @@ export function OutlookMailClient({
           </div>
 
           <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border/50">
-            {messagesLoading ? (
+            {activeSource.kind === "outbox" ? (
+              outboxItems.length === 0 ? (
+                <div className="py-14 px-6 text-center text-muted-foreground">
+                  <SendHorizontal className="h-8 w-8 mx-auto mb-2 opacity-30" />
+                  <p className="text-sm font-medium">Bandeja de salida vacía</p>
+                  <p className="text-xs mt-1 opacity-75">
+                    Los correos en envío o pendientes aparecerán aquí.
+                  </p>
+                </div>
+              ) : (
+                outboxItems.map((item) => (
+                  <div
+                    key={item.id}
+                    onClick={() => setSelectedOutboxId(item.id)}
+                    className={cn(
+                      "px-3 py-2.5 border-b border-border/50 cursor-pointer transition-colors space-y-1",
+                      selectedOutboxId === item.id ? "bg-[#0f6cbd]/12" : "hover:bg-muted/50"
+                    )}
+                  >
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-xs font-semibold truncate">Para: {item.to}</span>
+                      <span
+                        className={cn(
+                          "text-[10px] font-bold px-1.5 py-0.5 rounded shrink-0",
+                          item.status === "sending"
+                            ? "bg-sky-500/15 text-sky-500"
+                            : "bg-rose-500/15 text-rose-500"
+                        )}
+                      >
+                        {item.status === "sending" ? "Enviando..." : "Error"}
+                      </span>
+                    </div>
+                    <p className="text-xs truncate text-foreground/85">{item.subject}</p>
+                    {item.error && (
+                      <p className="text-[10.5px] text-rose-500 truncate">{item.error}</p>
+                    )}
+                    <div className="flex items-center gap-1.5 pt-1">
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          retryOutboxItem(item);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#0f6cbd] text-white text-[10.5px] font-semibold cursor-pointer"
+                      >
+                        <RotateCcw className="h-3 w-3" /> Reintentar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          editOutboxItem(item);
+                        }}
+                        className="inline-flex items-center gap-1 px-2 py-0.5 rounded border border-border bg-background hover:bg-muted text-[10.5px] font-semibold cursor-pointer"
+                      >
+                        Editar
+                      </button>
+                      <button
+                        type="button"
+                        onClick={(e) => {
+                          e.stopPropagation();
+                          persistOutbox(outboxItems.filter((x) => x.id !== item.id));
+                        }}
+                        className="p-0.5 rounded hover:bg-rose-500/10 text-muted-foreground hover:text-rose-500 cursor-pointer ml-auto"
+                        title="Descartar"
+                      >
+                        <Trash2 className="h-3 w-3" />
+                      </button>
+                    </div>
+                  </div>
+                ))
+              )
+            ) : messagesLoading ? (
               <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin text-[#0f6cbd]" />
                 Cargando mensajes...
               </div>
-            ) : messages.length === 0 ? (
+            ) : sortedMessages.length === 0 ? (
               <div className="py-14 px-6 text-center text-muted-foreground">
                 <MailOpen className="h-8 w-8 mx-auto mb-2 opacity-30" />
-                <p className="text-sm font-medium">Sin correos en esta vista</p>
+                <p className="text-sm font-medium">Sin mensajes en esta carpeta</p>
               </div>
             ) : (
-              messages.map((msg) => {
+              sortedMessages.map((msg) => {
                 const key = `${msg.folder}:${msg.uid}`;
                 const isSelected = selectedKey === key && !compose;
                 const isChecked = selectedUids.has(msg.uid);
+                const isPinned = pinnedSet.has(key);
                 const senderLabel =
                   activeFolderObj?.role === "sent"
                     ? `Para: ${formatAddrPrimary(msg.to)}`
@@ -2369,8 +2751,10 @@ export function OutlookMailClient({
                         ? "bg-[#0f6cbd]/16"
                         : isSelected
                         ? "bg-[#0f6cbd]/12"
+                        : isPinned
+                        ? "bg-amber-500/[0.06] hover:bg-amber-500/[0.1]"
                         : "hover:bg-muted/50",
-                      !msg.seen && !isSelected && !isChecked && "bg-[#0f6cbd]/[0.03]"
+                      !msg.seen && !isSelected && !isChecked && !isPinned && "bg-[#0f6cbd]/[0.03]"
                     )}
                   >
                     {!msg.seen && (
@@ -2457,6 +2841,24 @@ export function OutlookMailClient({
                         )}
                         {msg.flagged && (
                           <Flag className="h-3 w-3 fill-rose-500 text-rose-500 shrink-0" />
+                        )}
+                        {activeSource.kind === "imap" && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              togglePinMessage(msg.folder, msg.uid);
+                            }}
+                            className={cn(
+                              "p-0.5 rounded hover:bg-background cursor-pointer shrink-0",
+                              isPinned
+                                ? "inline-flex text-amber-500"
+                                : "hidden group-hover/row:inline-flex text-muted-foreground hover:text-amber-500"
+                            )}
+                            title={isPinned ? "Desfijar mensaje" : "Fijar al inicio"}
+                          >
+                            <Pin className={cn("h-3 w-3", isPinned && "fill-amber-500")} />
+                          </button>
                         )}
                         {activeSource.kind === "imap" && (
                           <button
@@ -2862,15 +3264,42 @@ export function OutlookMailClient({
 
                   <div className="flex items-center gap-1 shrink-0 flex-wrap">
                     {activeSource.kind === "imap" && (
-                      <button
-                        type="button"
-                        onClick={() => openQuickRuleForMessages([selectedDetail])}
-                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0f6cbd]/30 bg-[#0f6cbd]/10 hover:bg-[#0f6cbd]/18 text-[#0f6cbd] text-xs font-semibold cursor-pointer"
-                        title="Crear regla para este correo"
-                      >
-                        <Shield className="h-3.5 w-3.5" />
-                        <span className="hidden sm:inline">Regla</span>
-                      </button>
+                      <>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            togglePinMessage(selectedDetail.folder, selectedDetail.uid)
+                          }
+                          className={cn(
+                            "inline-flex items-center gap-1 px-2 py-1.5 rounded-lg border text-xs font-semibold cursor-pointer",
+                            pinnedSet.has(`${selectedDetail.folder}:${selectedDetail.uid}`)
+                              ? "border-amber-500/40 bg-amber-500/12 text-amber-500"
+                              : "border-border hover:bg-muted text-muted-foreground hover:text-foreground"
+                          )}
+                          title={
+                            pinnedSet.has(`${selectedDetail.folder}:${selectedDetail.uid}`)
+                              ? "Desfijar mensaje"
+                              : "Fijar al inicio de la bandeja"
+                          }
+                        >
+                          <Pin
+                            className={cn(
+                              "h-3.5 w-3.5",
+                              pinnedSet.has(`${selectedDetail.folder}:${selectedDetail.uid}`) &&
+                                "fill-amber-500"
+                            )}
+                          />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => openQuickRuleForMessages([selectedDetail])}
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0f6cbd]/30 bg-[#0f6cbd]/10 hover:bg-[#0f6cbd]/18 text-[#0f6cbd] text-xs font-semibold cursor-pointer"
+                          title="Crear regla para este correo"
+                        >
+                          <Shield className="h-3.5 w-3.5" />
+                          <span className="hidden sm:inline">Regla</span>
+                        </button>
+                      </>
                     )}
                     <button
                       type="button"
@@ -2994,6 +3423,20 @@ export function OutlookMailClient({
             onClick={() => {
               const m = msgContextMenu.msg;
               setMsgContextMenu(null);
+              togglePinMessage(m.folder, m.uid);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+          >
+            <Pin className="h-3.5 w-3.5 text-amber-500" />
+            {pinnedSet.has(`${msgContextMenu.msg.folder}:${msgContextMenu.msg.uid}`)
+              ? "Desfijar mensaje"
+              : "Fijar al inicio"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const m = msgContextMenu.msg;
+              setMsgContextMenu(null);
               runMessageAction(m.uid, m.flagged ? "unflag" : "flag");
             }}
             className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
@@ -3057,16 +3500,52 @@ export function OutlookMailClient({
         </div>
       )}
 
-      {/* Menú contextual de carpeta / buzón (clic derecho) */}
+      {/* Menú contextual de carpeta / buzón (clic derecho o ⋮) */}
       {folderContextMenu && (
         <div
-          className="fixed z-[90] w-52 rounded-xl border border-border bg-popover shadow-2xl py-1 text-xs"
+          className="fixed z-[90] w-56 rounded-xl border border-border bg-popover shadow-2xl py-1 text-xs"
           style={{
-            left: Math.min(folderContextMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 220),
-            top: Math.min(folderContextMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 150),
+            left: Math.min(folderContextMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 235),
+            top: Math.min(folderContextMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 250),
           }}
           onClick={(e) => e.stopPropagation()}
         >
+          <button
+            type="button"
+            onClick={() => {
+              const f = folderContextMenu.folder;
+              setFolderContextMenu(null);
+              runFolderAction(f, "markAllRead");
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 font-semibold text-foreground cursor-pointer"
+          >
+            <MailOpen className="h-3.5 w-3.5 text-[#0f6cbd]" /> Marcar todos como leídos
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const f = folderContextMenu.folder;
+              setFolderContextMenu(null);
+              runFolderAction(f, "markAllUnread");
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+          >
+            <Mail className="h-3.5 w-3.5 text-muted-foreground" /> Marcar recientes no leídos
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const f = folderContextMenu.folder;
+              setFolderContextMenu(null);
+              setActiveSource({ kind: "imap", folder: f.path });
+              loadFolders();
+              loadMessages();
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+          >
+            <RefreshCw className="h-3.5 w-3.5 text-muted-foreground" /> Actualizar buzón
+          </button>
+          <div className="my-1 border-t border-border/60" />
           <button
             type="button"
             onClick={() => {
@@ -3076,8 +3555,22 @@ export function OutlookMailClient({
             }}
             className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 font-semibold text-[#0f6cbd] cursor-pointer"
           >
-            <FolderPlus className="h-3.5 w-3.5" /> Nueva subcarpeta aquí
+            <FolderPlus className="h-3.5 w-3.5" /> Nueva subcarpeta
           </button>
+          {(folderContextMenu.folder.role === "trash" ||
+            folderContextMenu.folder.role === "junk") && (
+            <button
+              type="button"
+              onClick={() => {
+                const f = folderContextMenu.folder;
+                setFolderContextMenu(null);
+                runFolderAction(f, "emptyFolder");
+              }}
+              className="w-full px-3 py-1.5 text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 cursor-pointer"
+            >
+              <Trash2 className="h-3.5 w-3.5" /> Vaciar carpeta
+            </button>
+          )}
           {folderContextMenu.folder.role === "custom" && (
             <>
               <button
