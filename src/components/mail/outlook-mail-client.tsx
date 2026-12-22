@@ -9,6 +9,7 @@ import {
   ArrowLeft,
   Ban,
   Bold,
+  Check,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
@@ -33,6 +34,7 @@ import {
   LogOut,
   Mail,
   MailOpen,
+  Minus,
   Paperclip,
   Pencil,
   Plus,
@@ -62,6 +64,7 @@ import type {
 } from "@/lib/mail-client";
 import {
   DEFAULT_MAIL_PREFERENCES,
+  type MailRule,
   type MailUserPreferences,
 } from "@/lib/mail-settings-shared";
 import {
@@ -72,6 +75,10 @@ import {
   type LocalCachedMail,
 } from "@/lib/mail-local-cache";
 import { MailSettingsModal } from "@/components/mail/mail-settings-modal";
+import {
+  QuickRuleModal,
+  type QuickRuleSeedEmail,
+} from "@/components/mail/quick-rule-modal";
 
 interface OutlookMailClientProps {
   agentEmail: string;
@@ -321,6 +328,45 @@ export function OutlookMailClient({
   const [detailLoading, setDetailLoading] = useState(false);
   const [actionBusy, setActionBusy] = useState(false);
   const [moveMenuOpen, setMoveMenuOpen] = useState(false);
+
+  // Selección individual / masiva + Reglas rápidas/grupales + Menús contextuales + Árbol de carpetas
+  const [selectedUids, setSelectedUids] = useState<Set<number>>(new Set());
+  const [quickRuleSeeds, setQuickRuleSeeds] = useState<QuickRuleSeedEmail[] | null>(null);
+  const [collapsedFolders, setCollapsedFolders] = useState<Set<string>>(new Set());
+  const [msgContextMenu, setMsgContextMenu] = useState<{
+    x: number;
+    y: number;
+    msg: MailMessageSummary;
+  } | null>(null);
+  const [folderContextMenu, setFolderContextMenu] = useState<{
+    x: number;
+    y: number;
+    folder: MailFolderItem;
+  } | null>(null);
+
+  useEffect(() => {
+    setSelectedUids(new Set());
+  }, [activeSource, page, filter, searchQuery]);
+
+  useEffect(() => {
+    const closeMenus = () => {
+      setMsgContextMenu(null);
+      setFolderContextMenu(null);
+    };
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") {
+        closeMenus();
+        setMoveMenuOpen(false);
+        setGroupMenuTarget(null);
+      }
+    };
+    window.addEventListener("click", closeMenus);
+    window.addEventListener("keydown", onKey);
+    return () => {
+      window.removeEventListener("click", closeMenus);
+      window.removeEventListener("keydown", onKey);
+    };
+  }, []);
 
   // Archivos locales (.pst en Electron + IndexedDB .eml)
   const [pstFiles, setPstFiles] = useState<DiscoveredPstFile[]>([]);
@@ -808,25 +854,254 @@ export function OutlookMailClient({
     setPage(1);
   };
 
-  // ── Crear / Renombrar / Eliminar carpetas IMAP ──
-  const handleCreateFolder = async () => {
-    const name = prompt("Nombre de la nueva carpeta:");
-    if (!name || !name.trim()) return;
+  // ── Crear / Renombrar / Eliminar carpetas IMAP (soporta subcarpetas en cada buzón) ──
+  const createFolderApi = async (
+    name: string,
+    parentPath?: string
+  ): Promise<string | null> => {
     try {
       const res = await fetch("/api/mail/folders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ name: name.trim() }),
+        body: JSON.stringify({
+          name: name.trim(),
+          ...(parentPath ? { parentPath } : {}),
+        }),
       });
       const data = await res.json();
       if (!res.ok) {
         toast.error(data?.error || "No se pudo crear la carpeta.");
-        return;
+        return null;
       }
-      toast.success(`Carpeta "${name.trim()}" creada`);
-      loadFolders();
+      toast.success(
+        parentPath
+          ? `Subcarpeta "${name.trim()}" creada`
+          : `Carpeta "${name.trim()}" creada`
+      );
+      await loadFolders();
+      return String(data.path || "");
     } catch {
       toast.error("Error de red al crear carpeta.");
+      return null;
+    }
+  };
+
+  const handleCreateFolder = async (parentPath?: string) => {
+    const promptLabel = parentPath
+      ? `Nombre de la nueva subcarpeta dentro de "${parentPath}":`
+      : "Nombre de la nueva carpeta:";
+    const name = prompt(promptLabel);
+    if (!name || !name.trim()) return;
+    await createFolderApi(name.trim(), parentPath);
+  };
+
+  const folderTreeRows = useMemo(() => {
+    type FolderNode = { folder: MailFolderItem; depth: number; hasChildren: boolean };
+    const byPath = new Map(folders.map((f) => [f.path, f]));
+    const childrenMap = new Map<string, MailFolderItem[]>();
+    const roots: MailFolderItem[] = [];
+
+    for (const f of folders) {
+      const delim = f.delimiter || ".";
+      let parentPath: string | null = null;
+      const lastIdx = f.path.lastIndexOf(delim);
+      if (lastIdx > 0) {
+        const candidate = f.path.slice(0, lastIdx);
+        if (byPath.has(candidate)) parentPath = candidate;
+      }
+      if (parentPath) {
+        const arr = childrenMap.get(parentPath) || [];
+        arr.push(f);
+        childrenMap.set(parentPath, arr);
+      } else {
+        roots.push(f);
+      }
+    }
+
+    const out: FolderNode[] = [];
+    const walk = (list: MailFolderItem[], depth: number) => {
+      for (const item of list) {
+        const kids = childrenMap.get(item.path) || [];
+        out.push({ folder: item, depth, hasChildren: kids.length > 0 });
+        if (kids.length > 0 && !collapsedFolders.has(item.path)) {
+          walk(
+            [...kids].sort((a, b) => a.label.localeCompare(b.label)),
+            depth + 1
+          );
+        }
+      }
+    };
+    walk(roots, 0);
+    return out;
+  }, [folders, collapsedFolders]);
+
+  const toggleSelectUid = (uid: number, e?: React.MouseEvent) => {
+    if (e) e.stopPropagation();
+    setSelectedUids((prev) => {
+      const next = new Set(prev);
+      if (next.has(uid)) next.delete(uid);
+      else next.add(uid);
+      return next;
+    });
+  };
+
+  const allVisibleSelected =
+    messages.length > 0 && messages.every((m) => selectedUids.has(m.uid));
+  const someVisibleSelected =
+    selectedUids.size > 0 && !allVisibleSelected;
+
+  const toggleSelectAllVisible = () => {
+    if (allVisibleSelected) {
+      setSelectedUids(new Set());
+    } else {
+      setSelectedUids(new Set(messages.map((m) => m.uid)));
+    }
+  };
+
+  const runBulkAction = async (
+    action: "markRead" | "markUnread" | "flag" | "unflag" | "move" | "delete",
+    extra?: { targetFolder?: string; targetRole?: MailFolderRole },
+    overrideUids?: number[]
+  ) => {
+    if (activeSource.kind !== "imap") return;
+    const uids = overrideUids ?? Array.from(selectedUids);
+    if (uids.length === 0) return;
+
+    setActionBusy(true);
+    setMoveMenuOpen(false);
+    try {
+      const res = await fetch("/api/mail/messages/bulk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          folder: activeSource.folder,
+          uids,
+          action,
+          ...extra,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        toast.error(data?.error || "No se pudo completar la acción masiva.");
+        return;
+      }
+
+      const uidSet = new Set(uids);
+      if (action === "markRead" || action === "markUnread") {
+        const seenVal = action === "markRead";
+        setMessages((prev) =>
+          prev.map((m) => (uidSet.has(m.uid) ? { ...m, seen: seenVal } : m))
+        );
+        if (selectedDetail && uidSet.has(selectedDetail.uid)) {
+          setSelectedDetail({ ...selectedDetail, seen: seenVal });
+        }
+        toast.success(
+          seenVal
+            ? `${uids.length} marcado(s) como leído`
+            : `${uids.length} marcado(s) como no leído`
+        );
+      } else if (action === "flag" || action === "unflag") {
+        const flagVal = action === "flag";
+        setMessages((prev) =>
+          prev.map((m) => (uidSet.has(m.uid) ? { ...m, flagged: flagVal } : m))
+        );
+        if (selectedDetail && uidSet.has(selectedDetail.uid)) {
+          setSelectedDetail({ ...selectedDetail, flagged: flagVal });
+        }
+      } else if (action === "move" || action === "delete") {
+        setMessages((prev) => prev.filter((m) => !uidSet.has(m.uid)));
+        setTotalMessages((prev) => Math.max(0, prev - uids.length));
+        if (selectedUid && uidSet.has(selectedUid)) {
+          setSelectedUid(null);
+          setSelectedKey(null);
+          setSelectedDetail(null);
+        }
+        setSelectedUids(new Set());
+        toast.success(
+          action === "delete"
+            ? data?.action === "deleted_permanently"
+              ? `${uids.length} correo(s) eliminados definitivamente`
+              : `${uids.length} correo(s) movidos a Papelera`
+            : `${uids.length} correo(s) movidos`
+        );
+      }
+      loadFolders();
+    } catch {
+      toast.error("Error de red en la acción masiva.");
+    } finally {
+      setActionBusy(false);
+    }
+  };
+
+  const handleBlockSendersBulk = async () => {
+    const targetMsgs =
+      selectedUids.size > 0
+        ? messages.filter((m) => selectedUids.has(m.uid))
+        : selectedDetail
+        ? [selectedDetail]
+        : [];
+    const addrs = Array.from(
+      new Set(
+        targetMsgs
+          .map((m) => m.from[0]?.address?.toLowerCase())
+          .filter((a): a is string => Boolean(a))
+      )
+    );
+    if (addrs.length === 0) return;
+    if (
+      !confirm(
+        addrs.length === 1
+          ? `¿Bloquear a "${addrs[0]}" y mover a Correo no deseado?`
+          : `¿Bloquear ${addrs.length} remitentes y mover los correos marcados a Correo no deseado?`
+      )
+    ) {
+      return;
+    }
+    const nextPrefs: MailUserPreferences = {
+      ...prefs,
+      blockedSenders: Array.from(new Set([...prefs.blockedSenders, ...addrs])),
+    };
+    try {
+      await savePreferences(nextPrefs);
+      await runBulkAction(
+        "move",
+        { targetRole: "junk" },
+        targetMsgs.map((m) => m.uid)
+      );
+    } catch {
+      toast.error("No se pudo bloquear.");
+    }
+  };
+
+  const openQuickRuleForMessages = (list: MailMessageSummary[]) => {
+    const seeds: QuickRuleSeedEmail[] = list
+      .map((m) => ({
+        uid: m.uid,
+        subject: m.subject || "",
+        fromAddress: m.from[0]?.address || "",
+        fromName: m.from[0]?.name || m.from[0]?.address || "",
+      }))
+      .filter((s) => s.fromAddress || s.subject);
+    if (seeds.length === 0) {
+      toast.error("No hay datos de remitente para crear la regla.");
+      return;
+    }
+    setQuickRuleSeeds(seeds);
+  };
+
+  const handleSaveQuickRules = async (newRules: MailRule[], runNow: boolean) => {
+    const nextPrefs: MailUserPreferences = {
+      ...prefs,
+      rules: [...prefs.rules, ...newRules],
+    };
+    await savePreferences(nextPrefs);
+    toast.success(
+      newRules.length === 1
+        ? "Regla guardada correctamente"
+        : `${newRules.length} reglas grupales guardadas`
+    );
+    if (runNow) {
+      await runRulesNow();
     }
   };
 
@@ -1399,12 +1674,12 @@ export function OutlookMailClient({
   // ── Workspace Outlook Desktop Pro ────────────────────────────────────────
   return (
     <div className="flex-1 min-h-0 flex flex-col bg-background overflow-hidden">
-      {/* Ribbon */}
-      <header className="shrink-0 border-b border-border bg-card px-3 py-2 flex items-center gap-2 flex-wrap">
+      {/* Ribbon compacto estilo Outlook Desktop */}
+      <header className="shrink-0 border-b border-border bg-card px-2.5 py-1.5 flex items-center gap-1.5 flex-wrap">
         <button
           type="button"
           onClick={openComposeNew}
-          className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#0f6cbd] hover:bg-[#115ea3] text-white text-xs font-semibold shadow-xs cursor-pointer shrink-0"
+          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0f6cbd] hover:bg-[#115ea3] text-white text-xs font-semibold shadow-xs cursor-pointer shrink-0"
         >
           <Plus className="h-3.5 w-3.5" />
           Correo nuevo
@@ -1416,123 +1691,189 @@ export function OutlookMailClient({
           className="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border border-border bg-background hover:bg-muted text-xs font-semibold cursor-pointer shrink-0"
           title="Reglas, Bloqueo, Desvío, Grupos y Tipografía"
         >
-          <Shield className="h-3.5 w-3.5 text-[#0f6cbd]" />
-          <span className="hidden md:inline">Reglas y Ajustes</span>
+          <Settings2 className="h-3.5 w-3.5 text-[#0f6cbd]" />
+          <span className="hidden md:inline">Ajustes</span>
         </button>
 
-        {selectedUid && !compose && activeSource.kind === "imap" && (
-          <div className="flex items-center gap-1 flex-wrap">
-            <div className="h-5 w-px bg-border mx-0.5 hidden sm:block" />
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() => runMessageAction(selectedUid, "delete")}
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
-              title="Eliminar"
-            >
-              <Trash2 className="h-3.5 w-3.5 text-rose-500" />
-            </button>
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() => runMessageAction(selectedUid, "move", { targetRole: "junk" })}
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
-              title="Correo no deseado"
-            >
-              <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
-            </button>
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={handleBlockCurrentSender}
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-rose-500/10 text-xs text-rose-600 dark:text-rose-400 cursor-pointer"
-              title="Bloquear remitente"
-            >
-              <Ban className="h-3.5 w-3.5" />
-              <span className="hidden xl:inline">Bloquear</span>
-            </button>
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() => runMessageAction(selectedUid, "move", { targetRole: "archive" })}
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
-              title="Archivar"
-            >
-              <Archive className="h-3.5 w-3.5 text-sky-500" />
-            </button>
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() =>
-                runMessageAction(
-                  selectedUid,
-                  selectedDetail?.seen ? "markUnread" : "markRead"
-                )
-              }
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
-              title={selectedDetail?.seen ? "Marcar no leído" : "Marcar leído"}
-            >
-              {selectedDetail?.seen ? (
-                <Mail className="h-3.5 w-3.5" />
-              ) : (
-                <MailOpen className="h-3.5 w-3.5" />
+        {(selectedUids.size > 0 || (selectedUid && !compose)) && activeSource.kind === "imap" && (() => {
+          const isBulk = selectedUids.size > 0;
+          const targetUids = isBulk ? Array.from(selectedUids) : selectedUid ? [selectedUid] : [];
+          const countLabel = isBulk ? `${selectedUids.size} sel.` : "";
+          const activeMsg = !isBulk
+            ? messages.find((m) => m.uid === selectedUid) || selectedDetail
+            : null;
+          const targetMsgsForRule = isBulk
+            ? messages.filter((m) => selectedUids.has(m.uid))
+            : activeMsg
+            ? [activeMsg]
+            : [];
+          return (
+            <div className="flex items-center gap-1 flex-wrap">
+              <div className="h-5 w-px bg-border mx-0.5 hidden sm:block" />
+              {isBulk && (
+                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md bg-[#0f6cbd]/12 text-[#0f6cbd] text-[11px] font-bold">
+                  {countLabel}
+                  <button
+                    type="button"
+                    onClick={() => setSelectedUids(new Set())}
+                    className="hover:text-rose-500 cursor-pointer"
+                    title="Limpiar selección"
+                  >
+                    <X className="h-3 w-3" />
+                  </button>
+                </span>
               )}
-            </button>
-            <button
-              type="button"
-              disabled={actionBusy}
-              onClick={() =>
-                runMessageAction(
-                  selectedUid,
-                  selectedDetail?.flagged ? "unflag" : "flag"
-                )
-              }
-              className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
-              title="Marcar / Destacar"
-            >
-              <Flag
-                className={cn(
-                  "h-3.5 w-3.5",
-                  selectedDetail?.flagged && "fill-rose-500 text-rose-500"
-                )}
-              />
-            </button>
-            <div className="relative">
               <button
                 type="button"
                 disabled={actionBusy}
-                onClick={() => setMoveMenuOpen((v) => !v)}
-                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
-                title="Mover a carpeta"
+                onClick={() => runBulkAction("delete", undefined, targetUids)}
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-rose-500/10 text-xs cursor-pointer"
+                title={isBulk ? `Eliminar ${targetUids.length}` : "Eliminar"}
               >
-                <FolderInput className="h-3.5 w-3.5" />
-                <ChevronDown className="h-3 w-3 opacity-60" />
+                <Trash2 className="h-3.5 w-3.5 text-rose-500" />
+                <span className="hidden xl:inline">Eliminar</span>
               </button>
-              {moveMenuOpen && (
-                <div className="absolute left-0 top-full mt-1 w-52 rounded-xl border border-border bg-popover shadow-lg py-1 z-30">
-                  {folders
-                    .filter((f) => f.path !== activeImapFolder)
-                    .map((f) => {
-                      const FIcon = getFolderIcon(f.role);
-                      return (
-                        <button
-                          key={f.path}
-                          type="button"
-                          onClick={() =>
-                            runMessageAction(selectedUid, "move", { targetFolder: f.path })
-                          }
-                          className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted flex items-center gap-2 cursor-pointer"
-                        >
-                          <FIcon className="h-3.5 w-3.5 text-muted-foreground" />
-                          <span className="truncate">{f.label}</span>
-                        </button>
-                      );
-                    })}
-                </div>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => runBulkAction("move", { targetRole: "junk" }, targetUids)}
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
+                title="Correo no deseado"
+              >
+                <ShieldAlert className="h-3.5 w-3.5 text-amber-500" />
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={handleBlockSendersBulk}
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-rose-500/10 text-xs text-rose-600 dark:text-rose-400 cursor-pointer"
+                title="Bloquear remitente(s)"
+              >
+                <Ban className="h-3.5 w-3.5" />
+                <span className="hidden xl:inline">Bloquear</span>
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => runBulkAction("move", { targetRole: "archive" }, targetUids)}
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
+                title="Archivar"
+              >
+                <Archive className="h-3.5 w-3.5 text-sky-500" />
+              </button>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() =>
+                  runBulkAction(
+                    isBulk ? "markRead" : activeMsg?.seen ? "markUnread" : "markRead",
+                    undefined,
+                    targetUids
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
+                title={isBulk ? "Marcar como leídos" : activeMsg?.seen ? "Marcar no leído" : "Marcar leído"}
+              >
+                {!isBulk && activeMsg?.seen ? (
+                  <Mail className="h-3.5 w-3.5" />
+                ) : (
+                  <MailOpen className="h-3.5 w-3.5" />
+                )}
+              </button>
+              {isBulk && (
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => runBulkAction("markUnread", undefined, targetUids)}
+                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
+                  title="Marcar como no leídos"
+                >
+                  <Mail className="h-3.5 w-3.5 text-muted-foreground" />
+                </button>
               )}
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() =>
+                  runBulkAction(
+                    isBulk ? "flag" : activeMsg?.flagged ? "unflag" : "flag",
+                    undefined,
+                    targetUids
+                  )
+                }
+                className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
+                title="Marcar / Destacar"
+              >
+                <Flag
+                  className={cn(
+                    "h-3.5 w-3.5",
+                    !isBulk && activeMsg?.flagged && "fill-rose-500 text-rose-500"
+                  )}
+                />
+              </button>
+              <div className="relative">
+                <button
+                  type="button"
+                  disabled={actionBusy}
+                  onClick={() => setMoveMenuOpen((v) => !v)}
+                  className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg hover:bg-muted text-xs cursor-pointer"
+                  title="Mover a carpeta"
+                >
+                  <FolderInput className="h-3.5 w-3.5" />
+                  <span className="hidden 2xl:inline">Mover</span>
+                  <ChevronDown className="h-3 w-3 opacity-60" />
+                </button>
+                {moveMenuOpen && (
+                  <div className="absolute left-0 top-full mt-1 w-56 rounded-xl border border-border bg-popover shadow-xl py-1 z-30">
+                    {folders
+                      .filter((f) => f.path !== activeImapFolder)
+                      .map((f) => {
+                        const FIcon = getFolderIcon(f.role);
+                        return (
+                          <button
+                            key={f.path}
+                            type="button"
+                            onClick={() =>
+                              runBulkAction("move", { targetFolder: f.path }, targetUids)
+                            }
+                            className="w-full px-3 py-1.5 text-left text-xs hover:bg-muted flex items-center gap-2 cursor-pointer"
+                          >
+                            <FIcon className="h-3.5 w-3.5 text-muted-foreground shrink-0" />
+                            <span className="truncate">{f.label}</span>
+                          </button>
+                        );
+                      })}
+                    <div className="border-t border-border/60 mt-1 pt-1">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setMoveMenuOpen(false);
+                          handleCreateFolder();
+                        }}
+                        className="w-full px-3 py-1.5 text-left text-xs font-semibold text-[#0f6cbd] hover:bg-muted flex items-center gap-2 cursor-pointer"
+                      >
+                        <FolderPlus className="h-3.5 w-3.5" />
+                        Nueva carpeta...
+                      </button>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <button
+                type="button"
+                disabled={actionBusy}
+                onClick={() => openQuickRuleForMessages(targetMsgsForRule)}
+                className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0f6cbd]/30 bg-[#0f6cbd]/10 hover:bg-[#0f6cbd]/18 text-[#0f6cbd] text-xs font-semibold cursor-pointer"
+                title={isBulk ? "Crear regla grupal con los correos seleccionados" : "Crear regla para este correo"}
+              >
+                <Shield className="h-3.5 w-3.5" />
+                <span className="hidden lg:inline">
+                  {targetUids.length > 1 ? `Regla grupal (${targetUids.length})` : "Crear regla"}
+                </span>
+              </button>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         <div className="ml-auto flex items-center gap-1.5 min-w-0">
           <form
@@ -1641,32 +1982,64 @@ export function OutlookMailClient({
             {/* Carpetas del buzón */}
             <div>
               <div className="px-2 pb-1.5 flex items-center justify-between gap-1">
-                <p className="text-[10.5px] font-bold uppercase tracking-wider text-muted-foreground truncate">
+                <p className="text-[10px] font-bold uppercase tracking-wider text-muted-foreground truncate">
                   {accountConfig?.email}
                 </p>
                 <button
                   type="button"
-                  onClick={handleCreateFolder}
+                  onClick={() => handleCreateFolder()}
                   className="p-1 rounded hover:bg-muted text-muted-foreground hover:text-[#0f6cbd] cursor-pointer"
-                  title="Crear nueva carpeta"
+                  title="Crear carpeta principal"
                 >
                   <FolderPlus className="h-3.5 w-3.5" />
                 </button>
               </div>
               <nav className="space-y-0.5">
-                {folders.map((f) => {
+                {folderTreeRows.map(({ folder: f, depth, hasChildren }) => {
                   const Icon = getFolderIcon(f.role);
                   const active =
                     activeSource.kind === "imap" && activeSource.folder === f.path;
                   const isCustom = f.role === "custom";
+                  const isCollapsed = collapsedFolders.has(f.path);
                   return (
                     <div
                       key={f.path}
+                      onContextMenu={(e) => {
+                        e.preventDefault();
+                        e.stopPropagation();
+                        setMsgContextMenu(null);
+                        setFolderContextMenu({ x: e.clientX, y: e.clientY, folder: f });
+                      }}
                       className={cn(
                         "group/fld flex items-center rounded-lg transition-colors",
-                        active ? "bg-[#0f6cbd]/12" : "hover:bg-muted/70"
+                        active ? "bg-[#0f6cbd]/14" : "hover:bg-muted/70"
                       )}
+                      style={{ paddingLeft: `${depth * 14}px` }}
                     >
+                      {hasChildren ? (
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setCollapsedFolders((prev) => {
+                              const next = new Set(prev);
+                              if (next.has(f.path)) next.delete(f.path);
+                              else next.add(f.path);
+                              return next;
+                            });
+                          }}
+                          className="p-0.5 ml-0.5 text-muted-foreground hover:text-foreground cursor-pointer shrink-0"
+                        >
+                          <ChevronDown
+                            className={cn(
+                              "h-3 w-3 transition-transform",
+                              isCollapsed && "-rotate-90"
+                            )}
+                          />
+                        </button>
+                      ) : (
+                        <span className="w-3.5 shrink-0" />
+                      )}
                       <button
                         type="button"
                         onClick={() => {
@@ -1678,47 +2051,66 @@ export function OutlookMailClient({
                           setCompose(null);
                         }}
                         className={cn(
-                          "flex-1 min-w-0 flex items-center gap-2 px-2.5 py-1.5 text-[12.5px] cursor-pointer",
+                          "flex-1 min-w-0 flex items-center gap-2 pr-2 py-1.5 text-[12.5px] cursor-pointer",
                           active ? "text-[#0f6cbd] font-semibold" : "text-foreground/85"
                         )}
                       >
                         <Icon
                           className={cn(
-                            "h-4 w-4 shrink-0",
+                            "h-3.5 w-3.5 shrink-0",
                             active ? "text-[#0f6cbd]" : "text-muted-foreground"
                           )}
                         />
                         <span className="truncate flex-1 text-left">{f.label}</span>
                         {f.unseen > 0 ? (
-                          <span className="text-[11px] font-bold text-[#0f6cbd] tabular-nums">
+                          <span className="text-[10.5px] font-bold text-[#0f6cbd] tabular-nums">
                             {f.unseen}
                           </span>
                         ) : f.role === "drafts" && f.messages > 0 ? (
-                          <span className="text-[11px] text-muted-foreground tabular-nums">
+                          <span className="text-[10.5px] text-muted-foreground tabular-nums">
                             {f.messages}
                           </span>
                         ) : null}
                       </button>
-                      {isCustom && (
-                        <div className="hidden group-hover/fld:flex items-center pr-1 gap-0.5 shrink-0">
-                          <button
-                            type="button"
-                            onClick={() => handleRenameFolder(f)}
-                            className="p-1 rounded hover:bg-background text-muted-foreground hover:text-foreground cursor-pointer"
-                            title="Renombrar"
-                          >
-                            <Pencil className="h-3 w-3" />
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => handleDeleteFolder(f)}
-                            className="p-1 rounded hover:bg-rose-500/10 text-muted-foreground hover:text-rose-500 cursor-pointer"
-                            title="Eliminar carpeta"
-                          >
-                            <Trash2 className="h-3 w-3" />
-                          </button>
-                        </div>
-                      )}
+                      <div className="hidden group-hover/fld:flex items-center pr-1 gap-0.5 shrink-0">
+                        <button
+                          type="button"
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            handleCreateFolder(f.path);
+                          }}
+                          className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-[#0f6cbd] cursor-pointer"
+                          title={`Nueva subcarpeta en ${f.label}`}
+                        >
+                          <Plus className="h-3 w-3" />
+                        </button>
+                        {isCustom && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRenameFolder(f);
+                              }}
+                              className="p-0.5 rounded hover:bg-background text-muted-foreground hover:text-foreground cursor-pointer"
+                              title="Renombrar"
+                            >
+                              <Pencil className="h-3 w-3" />
+                            </button>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleDeleteFolder(f);
+                              }}
+                              className="p-0.5 rounded hover:bg-rose-500/10 text-muted-foreground hover:text-rose-500 cursor-pointer"
+                              title="Eliminar carpeta"
+                            >
+                              <Trash2 className="h-3 w-3" />
+                            </button>
+                          </>
+                        )}
+                      </div>
                     </div>
                   );
                 })}
@@ -1887,10 +2279,31 @@ export function OutlookMailClient({
             showDetailOnMobile && "hidden lg:flex"
           )}
         >
-          <div className="shrink-0 px-3 pt-2.5 pb-2 border-b border-border flex items-center justify-between gap-2">
-            <h2 className="text-sm font-bold truncate">{currentListTitle}</h2>
+          <div className="shrink-0 px-2.5 pt-2 pb-2 border-b border-border flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              {activeSource.kind === "imap" && messages.length > 0 && (
+                <button
+                  type="button"
+                  onClick={toggleSelectAllVisible}
+                  className={cn(
+                    "h-4 w-4 rounded border grid place-items-center shrink-0 transition-colors cursor-pointer",
+                    allVisibleSelected || someVisibleSelected
+                      ? "bg-[#0f6cbd] border-[#0f6cbd] text-white"
+                      : "border-border hover:border-[#0f6cbd] bg-background"
+                  )}
+                  title={allVisibleSelected ? "Desmarcar todos" : "Marcar todos"}
+                >
+                  {allVisibleSelected ? (
+                    <Check className="h-3 w-3 stroke-[3]" />
+                  ) : someVisibleSelected ? (
+                    <Minus className="h-3 w-3 stroke-[3]" />
+                  ) : null}
+                </button>
+              )}
+              <h2 className="text-[13px] font-bold truncate">{currentListTitle}</h2>
+            </div>
             {activeSource.kind === "imap" && (
-              <div className="flex items-center gap-0.5 bg-muted/60 p-0.5 rounded-lg">
+              <div className="flex items-center gap-0.5 bg-muted/60 p-0.5 rounded-lg shrink-0">
                 {(
                   [
                     { id: "all", label: "Todos" },
@@ -1906,7 +2319,7 @@ export function OutlookMailClient({
                       setPage(1);
                     }}
                     className={cn(
-                      "px-2 py-0.5 rounded-md text-[11px] font-semibold cursor-pointer",
+                      "px-2 py-0.5 rounded-md text-[10.5px] font-semibold cursor-pointer",
                       filter === tab.id
                         ? "bg-background text-[#0f6cbd] shadow-xs"
                         : "text-muted-foreground hover:text-foreground"
@@ -1919,7 +2332,7 @@ export function OutlookMailClient({
             )}
           </div>
 
-          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border/60">
+          <div className="flex-1 min-h-0 overflow-y-auto divide-y divide-border/50">
             {messagesLoading ? (
               <div className="py-12 flex flex-col items-center justify-center gap-2 text-xs text-muted-foreground">
                 <Loader2 className="h-5 w-5 animate-spin text-[#0f6cbd]" />
@@ -1934,39 +2347,82 @@ export function OutlookMailClient({
               messages.map((msg) => {
                 const key = `${msg.folder}:${msg.uid}`;
                 const isSelected = selectedKey === key && !compose;
+                const isChecked = selectedUids.has(msg.uid);
                 const senderLabel =
                   activeFolderObj?.role === "sent"
                     ? `Para: ${formatAddrPrimary(msg.to)}`
                     : formatAddrPrimary(msg.from);
                 return (
-                  <button
+                  <div
                     key={key}
-                    type="button"
                     onClick={() => handleOpenMessage(msg)}
+                    onContextMenu={(e) => {
+                      if (activeSource.kind !== "imap") return;
+                      e.preventDefault();
+                      e.stopPropagation();
+                      setFolderContextMenu(null);
+                      setMsgContextMenu({ x: e.clientX, y: e.clientY, msg });
+                    }}
                     className={cn(
-                      "w-full text-left px-3 py-2.5 flex items-start gap-2.5 relative transition-colors cursor-pointer",
-                      isSelected ? "bg-[#0f6cbd]/12" : "hover:bg-muted/50",
-                      !msg.seen && !isSelected && "bg-[#0f6cbd]/[0.03]"
+                      "group/row w-full text-left px-2.5 py-2 flex items-start gap-2 relative transition-colors cursor-pointer",
+                      isChecked
+                        ? "bg-[#0f6cbd]/16"
+                        : isSelected
+                        ? "bg-[#0f6cbd]/12"
+                        : "hover:bg-muted/50",
+                      !msg.seen && !isSelected && !isChecked && "bg-[#0f6cbd]/[0.03]"
                     )}
                   >
                     {!msg.seen && (
                       <span className="absolute left-0 top-1 bottom-1 w-[3px] rounded-r bg-[#0f6cbd]" />
                     )}
                     <div
-                      className={cn(
-                        "h-8 w-8 rounded-full grid place-items-center text-[11px] font-bold shrink-0 mt-0.5",
-                        isSelected
-                          ? "bg-[#0f6cbd] text-white"
-                          : "bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
-                      )}
+                      className="relative h-7 w-7 shrink-0 mt-0.5 flex items-center justify-center"
+                      onClick={(e) => {
+                        if (activeSource.kind === "imap") toggleSelectUid(msg.uid, e);
+                      }}
                     >
-                      {getInitials(senderLabel.replace(/^Para:\s*/, ""))}
+                      <div
+                        className={cn(
+                          "h-7 w-7 rounded-full grid place-items-center text-[10px] font-bold transition-opacity",
+                          activeSource.kind === "imap" &&
+                            (selectedUids.size > 0
+                              ? "opacity-0"
+                              : "group-hover/row:opacity-0"),
+                          isSelected
+                            ? "bg-[#0f6cbd] text-white"
+                            : "bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200"
+                        )}
+                      >
+                        {getInitials(senderLabel.replace(/^Para:\s*/, ""))}
+                      </div>
+                      {activeSource.kind === "imap" && (
+                        <div
+                          className={cn(
+                            "absolute inset-0 flex items-center justify-center transition-opacity",
+                            selectedUids.size > 0 || isChecked
+                              ? "opacity-100"
+                              : "opacity-0 group-hover/row:opacity-100"
+                          )}
+                        >
+                          <span
+                            className={cn(
+                              "h-4 w-4 rounded border grid place-items-center transition-colors",
+                              isChecked
+                                ? "bg-[#0f6cbd] border-[#0f6cbd] text-white"
+                                : "border-border bg-background hover:border-[#0f6cbd]"
+                            )}
+                          >
+                            {isChecked && <Check className="h-3 w-3 stroke-[3]" />}
+                          </span>
+                        </div>
+                      )}
                     </div>
                     <div className="min-w-0 flex-1">
                       <div className="flex items-center justify-between gap-2">
                         <span
                           className={cn(
-                            "text-[13px] truncate",
+                            "text-[12.5px] truncate",
                             !msg.seen
                               ? "font-bold text-foreground"
                               : "font-medium text-foreground/85"
@@ -1976,7 +2432,7 @@ export function OutlookMailClient({
                         </span>
                         <span
                           className={cn(
-                            "text-[11px] shrink-0 tabular-nums",
+                            "text-[10.5px] shrink-0 tabular-nums",
                             !msg.seen
                               ? "font-semibold text-[#0f6cbd]"
                               : "text-muted-foreground"
@@ -1988,7 +2444,7 @@ export function OutlookMailClient({
                       <div className="flex items-center gap-1.5 mt-0.5">
                         <p
                           className={cn(
-                            "text-xs truncate flex-1",
+                            "text-[11.5px] truncate flex-1",
                             !msg.seen
                               ? "font-semibold text-[#0f6cbd]"
                               : "text-muted-foreground"
@@ -2002,9 +2458,22 @@ export function OutlookMailClient({
                         {msg.flagged && (
                           <Flag className="h-3 w-3 fill-rose-500 text-rose-500 shrink-0" />
                         )}
+                        {activeSource.kind === "imap" && (
+                          <button
+                            type="button"
+                            onClick={(e) => {
+                              e.stopPropagation();
+                              openQuickRuleForMessages([msg]);
+                            }}
+                            className="hidden group-hover/row:inline-flex p-0.5 rounded hover:bg-background text-muted-foreground hover:text-[#0f6cbd] cursor-pointer shrink-0"
+                            title="Crear regla para este correo"
+                          >
+                            <Shield className="h-3 w-3" />
+                          </button>
+                        )}
                       </div>
                     </div>
-                  </button>
+                  </div>
                 );
               })
             )}
@@ -2391,7 +2860,18 @@ export function OutlookMailClient({
                     </div>
                   </div>
 
-                  <div className="flex items-center gap-1 shrink-0">
+                  <div className="flex items-center gap-1 shrink-0 flex-wrap">
+                    {activeSource.kind === "imap" && (
+                      <button
+                        type="button"
+                        onClick={() => openQuickRuleForMessages([selectedDetail])}
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-[#0f6cbd]/30 bg-[#0f6cbd]/10 hover:bg-[#0f6cbd]/18 text-[#0f6cbd] text-xs font-semibold cursor-pointer"
+                        title="Crear regla para este correo"
+                      >
+                        <Shield className="h-3.5 w-3.5" />
+                        <span className="hidden sm:inline">Regla</span>
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => openComposeFromDetail("reply")}
@@ -2466,6 +2946,166 @@ export function OutlookMailClient({
         onSave={savePreferences}
         onRunRulesNow={runRulesNow}
       />
+
+      <QuickRuleModal
+        open={Boolean(quickRuleSeeds)}
+        onClose={() => setQuickRuleSeeds(null)}
+        seedEmails={quickRuleSeeds || []}
+        folders={folders}
+        onCreateFolder={createFolderApi}
+        onSaveRules={handleSaveQuickRules}
+      />
+
+      {/* Menú contextual de correo (clic derecho) */}
+      {msgContextMenu && (
+        <div
+          className="fixed z-[90] w-56 rounded-xl border border-border bg-popover shadow-2xl py-1 text-xs"
+          style={{
+            left: Math.min(msgContextMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 235),
+            top: Math.min(msgContextMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 290),
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const m = msgContextMenu.msg;
+              setMsgContextMenu(null);
+              handleOpenMessage(m);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+          >
+            <MailOpen className="h-3.5 w-3.5 text-[#0f6cbd]" /> Abrir correo
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const m = msgContextMenu.msg;
+              setMsgContextMenu(null);
+              runMessageAction(m.uid, m.seen ? "markUnread" : "markRead");
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+          >
+            <Mail className="h-3.5 w-3.5 text-muted-foreground" />
+            {msgContextMenu.msg.seen ? "Marcar como no leído" : "Marcar como leído"}
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const m = msgContextMenu.msg;
+              setMsgContextMenu(null);
+              runMessageAction(m.uid, m.flagged ? "unflag" : "flag");
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+          >
+            <Flag className="h-3.5 w-3.5 text-rose-500" />
+            {msgContextMenu.msg.flagged ? "Quitar marca" : "Marcar / Destacar"}
+          </button>
+          <div className="my-1 border-t border-border/60" />
+          <button
+            type="button"
+            onClick={() => {
+              const m = msgContextMenu.msg;
+              setMsgContextMenu(null);
+              openQuickRuleForMessages([m]);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 font-semibold text-[#0f6cbd] cursor-pointer"
+          >
+            <Shield className="h-3.5 w-3.5" /> Crear regla para este correo
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const m = msgContextMenu.msg;
+              setMsgContextMenu(null);
+              const addr = m.from[0]?.address?.toLowerCase();
+              if (!addr) return;
+              savePreferences({
+                ...prefs,
+                blockedSenders: Array.from(new Set([...prefs.blockedSenders, addr])),
+              })
+                .then(() => runMessageAction(m.uid, "move", { targetRole: "junk" }))
+                .catch(() => {});
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 cursor-pointer"
+          >
+            <Ban className="h-3.5 w-3.5" /> Bloquear remitente
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              const m = msgContextMenu.msg;
+              setMsgContextMenu(null);
+              runMessageAction(m.uid, "move", { targetRole: "junk" });
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+          >
+            <ShieldAlert className="h-3.5 w-3.5 text-amber-500" /> Mover a No deseado
+          </button>
+          <div className="my-1 border-t border-border/60" />
+          <button
+            type="button"
+            onClick={() => {
+              const m = msgContextMenu.msg;
+              setMsgContextMenu(null);
+              runMessageAction(m.uid, "delete");
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 cursor-pointer"
+          >
+            <Trash2 className="h-3.5 w-3.5" /> Eliminar
+          </button>
+        </div>
+      )}
+
+      {/* Menú contextual de carpeta / buzón (clic derecho) */}
+      {folderContextMenu && (
+        <div
+          className="fixed z-[90] w-52 rounded-xl border border-border bg-popover shadow-2xl py-1 text-xs"
+          style={{
+            left: Math.min(folderContextMenu.x, (typeof window !== "undefined" ? window.innerWidth : 1200) - 220),
+            top: Math.min(folderContextMenu.y, (typeof window !== "undefined" ? window.innerHeight : 800) - 150),
+          }}
+          onClick={(e) => e.stopPropagation()}
+        >
+          <button
+            type="button"
+            onClick={() => {
+              const f = folderContextMenu.folder;
+              setFolderContextMenu(null);
+              handleCreateFolder(f.path);
+            }}
+            className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 font-semibold text-[#0f6cbd] cursor-pointer"
+          >
+            <FolderPlus className="h-3.5 w-3.5" /> Nueva subcarpeta aquí
+          </button>
+          {folderContextMenu.folder.role === "custom" && (
+            <>
+              <button
+                type="button"
+                onClick={() => {
+                  const f = folderContextMenu.folder;
+                  setFolderContextMenu(null);
+                  handleRenameFolder(f);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-muted flex items-center gap-2 cursor-pointer"
+              >
+                <Pencil className="h-3.5 w-3.5 text-muted-foreground" /> Renombrar carpeta
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  const f = folderContextMenu.folder;
+                  setFolderContextMenu(null);
+                  handleDeleteFolder(f);
+                }}
+                className="w-full px-3 py-1.5 text-left hover:bg-rose-500/10 text-rose-500 flex items-center gap-2 cursor-pointer"
+              >
+                <Trash2 className="h-3.5 w-3.5" /> Eliminar carpeta
+              </button>
+            </>
+          )}
+        </div>
+      )}
     </div>
   );
 }

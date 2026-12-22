@@ -58,6 +58,7 @@ export async function GET() {
           order: meta.order,
           messages,
           unseen,
+          delimiter: box.delimiter || ".",
         });
       }
 
@@ -106,7 +107,8 @@ export async function POST(req: NextRequest) {
 
     const createdPath = await withImapClient(cfg, async (client) => {
       const list = await client.list();
-      const delimiter = list[0]?.delimiter || ".";
+      const parentBox = parentPath ? list.find((b) => b.path === parentPath) : null;
+      const delimiter = parentBox?.delimiter || list[0]?.delimiter || ".";
       const fullPath = parentPath ? `${parentPath}${delimiter}${rawName}` : rawName;
       await client.mailboxCreate(fullPath);
       return fullPath;

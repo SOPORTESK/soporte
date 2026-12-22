@@ -46,6 +46,7 @@ export interface MailFolderItem {
   order: number;
   messages: number;
   unseen: number;
+  delimiter?: string;
 }
 
 export interface MailAddressItem {
