@@ -13,6 +13,7 @@ import { GodModeWrapper } from "@/components/god-mode-wrapper";
 import { SidebarUserPanel } from "@/components/sidebar-user-panel";
 import { N2Badge } from "@/components/n2-badge";
 import { SmartInboxBadge } from "@/components/smart-inbox-badge";
+import { MailUnreadBadge } from "@/components/mail/mail-unread-badge";
 import { EscalatedCasesBanner } from "@/components/escalated-cases-banner";
 import { FloatingTechAssistant } from "@/components/floating-tech-assistant";
 import { ActivityTrackerProvider } from "@/components/activity-tracker-provider";
@@ -216,7 +217,7 @@ export default async function AppLayout({ children }: { children: React.ReactNod
             <SidebarLink href="/inbox" icon={<Inbox className="h-4 w-4" />}>Bandeja</SidebarLink>
           )}
           {canViewCorreo && (
-            <SidebarLink href="/correo" icon={<Mail className="h-4 w-4" />}>Correo</SidebarLink>
+            <SidebarLink href="/correo" icon={<Mail className="h-4 w-4" />} badge={<MailUnreadBadge />}>Correo</SidebarLink>
           )}
         </nav>
 

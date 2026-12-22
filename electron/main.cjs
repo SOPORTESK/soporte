@@ -493,6 +493,51 @@ function setupAutoUpdater() {
 ipcMain.on('recargar', () => win?.webContents.reload());
 ipcMain.on('reconectar-servidor', () => { reconnectToActiveServer(); });
 
+// ─── CORREO LOCAL (.pst en disco) ─────────────────────────────────────────────
+const localMail = require('./local-mail.cjs');
+
+ipcMain.handle('mail-local-discover', async () => {
+  try {
+    return localMail.discoverLocalPstFiles();
+  } catch (err) {
+    return { files: [], available: false, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('mail-local-pst-folders', async (_event, { pstPath }) => {
+  try {
+    return localMail.listPstFolders(pstPath);
+  } catch (err) {
+    return { folders: [], error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('mail-local-pst-messages', async (_event, payload) => {
+  try {
+    return localMail.listPstMessages(
+      payload?.pstPath,
+      payload?.folderPath || '',
+      payload?.page || 1,
+      payload?.limit || 40,
+      payload?.q || ''
+    );
+  } catch (err) {
+    return { messages: [], total: 0, error: err?.message || String(err) };
+  }
+});
+
+ipcMain.handle('mail-local-pst-message', async (_event, payload) => {
+  try {
+    return localMail.getPstMessage(
+      payload?.pstPath,
+      payload?.folderPath || '',
+      payload?.nodeId
+    );
+  } catch (err) {
+    return { message: null, error: err?.message || String(err) };
+  }
+});
+
 ipcMain.on('abrir-impersonar', (_, { url, nombre }) => {
   const impWin = new BrowserWindow({
     width: 1400, height: 900, minWidth: 900, minHeight: 600,

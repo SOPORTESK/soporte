@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
   formatFriendlyMailError,
@@ -66,6 +66,156 @@ export async function GET() {
     });
 
     return NextResponse.json({ folders });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: formatFriendlyMailError(err) },
+      { status: 500 }
+    );
+  }
+}
+
+const PROTECTED_ROLES = new Set(["inbox", "drafts", "sent", "junk", "trash"]);
+
+export async function POST(req: NextRequest) {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user?.email) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
+
+  const cfg = await getMailAccountConfig(user.email);
+  if (!cfg) {
+    return NextResponse.json(
+      { error: "Buzón no configurado", needsConfig: true },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const body = await req.json();
+    const rawName = String(body.name || "").trim().replace(/[\\/]/g, "-");
+    const parentPath = String(body.parentPath || "").trim();
+    if (!rawName) {
+      return NextResponse.json(
+        { error: "Ingresa un nombre válido para la carpeta." },
+        { status: 400 }
+      );
+    }
+
+    const createdPath = await withImapClient(cfg, async (client) => {
+      const list = await client.list();
+      const delimiter = list[0]?.delimiter || ".";
+      const fullPath = parentPath ? `${parentPath}${delimiter}${rawName}` : rawName;
+      await client.mailboxCreate(fullPath);
+      return fullPath;
+    });
+
+    return NextResponse.json({ success: true, path: createdPath });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: formatFriendlyMailError(err) },
+      { status: 500 }
+    );
+  }
+}
+
+export async function PATCH(req: NextRequest) {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user?.email) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
+
+  const cfg = await getMailAccountConfig(user.email);
+  if (!cfg) {
+    return NextResponse.json(
+      { error: "Buzón no configurado", needsConfig: true },
+      { status: 400 }
+    );
+  }
+
+  try {
+    const body = await req.json();
+    const oldPath = String(body.oldPath || "").trim();
+    const newName = String(body.newName || "").trim().replace(/[\\/]/g, "-");
+    if (!oldPath || !newName) {
+      return NextResponse.json(
+        { error: "Datos incompletos para renombrar la carpeta." },
+        { status: 400 }
+      );
+    }
+
+    const meta = mapFolderMeta({ path: oldPath, name: oldPath });
+    if (PROTECTED_ROLES.has(meta.role)) {
+      return NextResponse.json(
+        { error: "No se pueden renombrar carpetas del sistema." },
+        { status: 400 }
+      );
+    }
+
+    const renamedPath = await withImapClient(cfg, async (client) => {
+      const list = await client.list();
+      const match = list.find((b) => b.path === oldPath);
+      const delim = match?.delimiter || ".";
+      const parts = oldPath.split(delim);
+      parts[parts.length - 1] = newName;
+      const newPath = parts.join(delim);
+      await client.mailboxRename(oldPath, newPath);
+      return newPath;
+    });
+
+    return NextResponse.json({ success: true, path: renamedPath });
+  } catch (err: any) {
+    return NextResponse.json(
+      { error: formatFriendlyMailError(err) },
+      { status: 500 }
+    );
+  }
+}
+
+export async function DELETE(req: NextRequest) {
+  const supabase = createClient();
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+  if (!user?.email) {
+    return NextResponse.json({ error: "No autorizado" }, { status: 401 });
+  }
+
+  const cfg = await getMailAccountConfig(user.email);
+  if (!cfg) {
+    return NextResponse.json(
+      { error: "Buzón no configurado", needsConfig: true },
+      { status: 400 }
+    );
+  }
+
+  const { searchParams } = new URL(req.url);
+  const folderPath = (searchParams.get("path") || "").trim();
+  if (!folderPath) {
+    return NextResponse.json(
+      { error: "Indica la carpeta a eliminar." },
+      { status: 400 }
+    );
+  }
+
+  const meta = mapFolderMeta({ path: folderPath, name: folderPath });
+  if (PROTECTED_ROLES.has(meta.role)) {
+    return NextResponse.json(
+      { error: "No se pueden eliminar carpetas del sistema." },
+      { status: 400 }
+    );
+  }
+
+  try {
+    await withImapClient(cfg, async (client) => {
+      await client.mailboxDelete(folderPath);
+    });
+    return NextResponse.json({ success: true });
   } catch (err: any) {
     return NextResponse.json(
       { error: formatFriendlyMailError(err) },
