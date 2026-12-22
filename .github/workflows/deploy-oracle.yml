@@ -61,8 +61,14 @@ jobs:
             test -f /opt/sekunet/.next-stage/.next/BUILD_ID
             cd /opt/sekunet
             git config --global --add safe.directory /opt/sekunet || true
+            OLD_LOCK=\$(sha256sum package-lock.json 2>/dev/null | awk '{print \$1}' || echo "")
             git fetch origin master
             git reset --hard origin/master
+            NEW_LOCK=\$(sha256sum package-lock.json 2>/dev/null | awk '{print \$1}' || echo "")
+            if [ "\$OLD_LOCK" != "\$NEW_LOCK" ] || [ ! -d node_modules/imapflow ]; then
+              echo "package-lock.json changed (or missing deps) - installing node_modules..."
+              npm ci --no-audit --no-fund
+            fi
             if [ -d /opt/sekunet/.next ]; then mv /opt/sekunet/.next /opt/sekunet/.next-old; fi
             mv /opt/sekunet/.next-stage/.next /opt/sekunet/.next
             pm2 reload sekunet-chat || pm2 restart sekunet-chat
