@@ -1167,23 +1167,60 @@ export function OutlookMailClient({
         const incoming: MailMessageSummary[] = Array.isArray(data.newMessages)
           ? data.newMessages
           : [];
+        const isPlainInboxView =
+          activeSource.folder.toUpperCase() === "INBOX" &&
+          filter === "all" &&
+          !searchQuery &&
+          !searchFrom &&
+          !searchTo &&
+          !searchSubject &&
+          !searchSince &&
+          !searchBefore &&
+          !searchHasAttachment &&
+          !searchMinSizeMb;
         if (incoming.length > 0 && page === 1 && !searchQuery) {
-          setMessages((prev) => {
-            const seenIds = new Set(prev.map((m) => m.uid));
-            const uniqueNew = incoming.filter((m) => !seenIds.has(m.uid));
-            if (uniqueNew.length === 0) return prev;
-            setTotalMessages((t) => t + uniqueNew.length);
-            return [...uniqueNew, ...prev];
-          });
-          loadFolders();
-        } else if (data.automation?.movedCount > 0) {
-          loadFolders();
-          loadMessages();
+          if (incoming.length > 10) {
+            loadMessages();
+            loadFolders();
+          } else {
+            setMessages((prev) => {
+              const seenIds = new Set(prev.map((m) => m.uid));
+              const uniqueNew = incoming.filter((m) => !seenIds.has(m.uid));
+              return uniqueNew.length > 0 ? [...uniqueNew, ...prev] : prev;
+            });
+            if (isPlainInboxView && typeof data.totalInbox === "number") {
+              setTotalMessages(data.totalInbox);
+            }
+            loadFolders();
+          }
+        } else {
+          if (isPlainInboxView && typeof data.totalInbox === "number") {
+            setTotalMessages(data.totalInbox);
+          }
+          if (data.automation?.movedCount > 0) {
+            loadFolders();
+            loadMessages();
+          }
         }
       } catch {}
     }, 15000);
     return () => clearInterval(timer);
-  }, [configured, activeSource, page, searchQuery, loadFolders, loadMessages]);
+  }, [
+    configured,
+    activeSource,
+    page,
+    filter,
+    searchQuery,
+    searchFrom,
+    searchTo,
+    searchSubject,
+    searchSince,
+    searchBefore,
+    searchHasAttachment,
+    searchMinSizeMb,
+    loadFolders,
+    loadMessages,
+  ]);
 
   // ── Sincronizar contenido inicial del editor enriquecido ──
   useEffect(() => {
@@ -3442,40 +3479,49 @@ export function OutlookMailClient({
                 showDetailOnMobile && "hidden lg:flex"
               )}
             >
-              <div className="shrink-0 px-3 py-2 border-b border-border bg-card/40 flex items-center justify-between gap-2">
-                <div className="flex items-center gap-2 min-w-0">
-                  {activeSource.kind === "imap" && messages.length > 0 && (
-                    <button
-                      type="button"
-                      onClick={toggleSelectAllVisible}
-                      className={cn(
-                        "h-4 w-4 rounded border grid place-items-center shrink-0 transition-colors cursor-pointer",
-                        allVisibleSelected || someVisibleSelected
-                          ? "bg-[#0f6cbd] border-[#0f6cbd] text-white"
-                          : "border-border hover:border-[#0f6cbd] bg-background"
-                      )}
-                      title={allVisibleSelected ? "Desmarcar todos" : "Marcar todos"}
+              <div className="shrink-0 border-b border-border bg-card/40">
+                {/* Fila 1: Título completo + contador limpio */}
+                <div className="px-3 pt-2.5 pb-1.5 flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0 flex-1">
+                    {activeSource.kind === "imap" && messages.length > 0 && (
+                      <button
+                        type="button"
+                        onClick={toggleSelectAllVisible}
+                        className={cn(
+                          "h-4 w-4 rounded border grid place-items-center shrink-0 transition-colors cursor-pointer",
+                          allVisibleSelected || someVisibleSelected
+                            ? "bg-[#0f6cbd] border-[#0f6cbd] text-white"
+                            : "border-border hover:border-[#0f6cbd] bg-background"
+                        )}
+                        title={allVisibleSelected ? "Desmarcar todos" : "Marcar todos"}
+                      >
+                        {allVisibleSelected ? (
+                          <Check className="h-3 w-3 stroke-[3]" />
+                        ) : someVisibleSelected ? (
+                          <Minus className="h-3 w-3 stroke-[3]" />
+                        ) : null}
+                      </button>
+                    )}
+                    <h2
+                      className="text-[14px] font-semibold tracking-tight text-foreground truncate"
+                      title={currentListTitle}
                     >
-                      {allVisibleSelected ? (
-                        <Check className="h-3 w-3 stroke-[3]" />
-                      ) : someVisibleSelected ? (
-                        <Minus className="h-3 w-3 stroke-[3]" />
-                      ) : null}
-                    </button>
-                  )}
-                  <h2 className="text-[13px] font-bold truncate">{currentListTitle}</h2>
-                  <span className="px-1.5 py-px rounded-full bg-muted text-muted-foreground text-[10px] font-semibold tabular-nums shrink-0">
+                      {currentListTitle}
+                    </h2>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-full bg-muted/80 border border-border/50 text-muted-foreground text-[11px] font-semibold tabular-nums shrink-0">
                     {totalMessages.toLocaleString("es-CR")}
                   </span>
                 </div>
-                <div className="flex items-center gap-1 shrink-0">
-                  {activeSource.kind === "imap" && (
+                {/* Fila 2: Filtros + orden y densidad */}
+                <div className="px-3 pb-2 flex items-center justify-between gap-2">
+                  {activeSource.kind === "imap" ? (
                     <div className="flex items-center gap-0.5 bg-muted/60 p-0.5 rounded-lg shrink-0">
                       {(
                         [
                           { id: "all", label: "Todos" },
                           { id: "unread", label: "No leídos" },
-                          { id: "flagged", label: "Marc." },
+                          { id: "flagged", label: "Marcados" },
                         ] as const
                       ).map((tab) => (
                         <button
@@ -3486,9 +3532,9 @@ export function OutlookMailClient({
                             setPage(1);
                           }}
                           className={cn(
-                            "px-1.5 py-0.5 rounded-md text-[10.5px] font-semibold cursor-pointer transition-colors",
+                            "px-2 py-0.5 rounded-md text-[11px] font-medium cursor-pointer transition-colors",
                             filter === tab.id
-                              ? "bg-background text-[#0f6cbd] shadow-xs"
+                              ? "bg-background text-[#0f6cbd] font-semibold shadow-xs"
                               : "text-muted-foreground hover:text-foreground"
                           )}
                         >
@@ -3496,55 +3542,70 @@ export function OutlookMailClient({
                         </button>
                       ))}
                     </div>
+                  ) : (
+                    <span className="text-[11px] text-muted-foreground truncate">
+                      {activeSource.kind === "outbox" ? "Pendientes de envío" : "Vista local"}
+                    </span>
                   )}
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const order: Array<"date_desc" | "date_asc" | "size_desc" | "sender_asc"> = [
-                        "date_desc",
-                        "date_asc",
-                        "size_desc",
-                        "sender_asc",
-                      ];
-                      setSortBy((cur) => order[(order.indexOf(cur) + 1) % order.length]);
-                      setPage(1);
-                    }}
-                    className={cn(
-                      "p-1 rounded-md hover:bg-muted cursor-pointer",
-                      sortBy !== "date_desc"
-                        ? "text-[#0f6cbd] bg-[#0f6cbd]/10"
-                        : "text-muted-foreground hover:text-foreground"
-                    )}
-                    title={`Orden: ${
-                      sortBy === "date_desc"
-                        ? "Más recientes"
-                        : sortBy === "date_asc"
-                        ? "Más antiguos"
-                        : sortBy === "size_desc"
-                        ? "Más pesados"
-                        : "Remitente A-Z"
-                    } (clic para cambiar)`}
-                  >
-                    <ArrowUpDown className="h-3.5 w-3.5" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setListDensity((d) => (d === "comfortable" ? "compact" : "comfortable"))
-                    }
-                    className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
-                    title={
-                      listDensity === "comfortable"
-                        ? "Cambiar a vista compacta"
-                        : "Cambiar a vista cómoda"
-                    }
-                  >
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const order: Array<"date_desc" | "date_asc" | "size_desc" | "sender_asc"> = [
+                          "date_desc",
+                          "date_asc",
+                          "size_desc",
+                          "sender_asc",
+                        ];
+                        setSortBy((cur) => order[(order.indexOf(cur) + 1) % order.length]);
+                        setPage(1);
+                      }}
+                      className={cn(
+                        "flex items-center gap-1 px-1.5 py-0.5 rounded-md text-[11px] hover:bg-muted cursor-pointer transition-colors",
+                        sortBy !== "date_desc"
+                          ? "text-[#0f6cbd] bg-[#0f6cbd]/10 font-medium"
+                          : "text-muted-foreground hover:text-foreground"
+                      )}
+                      title={`Orden: ${
+                        sortBy === "date_desc"
+                          ? "Más recientes"
+                          : sortBy === "date_asc"
+                          ? "Más antiguos"
+                          : sortBy === "size_desc"
+                          ? "Más pesados"
+                          : "Remitente A-Z"
+                      } (clic para cambiar)`}
+                    >
+                      <ArrowUpDown className="h-3.5 w-3.5" />
+                      <span className="hidden sm:inline">
+                        {sortBy === "date_desc"
+                          ? "Recientes"
+                          : sortBy === "date_asc"
+                          ? "Antiguos"
+                          : sortBy === "size_desc"
+                          ? "Peso"
+                          : "A-Z"}
+                      </span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setListDensity((d) => (d === "comfortable" ? "compact" : "comfortable"))
+                      }
+                      className="p-1 rounded-md hover:bg-muted text-muted-foreground hover:text-foreground cursor-pointer"
+                      title={
+                        listDensity === "comfortable"
+                          ? "Cambiar a vista compacta"
+                          : "Cambiar a vista cómoda"
+                      }
+                    >
                     {listDensity === "comfortable" ? (
                       <AlignJustify className="h-3.5 w-3.5" />
                     ) : (
                       <Rows3 className="h-3.5 w-3.5" />
                     )}
-                  </button>
+                    </button>
+                  </div>
                 </div>
               </div>
 
